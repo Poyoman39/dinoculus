@@ -1,0 +1,86 @@
+# Adapter contract
+
+dinoculus only shows a diff and collects comments. An adapter gives it two shell commands.
+
+## Launch
+
+```
+dinoculus --load '<shell cmd>' --submit '<shell cmd>'
+```
+
+Both run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
+Missing `--load` or `--submit` → usage on stderr, exit 2.
+
+`dinoculus --version` prints `dinoculus <version>` on stdout, exit 0.
+
+## `--load`
+
+Run at startup (before the window opens; failure → `dinoculus: <stderr first line>` on stderr, exit 1) and on the Refresh button (failure → shown in the panel footer, previous content kept).
+Exit 0, stdout = one JSON object:
+
+```json
+{
+  "version": 1,
+  "title": "review-tool",
+  "mode": {
+    "label": "🦖 Agent · review-tool",
+    "accent": "violet",
+    "empty_hint": "Click a line to comment. Feedback goes to review-tool.",
+    "submit_label": "Send feedback",
+    "events": []
+  },
+  "refs": { "head": "review-tool", "base": "origin/main" },
+  "link": { "label": "#21815", "url": "https://github.com/o/r/pull/21815" },
+  "diff": "<unified diff text, git diff format, may contain several files>",
+  "threads": [
+    {
+      "id": "PRRT_xxx",
+      "path": "src/a.rs",
+      "line": 12,
+      "side": "RIGHT",
+      "resolved": false,
+      "comments": [
+        { "author": "oziks", "body": "Why?", "created_at": "2026-12-03T10:00:00Z" }
+      ]
+    }
+  ],
+  "images": [
+    { "path": "assets/icon-16.png", "old": "/abs/path/or/null", "new": "/abs/path/or/null" }
+  ]
+}
+```
+
+- `version`: load format version, an integer; absent = 1. A version newer than this dinoculus knows fails the load with `load format <N> is newer than this dinoculus, update it`.
+- `title`: window title is `dinoculus — <title>`; also shown in the top strip after the mode pill.
+- `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
+- `mode.events`: empty → no event choice; else the event pills shown above the submit button, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
+- `mode.submit_label`: the submit button reads `<submit_label>` with a count badge N = drafts + draft replies.
+- `link`: optional (null/absent → no link pill).
+- `threads[].line`: null → thread listed under its file in the panel, with no jump. `side`: `RIGHT` = new line number, `LEFT` = old line number.
+- `threads[].comments[].created_at`: ISO 8601, shown as its date.
+- `threads[].id` is opaque to dinoculus.
+- `images`: optional. Absolute local files the adapter prepared; `old`/`new` null = the file did not exist on that side. A file listed here gets a preview under its header: Before/After side by side, or a single Added/Deleted pane. Text hunks (e.g. SVG) still show below it.
+
+## `--submit`
+
+Run on the submit button. stdin = one JSON object, stdout/stderr captured:
+
+```json
+{
+  "event": "COMMENT",
+  "comments": [
+    { "path": "src/a.rs", "line": 12, "side": "RIGHT", "quote": "let x = 1;", "body": "use a const" }
+  ],
+  "replies": [
+    { "thread": "PRRT_xxx", "body": "Fixed in abc123" }
+  ]
+}
+```
+
+- `event`: the selected event, or null when `mode.events` is empty.
+- `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. `quote` = the line's text as shown (tabs expanded to four spaces, not collapsed). `body` raw.
+- `replies`: thread replies typed in the thread cards (Enter in a reply box saves a draft reply, shown under the thread with Edit/Delete).
+- Exit 0 → first non-empty stdout line shown as status in the footer, all sent drafts and replies cleared, then `--load` is rerun.
+- Exit ≠ 0 → first non-empty stderr line shown in the footer, drafts kept.
+
+[Back to the README](../README.md)
