@@ -52,6 +52,7 @@ struct ImagePair {
 
 #[derive(Deserialize)]
 struct LoadOutput {
+    version: Option<u64>,
     title: String,
     mode: Mode,
     refs: Refs,
@@ -88,9 +89,15 @@ pub fn load_review(command: &str) -> Result<Loaded, String> {
     parse_load_output(&run_shell(command, None)?)
 }
 
+const LOAD_FORMAT: u64 = 1;
+
 fn parse_load_output(text: &str) -> Result<Loaded, String> {
     let output: LoadOutput =
         serde_json::from_str(text).map_err(|error| format!("unexpected load output: {error}"))?;
+    let version = output.version.unwrap_or(LOAD_FORMAT);
+    (version <= LOAD_FORMAT)
+        .then_some(())
+        .ok_or_else(|| format!("load format {version} is newer than this dinoculus, update it"))?;
     let files: Arc<[FileDiff]> = parse_diff(&output.diff).into();
     let previews = files
         .iter()
@@ -121,6 +128,23 @@ fn parse_load_output(text: &str) -> Result<Loaded, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checks_load_format_version() {
+        let body = r#""title": "t", "mode": { "label": "l", "accent": "violet", "empty_hint": "h", "submit_label": "s", "events": [] }, "refs": { "head": "h", "base": "b" }, "diff": """#;
+        let results: Vec<Result<(), String>> = ["", r#""version": 1,"#, r#""version": 2,"#]
+            .iter()
+            .map(|version| parse_load_output(&format!("{{{version} {body}}}")).map(|_| ()))
+            .collect();
+        assert_eq!(
+            results,
+            vec![
+                Ok(()),
+                Ok(()),
+                Err("load format 2 is newer than this dinoculus, update it".to_string())
+            ]
+        );
+    }
 
     #[test]
     fn parses_full_load_output() {

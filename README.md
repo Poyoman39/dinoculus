@@ -3,15 +3,23 @@
 
 A small native code review window, built with [GPUI](https://gpui.rs), the UI framework of Zed.
 
-dinoculus is a pure viewer: it shows a diff in a GitHub-style view (dark or light, following macOS) and collects review comments. It knows nothing of git, GitHub or rexomp. An adapter gives it two shell commands: one that loads the review, one that receives the comments (see [Adapter contract](#adapter-contract)). rexomp is that adapter.
+dinoculus is a pure viewer: it shows a diff in a GitHub-style view (dark or light, following macOS) and collects review comments. It knows nothing of git, GitHub or rexomp. An adapter gives it two shell commands: one that loads the review, one that receives the comments (see [Adapter contract](#adapter-contract)). [rexomp](https://github.com/Poyoman39/rexomp) is that adapter.
 
-Version 0.1.0. It is its own Cargo workspace and depends on no rexomp crate.
+Version 0.1.0.
 
 ## Build and install
 
+From git:
+
 ```sh
-cargo build --release --manifest-path dinoculus/Cargo.toml
-cargo install --path dinoculus --locked
+cargo install --git https://github.com/Poyoman39/dinoculus --locked
+```
+
+From a clone, at the repo root:
+
+```sh
+cargo build --release --locked
+cargo install --path . --locked
 ```
 
 GPUI's shaders are compiled at runtime (`runtime_shaders` feature), so no Metal shader compiler is needed.
@@ -45,6 +53,8 @@ dinoculus --load '<shell cmd>' --submit '<shell cmd>'
 Both run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
 Missing `--load` or `--submit` → usage on stderr, exit 2.
 
+`dinoculus --version` prints `dinoculus <version>` on stdout, exit 0.
+
 ### `--load`
 
 Run at startup (before the window opens; failure → `dinoculus: <stderr first line>` on stderr, exit 1) and on the Refresh button (failure → shown in the panel footer, previous content kept).
@@ -52,6 +62,7 @@ Exit 0, stdout = one JSON object:
 
 ```json
 {
+  "version": 1,
   "title": "review-tool",
   "mode": {
     "label": "🦖 Agent · review-tool",
@@ -81,6 +92,7 @@ Exit 0, stdout = one JSON object:
 }
 ```
 
+- `version`: load format version, an integer; absent = 1. A version newer than this dinoculus knows fails the load with `load format <N> is newer than this dinoculus, update it`.
 - `title`: window title is `dinoculus — <title>`; also shown in the top strip after the mode pill.
 - `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
 - `mode.events`: empty → no event choice; else the event pills shown above the submit button, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `REQUEST_CHANGES` → "Request changes", other values shown as-is.

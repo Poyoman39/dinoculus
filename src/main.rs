@@ -32,6 +32,10 @@ actions!(dinoculus, [Quit]);
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
+    if arguments == ["--version"] {
+        println!("dinoculus {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     let Some(commands) = parse_commands(&arguments) else {
         eprintln!("usage: dinoculus --load '<shell command>' --submit '<shell command>'");
         return ExitCode::from(2);
