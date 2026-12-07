@@ -2,6 +2,8 @@ mod badge;
 mod button;
 mod command;
 mod diff;
+#[cfg(target_os = "macos")]
+mod dock_icon;
 mod highlight;
 mod input;
 mod load;
@@ -77,6 +79,8 @@ fn parse_commands(arguments: &[String]) -> Option<Commands> {
 }
 
 fn open_review_window(commands: Commands, loaded: Loaded, cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    dock_icon::set_dock_icon();
     bind_input_keys(cx);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
