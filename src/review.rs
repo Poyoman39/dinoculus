@@ -38,7 +38,7 @@ static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
 
 pub struct Commands {
     pub load: String,
-    pub submit: String,
+    pub submit: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -465,10 +465,13 @@ impl ReviewView {
             .events
             .get(self.selected_event)
             .map(String::as_str);
-        let payload =
-            build_submission(event, body.as_deref(), comments, replies).to_string();
-        let command = self.commands.submit.clone();
+        let payload = build_submission(event, body.as_deref(), comments, replies).to_string();
         let sent = (self.comments.clone(), self.replies.clone());
+        let Some(command) = self.commands.submit.clone() else {
+            println!("{payload}");
+            self.finish_submit(Ok("Printed to stdout".to_string()), sent, cx);
+            return;
+        };
         self.sending = true;
         self.status = None;
         cx.spawn(async move |view, cx| {

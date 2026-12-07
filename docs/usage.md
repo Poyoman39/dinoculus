@@ -10,6 +10,10 @@ Open it through rexomp:
 rexomp review [slug | worktree path | https://github.com/<owner>/<repo>/pull/<n>]
 ```
 
+## Without an adapter
+
+Run `dinoculus` inside a git repository to review its uncommitted changes (`git diff HEAD`). Feedback is printed on stdout.
+
 ## Modes
 
 - A rexompTab or worktree opens in agent mode: comments go as one prompt to the agent that owns the worktree.
