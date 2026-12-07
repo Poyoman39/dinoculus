@@ -62,6 +62,8 @@ struct LoadOutput {
     threads: Vec<Thread>,
     #[serde(default)]
     images: Vec<ImagePair>,
+    #[serde(default)]
+    sources: Vec<ImagePair>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -78,6 +80,7 @@ pub struct Review {
     pub link: Option<Link>,
     pub files: Arc<[FileDiff]>,
     pub previews: Vec<Option<Preview>>,
+    pub sources: Arc<[Option<Preview>]>,
 }
 
 pub struct Loaded {
@@ -99,19 +102,8 @@ fn parse_load_output(text: &str) -> Result<Loaded, String> {
         .then_some(())
         .ok_or_else(|| format!("load format {version} is newer than this dinoculus, update it"))?;
     let files: Arc<[FileDiff]> = parse_diff(&output.diff).into();
-    let previews = files
-        .iter()
-        .map(|file| {
-            output
-                .images
-                .iter()
-                .find(|image| image.path == file.path.as_ref())
-                .map(|image| Preview {
-                    old: image.old.as_deref().map(Arc::from),
-                    new: image.new.as_deref().map(Arc::from),
-                })
-        })
-        .collect();
+    let previews = pair_files(&files, &output.images).collect();
+    let sources = pair_files(&files, &output.sources).collect();
     Ok(Loaded {
         review: Review {
             title: output.title,
@@ -120,8 +112,24 @@ fn parse_load_output(text: &str) -> Result<Loaded, String> {
             link: output.link,
             files,
             previews,
+            sources,
         },
         threads: output.threads,
+    })
+}
+
+fn pair_files<'a>(
+    files: &'a [FileDiff],
+    pairs: &'a [ImagePair],
+) -> impl Iterator<Item = Option<Preview>> + 'a {
+    files.iter().map(|file| {
+        pairs
+            .iter()
+            .find(|pair| pair.path == file.path.as_ref())
+            .map(|pair| Preview {
+                old: pair.old.as_deref().map(Arc::from),
+                new: pair.new.as_deref().map(Arc::from),
+            })
     })
 }
 

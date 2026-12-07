@@ -15,7 +15,7 @@ use crate::command::{first_line, run_shell};
 use crate::diff::{DiffLine, FileDiff, LineKind};
 use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
-use crate::load::{Loaded, Review, Side, Thread, load_review};
+use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar};
 use crate::sidebar::render_sidebar_toggle;
 use crate::submit::{DraftComment, DraftReply, build_submission};
@@ -120,7 +120,7 @@ impl ReviewView {
             window_title: format_window_title(&review.title),
             tree: build_file_tree(&review.files),
             highlights: review.files.iter().map(|_| None).collect(),
-            _highlighting: spawn_highlighting(review.files.clone(), cx),
+            _highlighting: spawn_highlighting(review.files.clone(), review.sources.clone(), cx),
             review,
             rows,
             list_state,
@@ -575,7 +575,7 @@ impl ReviewView {
             );
             self.tree = build_file_tree(&review.files);
             self.highlights = review.files.iter().map(|_| None).collect();
-            self._highlighting = spawn_highlighting(review.files.clone(), cx);
+            self._highlighting = spawn_highlighting(review.files.clone(), review.sources.clone(), cx);
         }
         self.threads = place_threads(&review.files, threads, previous_replies, cx);
         self.replies
@@ -657,15 +657,22 @@ fn place_threads(
     placed
 }
 
-fn spawn_highlighting(files: Arc<[FileDiff]>, cx: &mut Context<ReviewView>) -> Task<()> {
+fn spawn_highlighting(
+    files: Arc<[FileDiff]>,
+    sources: Arc<[Option<Preview>]>,
+    cx: &mut Context<ReviewView>,
+) -> Task<()> {
     cx.spawn(async move |view, cx| {
         let background = cx.background_executor().clone();
         let highlighter = Arc::new(background.spawn(async { Highlighter::load() }).await);
         for file in 0..files.len() {
             let highlighter = highlighter.clone();
-            let source = files.clone();
+            let diffs = files.clone();
+            let sources = sources.clone();
             let spans = background
-                .spawn(async move { highlighter.highlight_file(&source[file]) })
+                .spawn(async move {
+                    highlighter.highlight_file(&diffs[file], sources[file].as_ref())
+                })
                 .await;
             let stored = view.update(cx, |view, cx| {
                 if spans.is_some() {

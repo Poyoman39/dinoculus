@@ -46,6 +46,9 @@ Exit 0, stdout = one JSON object:
   ],
   "images": [
     { "path": "assets/icon-16.png", "old": "/abs/path/or/null", "new": "/abs/path/or/null" }
+  ],
+  "sources": [
+    { "path": "src/a.tsx", "old": "/abs/path/or/null", "new": "/abs/path/or/null" }
   ]
 }
 ```
@@ -60,6 +63,7 @@ Exit 0, stdout = one JSON object:
 - `threads[].comments[].created_at`: ISO 8601, shown as its date.
 - `threads[].id` is opaque to dinoculus.
 - `images`: optional. Absolute local files the adapter prepared; `old`/`new` null = the file did not exist on that side. A file listed here gets a preview under its header: Before/After side by side, or a single Added/Deleted pane. Text hunks (e.g. SVG) still show below it.
+- `sources`: optional. Absolute local files holding the full old/new content of a changed text file; `old`/`new` null = the file did not exist on that side. Hunks are then highlighted from the whole file; without it, a hunk starting inside a multi-line construct (template literal, block comment) may be mis-highlighted.
 
 ## `--submit`
 
