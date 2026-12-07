@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::iter::once;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gpui::{
     AnyElement, Context, Entity, Focusable, FontWeight, IntoElement, ListAlignment, ListOffset,
     ListState, MouseButton, MouseMoveEvent, ParentElement, Render, ScrollHandle, SharedString,
-    Styled, Subscription, Task, Window, div, list, prelude::*, px, rgb, rgba,
+    Image, ImageFormat, Styled, Subscription, Task, Window, div, img, list, prelude::*, px, rgb,
+    rgba,
 };
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
@@ -22,6 +23,13 @@ use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::{TreeNode, build_tree};
+
+static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../assets/icon-32.png").to_vec(),
+    ))
+});
 
 pub struct Commands {
     pub load: String,
@@ -933,6 +941,7 @@ impl ReviewView {
                 }
             })
             .child(render_sidebar_toggle(self.tree_visible, palette, cx))
+            .child(img(APP_ICON.clone()).size(px(14.)).flex_none())
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
