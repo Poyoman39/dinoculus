@@ -25,9 +25,16 @@ git fetch -q origin main
 cargo clippy --quiet -- -D warnings
 
 rm -rf target/distrib
-dist build --artifacts=all --tag="$tag" \
-  --target aarch64-apple-darwin --target x86_64-apple-darwin \
-  --target aarch64-unknown-linux-gnu --target x86_64-unknown-linux-gnu
+for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+  platform="linux/${target%%-*}"
+  image="dinoculus-linux-build:${target%%-*}"
+  docker build -q --platform "$platform" -t "$image" -f scripts/linux-build.Dockerfile scripts >/dev/null
+  docker run --rm --platform "$platform" -v "$PWD:/src" -w /src -e "CARGO_TARGET_DIR=target/docker/$target" "$image" \
+    dist build --artifacts=local --tag="$tag" --target "$target"
+done
+dist build --artifacts=local --tag="$tag" --target aarch64-apple-darwin --target x86_64-apple-darwin
+dist build --artifacts=global --tag="$tag"
+grep -h . target/distrib/*.sha256 > target/distrib/sha256.sum
 manifest=$(mktemp)
 dist manifest --artifacts=all --output-format=json --no-local-paths --tag="$tag" > "$manifest"
 mv "$manifest" target/distrib/dist-manifest.json
