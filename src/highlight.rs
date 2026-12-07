@@ -300,14 +300,22 @@ mod tests {
         };
         assert_eq!(
             ["a.ts", "a.tsx", "Cargo.toml", "a.scss", "a.md", "a.mdx"].map(name_syntax),
-            ["TypeScript", "TypeScriptReact", "TOML", "SCSS", "Markdown", "Markdown"]
-                .map(|name| Some(name.to_string()))
+            [
+                "TypeScript",
+                "TypeScriptReact",
+                "TOML",
+                "SCSS",
+                "Markdown",
+                "Markdown"
+            ]
+            .map(|name| Some(name.to_string()))
         );
     }
 
     #[test]
     fn highlights_hunk_inside_template_literal_from_source() {
-        let path = std::env::temp_dir().join(format!("dinoculus-source-{}.tsx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("dinoculus-source-{}.tsx", std::process::id()));
         std::fs::write(&path, "const a = `\n<Label />\n`;\nexport const b = 1;\n").unwrap();
         let text = "diff --git a/src/a.tsx b/src/a.tsx\n--- a/src/a.tsx\n+++ b/src/a.tsx\n@@ -3,1 +3,2 @@\n `;\n+export const b = 1;\n";
         let file = &parse_diff(text)[0];

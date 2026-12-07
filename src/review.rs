@@ -575,7 +575,8 @@ impl ReviewView {
             );
             self.tree = build_file_tree(&review.files);
             self.highlights = review.files.iter().map(|_| None).collect();
-            self._highlighting = spawn_highlighting(review.files.clone(), review.sources.clone(), cx);
+            self._highlighting =
+                spawn_highlighting(review.files.clone(), review.sources.clone(), cx);
         }
         self.threads = place_threads(&review.files, threads, previous_replies, cx);
         self.replies
@@ -670,9 +671,9 @@ fn spawn_highlighting(
             let diffs = files.clone();
             let sources = sources.clone();
             let spans = background
-                .spawn(async move {
-                    highlighter.highlight_file(&diffs[file], sources[file].as_ref())
-                })
+                .spawn(
+                    async move { highlighter.highlight_file(&diffs[file], sources[file].as_ref()) },
+                )
                 .await;
             let stored = view.update(cx, |view, cx| {
                 if spans.is_some() {
