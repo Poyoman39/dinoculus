@@ -2,7 +2,7 @@
 
 [package]
 name = "dinoculus"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "LGPL-3.0-only"
 description = "Native code review window built with GPUI"
