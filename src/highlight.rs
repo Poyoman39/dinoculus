@@ -15,11 +15,17 @@ const MAX_LINE_LENGTH: usize = 2000;
 const SCOPE_TOKENS: [(&str, Token); 7] = [
     ("comment, punctuation.definition.comment", Token::Comment),
     (
-        "keyword - keyword.operator, storage, entity.name.tag",
+        "keyword - keyword.operator, storage, entity.name.tag, markup.italic, markup.bold",
         Token::Keyword,
     ),
-    ("string, markup.inline.raw", Token::String),
-    ("constant, support.constant", Token::Constant),
+    (
+        "string, markup.inline.raw, markup.raw.inline, punctuation.definition.raw.code-fence",
+        Token::String,
+    ),
+    (
+        "constant, support.constant, markup.underline.link",
+        Token::Constant,
+    ),
     (
         "entity.name.function, support.function, variable.function, markup.heading",
         Token::Function,
@@ -83,6 +89,7 @@ impl Highlighter {
         path.extension()
             .or_else(|| path.file_name())
             .and_then(|name| name.to_str())
+            .map(|name| if name == "mdx" { "md" } else { name })
             .and_then(|name| self.syntaxes.find_syntax_by_extension(name))
             .or_else(|| {
                 file.hunks
@@ -235,8 +242,9 @@ mod tests {
                 .map(|syntax| syntax.name.clone())
         };
         assert_eq!(
-            ["a.ts", "a.tsx", "Cargo.toml", "a.scss"].map(name_syntax),
-            ["TypeScript", "TypeScriptReact", "TOML", "SCSS"].map(|name| Some(name.to_string()))
+            ["a.ts", "a.tsx", "Cargo.toml", "a.scss", "a.md", "a.mdx"].map(name_syntax),
+            ["TypeScript", "TypeScriptReact", "TOML", "SCSS", "Markdown", "Markdown"]
+                .map(|name| Some(name.to_string()))
         );
     }
 }
