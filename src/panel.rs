@@ -375,18 +375,6 @@ impl ReviewView {
             Status::Sent(text) => (palette.text_muted, text.clone()),
             Status::Failed(text) => (palette.removed_text, text.clone()),
         });
-        let segments: Vec<Segment> = self
-            .review
-            .mode
-            .events
-            .iter()
-            .enumerate()
-            .map(|(index, event)| Segment {
-                label: describe_event(event).to_string().into(),
-                selected: index == self.selected_event,
-                on_click: Box::new(cx.listener(move |view, _, _, cx| view.choose_event(index, cx))),
-            })
-            .collect();
         div()
             .flex_none()
             .p_2()
@@ -395,14 +383,6 @@ impl ReviewView {
             .gap_2()
             .border_t_1()
             .border_color(rgb(palette.border_muted))
-            .when(!segments.is_empty(), |footer| {
-                footer.child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .child(render_segmented("event", segments, palette)),
-                )
-            })
             .child(
                 div()
                     .flex()
@@ -422,7 +402,9 @@ impl ReviewView {
                     .child(
                         render_button("submit", ButtonSize::Regular, enabled, palette)
                             .when(enabled, |button| {
-                                button.on_click(cx.listener(|view, _, _, cx| view.submit(cx)))
+                                button.on_click(cx.listener(|view, _, window, cx| {
+                                    view.open_submit_modal(window, cx)
+                                }))
                             })
                             .child(div().size(px(7.)).rounded_full().bg(rgb(colors.accent)))
                             .child(label)
@@ -437,6 +419,86 @@ impl ReviewView {
                             ),
                     ),
             )
+    }
+
+    pub fn render_submit_modal(
+        &self,
+        palette: &'static Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let modal = self.submit_modal.as_ref()?;
+        let segments: Vec<Segment> = self
+            .review
+            .mode
+            .events
+            .iter()
+            .enumerate()
+            .map(|(index, event)| Segment {
+                label: describe_event(event).to_string().into(),
+                selected: index == self.selected_event,
+                on_click: Box::new(cx.listener(move |view, _, _, cx| view.choose_event(index, cx))),
+            })
+            .collect();
+        Some(
+            div()
+                .id("submit-modal")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000066))
+                .on_click(cx.listener(|view, _, _, cx| view.close_submit_modal(cx)))
+                .child(
+                    div()
+                        .id("submit-modal-card")
+                        .occlude()
+                        .w(px(420.))
+                        .p_4()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .rounded(px(theme::CARD_RADIUS))
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .bg(rgb(palette.card))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.review.mode.submit_label.clone()),
+                        )
+                        .child(
+                            div()
+                                .px_2p5()
+                                .py_2()
+                                .rounded_lg()
+                                .bg(rgb(palette.surface))
+                                .child(modal.input.clone()),
+                        )
+                        .when(!segments.is_empty(), |card| {
+                            card.child(render_segmented("event", segments, palette))
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(render_small_button(
+                                    "submit-modal-cancel",
+                                    "Cancel",
+                                    palette,
+                                    cx.listener(|view, _, _, cx| view.close_submit_modal(cx)),
+                                ))
+                                .child(render_small_button(
+                                    "submit-modal-submit",
+                                    "Submit",
+                                    palette,
+                                    cx.listener(|view, _, _, cx| view.submit(cx)),
+                                )),
+                        ),
+                ),
+        )
     }
 }
 

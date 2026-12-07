@@ -15,11 +15,13 @@ pub struct DraftReply<'a> {
 
 pub fn build_submission<'a>(
     event: Option<&str>,
+    body: Option<&str>,
     comments: impl IntoIterator<Item = DraftComment<'a>>,
     replies: impl IntoIterator<Item = DraftReply<'a>>,
 ) -> Value {
     json!({
         "event": event,
+        "body": body,
         "comments": comments.into_iter().map(build_comment).collect::<Vec<Value>>(),
         "replies": replies
             .into_iter()
@@ -62,6 +64,7 @@ mod tests {
         };
         let submission = build_submission(
             Some("REQUEST_CHANGES"),
+            Some("Looks good overall"),
             [
                 DraftComment {
                     path: "src/a.rs",
@@ -83,6 +86,7 @@ mod tests {
             submission,
             json!({
                 "event": "REQUEST_CHANGES",
+                "body": "Looks good overall",
                 "comments": [
                     { "path": "src/a.rs", "line": 12, "side": "RIGHT", "quote": "    let x = 1;", "body": "use a\nconst" },
                     { "path": "src/b.rs", "line": 40, "side": "LEFT", "quote": "fn legacy() {}", "body": "Keep it" },
