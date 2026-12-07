@@ -13,7 +13,13 @@
 
 <p align="center"><a href="assets/dinoculus.mp4"><img src="assets/dinoculus.webp" width="100%" alt="dinoculus in agent mode: a click in the file tree jumps to src/review.rs, a click on a line opens the comment editor, a question badge and a comment are saved as a card in the side panel, a praise comment is added on src/rows.rs, then Send feedback sends both comments and the footer shows Sent to the agent"></a></p>
 
-dinoculus is a pure viewer, built with [GPUI](https://gpui.rs), the UI framework of Zed: it shows a diff in a GitHub-style view (dark or light, following macOS) and collects review comments. It knows nothing of GitHub or rexomp. An adapter gives it two shell commands: one that loads the review, one that receives the comments (see [Adapter contract](docs/adapter-contract.md)). [rexomp](https://github.com/Poyoman39/rexomp) is that adapter. Run with no arguments inside a git repository, it shows the uncommitted changes.
+dinoculus is a pure viewer, built with [GPUI](https://gpui.rs), the UI framework of Zed: it shows a diff in a GitHub-style view (dark or light, following macOS) and collects review comments. It knows nothing of GitHub or rexomp. An adapter gives it two shell commands: one that loads the review, one that receives the comments (see [Adapter contract](docs/adapter-contract.md)). [rexomp](https://github.com/Poyoman39/rexomp) is that adapter. Run with no arguments inside a git repository, it shows the uncommitted changes. Without `--submit`, Send feedback prints the comments as JSON on stdout and quits:
+
+```sh
+feedback=$(dinoculus)      # uncommitted changes of the current repository
+git diff | dinoculus       # a diff on stdin
+dinoculus review.json      # a load JSON or a diff file
+```
 
 ## Install
 

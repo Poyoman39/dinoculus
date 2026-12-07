@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{Write, stdout};
 use std::iter::once;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
@@ -37,7 +38,7 @@ static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
 });
 
 pub struct Commands {
-    pub load: String,
+    pub load: Option<String>,
     pub submit: Option<String>,
 }
 
@@ -84,7 +85,7 @@ pub struct SubmitModal {
 }
 
 pub struct ReviewView {
-    commands: Commands,
+    pub commands: Commands,
     pub review: Review,
     window_title: String,
     pub rows: Vec<Row>,
@@ -469,7 +470,8 @@ impl ReviewView {
         let sent = (self.comments.clone(), self.replies.clone());
         let Some(command) = self.commands.submit.clone() else {
             println!("{payload}");
-            self.finish_submit(Ok("Printed to stdout".to_string()), sent, cx);
+            stdout().flush().ok();
+            cx.quit();
             return;
         };
         self.sending = true;
@@ -490,8 +492,10 @@ impl ReviewView {
         if self.loading {
             return;
         }
+        let Some(command) = self.commands.load.clone() else {
+            return;
+        };
         self.loading = true;
-        let command = self.commands.load.clone();
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_executor()

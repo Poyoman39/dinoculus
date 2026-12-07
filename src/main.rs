@@ -22,46 +22,94 @@ mod tree;
 mod update;
 
 use std::env;
-use std::path::Path;
+use std::fs;
+use std::io::{self, IsTerminal, Read};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
 use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions,
     actions, point, px, size,
 };
 
-use serde_json::json;
-
 use crate::command::run_shell;
 use crate::input::bind_input_keys;
-use crate::load::{Loaded, load_review};
+use crate::load::{Loaded, load_raw, load_review, local_changes_load};
 use crate::review::{Commands, ReviewView};
 use crate::search_bar::bind_search_keys;
 
 actions!(dinoculus, [Quit]);
 
+#[derive(Parser)]
+#[command(version, about, args_conflicts_with_subcommands = true)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[arg(
+        long,
+        value_name = "COMMAND",
+        conflicts_with = "file",
+        help = "Shell command printing the load JSON"
+    )]
+    load: Option<String>,
+    #[arg(
+        long,
+        value_name = "COMMAND",
+        requires = "load",
+        help = "Shell command receiving the submission JSON on stdin"
+    )]
+    submit: Option<String>,
+    #[arg(help = "Unified diff or load JSON file")]
+    file: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    #[command(about = "Update dinoculus to the latest release")]
+    Update {
+        #[arg(long, help = "Check and install without output")]
+        background: bool,
+    },
+    #[command(about = "Print the local git diff as load JSON")]
+    GitDiff,
+}
+
+enum Source {
+    Command(String),
+    File(PathBuf),
+    Stdin(String),
+}
+
 fn main() -> ExitCode {
-    let arguments: Vec<String> = env::args().skip(1).collect();
-    if arguments == ["--version"] {
-        println!("dinoculus {}", env!("CARGO_PKG_VERSION"));
-        return ExitCode::SUCCESS;
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::Update { background: true }) => update::run_background(),
+        Some(Command::Update { background: false }) => update::run_foreground(),
+        Some(Command::GitDiff) => print_git_diff_load(),
+        None => open_review(cli.load, cli.submit, cli.file),
     }
-    if arguments == ["update"] {
-        return update::run_foreground();
-    }
-    if arguments == ["update", "--background"] {
-        return update::run_background();
-    }
-    if arguments == ["git-diff"] {
-        return print_git_diff_load();
-    }
-    let Some(commands) = default_commands(&arguments).or_else(|| parse_commands(&arguments)) else {
-        eprintln!("usage: dinoculus --load '<shell command>' --submit '<shell command>'");
-        return ExitCode::from(2);
-    };
+}
+
+fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBuf>) -> ExitCode {
+    let source = load
+        .map(Source::Command)
+        .or_else(|| file.map(Source::File))
+        .or_else(|| piped_stdin().map(Source::Stdin))
+        .or_else(|| default_load_command().map(Source::Command))
+        .unwrap_or_else(|| {
+            Cli::command()
+                .error(
+                    ErrorKind::MissingRequiredArgument,
+                    "not inside a git work tree: pass --load, a file, or a diff on stdin",
+                )
+                .exit()
+        });
     update::start_at_launch();
-    match load_review(&commands.load) {
-        Ok(loaded) => {
+    match read_source(source) {
+        Ok((load, loaded)) => {
+            let commands = Commands { load, submit };
             Application::new().run(move |cx| open_review_window(commands, loaded, cx));
             ExitCode::SUCCESS
         }
@@ -72,33 +120,42 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse_commands(arguments: &[String]) -> Option<Commands> {
-    let value_of = |flag: &str| {
-        arguments
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .find(|[name, _]| name == flag)
-            .map(|[_, value]| value.clone())
-    };
-    (arguments.len() == 4).then_some(())?;
-    Some(Commands {
-        load: value_of("--load")?,
-        submit: Some(value_of("--submit")?),
-    })
+fn read_source(source: Source) -> Result<(Option<String>, Loaded), String> {
+    match source {
+        Source::Command(command) => load_review(&command).map(|loaded| (Some(command), loaded)),
+        Source::File(path) => fs::read(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))
+            .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &file_title(&path)))
+            .map(|loaded| (None, loaded)),
+        Source::Stdin(content) => load_raw(&content, "stdin").map(|loaded| (None, loaded)),
+    }
 }
 
-fn default_commands(arguments: &[String]) -> Option<Commands> {
-    arguments.is_empty().then_some(())?;
+fn piped_stdin() -> Option<String> {
+    let stdin = io::stdin();
+    (!stdin.is_terminal()).then_some(())?;
+    stdin
+        .lock()
+        .bytes()
+        .collect::<io::Result<Vec<u8>>>()
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .filter(|content| !content.trim().is_empty())
+}
+
+fn file_title(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn default_load_command() -> Option<String> {
     run_shell("git rev-parse --is-inside-work-tree", None)
         .ok()
         .filter(|inside| inside.trim() == "true")?;
     let executable = env::current_exe().ok()?;
     let quoted = executable.to_string_lossy().replace('\'', r"'\''");
-    Some(Commands {
-        load: format!("'{quoted}' git-diff"),
-        submit: None,
-    })
+    Some(format!("'{quoted}' git-diff"))
 }
 
 fn print_git_diff_load() -> ExitCode {
@@ -107,24 +164,10 @@ fn print_git_diff_load() -> ExitCode {
     });
     match loaded {
         Ok((toplevel, diff)) => {
-            let title = Path::new(toplevel.trim())
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let load = json!({
-                "version": 1,
-                "title": title,
-                "mode": {
-                    "label": "Local changes",
-                    "accent": "violet",
-                    "empty_hint": "Click a line to comment. Feedback prints to stdout.",
-                    "submit_label": "Send feedback",
-                    "events": []
-                },
-                "refs": { "head": "working tree", "base": "HEAD" },
-                "diff": diff
-            });
-            println!("{load}");
+            println!(
+                "{}",
+                local_changes_load(&file_title(Path::new(toplevel.trim())), &diff)
+            );
             ExitCode::SUCCESS
         }
         Err(error) => {

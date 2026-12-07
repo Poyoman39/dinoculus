@@ -224,17 +224,19 @@ impl ReviewView {
             .gap_2()
             .child(render_section_title("Threads", self.threads.len(), palette))
             .child(div().flex_1())
-            .child(
-                div()
-                    .id("refresh")
-                    .px_1()
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.accent))
-                    .cursor_pointer()
-                    .hover(|style| style.underline())
-                    .on_click(cx.listener(|view, _, _, cx| view.reload(cx)))
-                    .child(refresh_label),
-            )
+            .when(self.commands.load.is_some(), |header| {
+                header.child(
+                    div()
+                        .id("refresh")
+                        .px_1()
+                        .text_size(px(12.))
+                        .text_color(rgb(palette.accent))
+                        .cursor_pointer()
+                        .hover(|style| style.underline())
+                        .on_click(cx.listener(|view, _, _, cx| view.reload(cx)))
+                        .child(refresh_label),
+                )
+            })
             .into_any_element()
     }
 
