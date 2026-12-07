@@ -5,10 +5,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Entity, Focusable, FontWeight, Image, ImageFormat, IntoElement,
-    ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, ParentElement, Render,
-    ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, img, list, prelude::*, px,
-    rgb, rgba,
+    AnyElement, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
+    IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, ParentElement,
+    Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, img, list,
+    prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
@@ -18,6 +18,11 @@ use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar};
+use crate::search::SearchOption;
+use crate::search_bar::{
+    OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
+    ToggleWholeWord,
+};
 use crate::sidebar::render_sidebar_toggle;
 use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
@@ -107,6 +112,9 @@ pub struct ReviewView {
     pub highlights: Vec<Option<FileSpans>>,
     _highlighting: Task<()>,
     _appearance: Subscription,
+    pub search: SearchBar,
+    focus_handle: FocusHandle,
+    _focus_lost: Subscription,
 }
 
 impl ReviewView {
@@ -125,6 +133,10 @@ impl ReviewView {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
         });
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle);
+        let focus_lost =
+            cx.on_focus_lost(window, |view, window, _| window.focus(&view.focus_handle));
         let trace = FrameTrace::from_env();
         if let Some(trace) = &trace {
             install_trace(trace.clone(), cx);
@@ -158,6 +170,9 @@ impl ReviewView {
             scroll_drag: None,
             trace,
             _appearance: appearance,
+            search: SearchBar::new(cx),
+            focus_handle,
+            _focus_lost: focus_lost,
         }
     }
 
@@ -324,6 +339,7 @@ impl ReviewView {
         let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| match event {
             InputEvent::Submit => view.save_editor(cx),
             InputEvent::Cancel => view.close_editor(cx),
+            InputEvent::Change => {}
         });
         window.focus(&input.read(cx).focus_handle(cx));
         self.editor = Some(Editor {
@@ -369,12 +385,19 @@ impl ReviewView {
         }
     }
 
-    pub fn reveal_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    pub fn scroll_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> bool {
         self.set_file_collapsed(anchor.file, false, cx);
         let Some(row) = self.rows.iter().position(|row| *row == Row::Line(anchor)) else {
-            return;
+            return false;
         };
         self.list_state.scroll_to_reveal_item(row);
+        true
+    }
+
+    pub fn reveal_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+        if !self.scroll_to_line(anchor, cx) {
+            return;
+        }
         self.flash = Some(anchor);
         self.flash_task = Some(cx.spawn(async move |view, cx| {
             cx.background_executor()
@@ -402,6 +425,7 @@ impl ReviewView {
         let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| match event {
             InputEvent::Submit => view.submit(cx),
             InputEvent::Cancel => view.close_submit_modal(cx),
+            InputEvent::Change => {}
         });
         window.focus(&input.read(cx).focus_handle(cx));
         self.submit_modal = Some(SubmitModal {
@@ -642,6 +666,7 @@ impl ReviewView {
             );
             self.list_state.reset(self.rows.len());
             self.list_state.scroll_to(top);
+            self.update_search_matches(cx);
         }
     }
 }
@@ -666,6 +691,7 @@ fn create_reply_input(
         move |view: &mut ReviewView, input, event, cx| match event {
             InputEvent::Submit => view.save_reply(thread_id.clone(), input, cx),
             InputEvent::Cancel => input.update(cx, |input, cx| input.clear(cx)),
+            InputEvent::Change => {}
         },
     )
     .detach();
@@ -906,6 +932,28 @@ impl Render for ReviewView {
             .text_color(rgb(palette.text))
             .text_size(px(13.))
             .on_mouse_move(cx.listener(|view, event, _, cx| view.drag_scrollbar(event, cx)))
+            .track_focus(&self.focus_handle)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .when(self.submit_modal.is_none(), |root| {
+                root.on_action(
+                    cx.listener(|view, _: &OpenSearch, window, cx| view.open_search(window, cx)),
+                )
+                .on_action(
+                    cx.listener(|view, _: &SelectNextMatch, _, cx| view.select_next_match(cx)),
+                )
+                .on_action(cx.listener(|view, _: &SelectPreviousMatch, _, cx| {
+                    view.select_previous_match(cx)
+                }))
+                .on_action(cx.listener(|view, _: &ToggleCaseSensitive, _, cx| {
+                    view.toggle_search_option(SearchOption::CaseSensitive, cx)
+                }))
+                .on_action(cx.listener(|view, _: &ToggleWholeWord, _, cx| {
+                    view.toggle_search_option(SearchOption::WholeWord, cx)
+                }))
+                .on_action(cx.listener(|view, _: &ToggleRegex, _, cx| {
+                    view.toggle_search_option(SearchOption::Regex, cx)
+                }))
+            })
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|view, _, _, cx| view.release_scrollbar(cx)),
@@ -932,17 +980,27 @@ impl Render for ReviewView {
                     })
                     .child(
                         div()
-                            .relative()
                             .flex_1()
                             .min_w_0()
                             .h_full()
+                            .flex()
+                            .flex_col()
                             .rounded(px(theme::CARD_RADIUS))
                             .border_1()
                             .border_color(rgb(palette.border))
                             .bg(rgb(palette.card))
                             .overflow_hidden()
-                            .child(time_section(self.trace.as_ref(), Section::Diff, diff))
-                            .children(diff_scrollbar),
+                            .when(self.search.visible, |card| {
+                                card.child(self.render_search_bar(palette, cx))
+                            })
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(time_section(self.trace.as_ref(), Section::Diff, diff))
+                                    .children(diff_scrollbar),
+                            ),
                     )
                     .child(time_section(
                         self.trace.as_ref(),

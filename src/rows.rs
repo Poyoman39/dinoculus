@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Context, Div, FontWeight, HighlightStyle, ImgResourceLoader, IntoElement,
-    ObjectFit, ParentElement, Resource, Stateful, Styled, StyledImage, StyledText, Window, div,
-    img, prelude::*, px, rgb, rgba,
+    ObjectFit, ParentElement, Resource, Stateful, Styled, StyledImage, StyledText, Window,
+    combine_highlights, div, img, prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::{BADGE_TEXT, DECORATIONS, LABELS, Tag, render_comment_body};
@@ -15,6 +15,7 @@ use crate::highlight::Token;
 use crate::panel::PanelItem;
 use crate::review::{LineRef, ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
+use crate::search::find_line_matches;
 use crate::theme::{self, Palette};
 
 const MARKER_WIDTH: f32 = 20.;
@@ -215,6 +216,30 @@ impl ReviewView {
                 },
             )
         });
+        let line_matches = find_line_matches(&self.search.matches, anchor);
+        let marks = self.search.matches[line_matches.clone()]
+            .iter()
+            .zip(line_matches.clone())
+            .map(|(occurrence, index)| {
+                let color = if index == self.search.current {
+                    palette.search_current
+                } else {
+                    palette.search_match
+                };
+                (
+                    occurrence.range.clone(),
+                    HighlightStyle {
+                        background_color: Some(rgba(color).into()),
+                        ..HighlightStyle::default()
+                    },
+                )
+            });
+        let text = StyledText::new(line.text.clone());
+        let highlighted = if line_matches.is_empty() {
+            text.with_highlights(spans)
+        } else {
+            text.with_highlights(combine_highlights(spans, marks))
+        };
         div()
             .id(("line", row))
             .group("line")
@@ -240,13 +265,7 @@ impl ReviewView {
                     .text_color(rgb(palette.text_faint))
                     .child(sign),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .pr_4()
-                    .child(StyledText::new(line.text.clone()).with_highlights(spans)),
-            )
+            .child(div().flex_1().min_w_0().pr_4().child(highlighted))
             .into_any_element()
     }
 
