@@ -13,6 +13,7 @@ repository = "https://github.com/Poyoman39/dinoculus"
 axoupdater = { version = "0.10.3", default-features = false, features = ["github_releases"] }
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
 libc = "0.2.191"
+regex = "1"
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

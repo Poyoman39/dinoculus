@@ -58,6 +58,7 @@ pub fn bind_input_keys(cx: &mut App) {
 }
 
 pub enum InputEvent {
+    Change,
     Submit,
     Cancel,
 }
@@ -359,6 +360,7 @@ impl EntityInputHandler for TextInput {
             trace.mark_input();
         }
         cx.notify();
+        cx.emit(InputEvent::Change);
     }
 
     fn replace_and_mark_text_in_range(
@@ -386,6 +388,7 @@ impl EntityInputHandler for TextInput {
             trace.mark_input();
         }
         cx.notify();
+        cx.emit(InputEvent::Change);
     }
 
     fn bounds_for_range(

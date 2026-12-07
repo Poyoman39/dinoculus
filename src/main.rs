@@ -12,6 +12,8 @@ mod panel;
 mod review;
 mod rows;
 mod scrollbar;
+mod search;
+mod search_bar;
 mod sidebar;
 mod submit;
 mod theme;
@@ -30,6 +32,7 @@ use gpui::{
 use crate::input::bind_input_keys;
 use crate::load::{Loaded, load_review};
 use crate::review::{Commands, ReviewView};
+use crate::search_bar::bind_search_keys;
 
 actions!(dinoculus, [Quit]);
 
@@ -82,6 +85,7 @@ fn open_review_window(commands: Commands, loaded: Loaded, cx: &mut App) {
     #[cfg(target_os = "macos")]
     dock_icon::set_dock_icon();
     bind_input_keys(cx);
+    bind_search_keys(cx);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_window_closed(|cx| cx.quit()).detach();
