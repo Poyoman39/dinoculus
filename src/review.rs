@@ -5,10 +5,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Entity, Focusable, FontWeight, IntoElement, ListAlignment, ListOffset,
-    ListState, MouseButton, MouseMoveEvent, ParentElement, Render, ScrollHandle, SharedString,
-    Image, ImageFormat, Styled, Subscription, Task, Window, div, img, list, prelude::*, px, rgb,
-    rgba,
+    AnyElement, Context, Entity, Focusable, FontWeight, Image, ImageFormat, IntoElement,
+    ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, ParentElement, Render,
+    ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, img, list, prelude::*, px,
+    rgb, rgba,
 };
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
