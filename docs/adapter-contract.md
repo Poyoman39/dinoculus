@@ -6,17 +6,31 @@ dinoculus only shows a diff and collects comments. An adapter gives it two shell
 
 ```
 dinoculus --load '<shell cmd>' --submit '<shell cmd>'
+dinoculus --load '<shell cmd>'
+dinoculus <file>
+git diff | dinoculus
+dinoculus
 ```
 
-Both run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
-With no arguments inside a git working tree, dinoculus loads `git diff HEAD` of the cwd repo and prints the submission JSON on stdout instead of running a submit command.
-Otherwise, missing `--load` or `--submit` → usage on stderr, exit 2.
+Commands run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
 
-`dinoculus --version` prints `dinoculus <version>` on stdout, exit 0.
+- `--load` + `--submit`: the window stays open; Send feedback runs `--submit`, several times if needed.
+- `--load` alone: one-shot (see below).
+- `--submit` without `--load`, or `<file>` with `--load` → usage on stderr, exit 2.
+- No arguments, stdin a TTY or empty, inside a git working tree: the load command is `'<dinoculus exe>' git-diff`, one-shot. Outside a repo → usage on stderr, exit 2.
+- `<file>`, or no arguments with non-empty stdin: raw input, one-shot. A file read failure → `dinoculus: <error>` on stderr, exit 1.
+
+Raw input whose first non-whitespace character is `{` is a load JSON (same contract as `--load` stdout). Otherwise it is a unified diff, wrapped with the `git-diff` defaults (mode "Local changes", violet, refs head "working tree" base "HEAD") and title = the file name, or `stdin`. Raw input has no load command: no Refresh button.
+
+One-shot (no `--submit`): Send feedback prints the submission JSON (same shape as `--submit` stdin) as one line on stdout, then dinoculus exits 0, so `feedback=$(dinoculus)` returns it. Closing the window without sending exits with no output.
+
+Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus update [--background]` updates dinoculus.
+
+`dinoculus --version` prints `dinoculus <version>` on stdout, exit 0. Usage errors exit 2.
 
 ## `--load`
 
-Run at startup (before the window opens; failure → `dinoculus: <stderr first line>` on stderr, exit 1) and on the Refresh button (failure → shown in the panel footer, previous content kept).
+Run at startup (before the window opens; failure → `dinoculus: <stderr first line>` on stderr, exit 1) and on the Refresh button, shown only when there is a load command (failure → shown in the panel footer, previous content kept).
 Exit 0, stdout = one JSON object:
 
 ```json
@@ -68,7 +82,7 @@ Exit 0, stdout = one JSON object:
 
 ## `--submit`
 
-Run on Submit in the submit modal. stdin = one JSON object, stdout/stderr captured:
+Run on Submit in the submit modal (without `--submit`, see one-shot in [Launch](#launch)). stdin = one JSON object, stdout/stderr captured:
 
 ```json
 {

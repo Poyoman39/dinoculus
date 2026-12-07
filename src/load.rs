@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::command::run_shell;
 use crate::diff::{FileDiff, parse_diff};
@@ -92,11 +93,45 @@ pub fn load_review(command: &str) -> Result<Loaded, String> {
     parse_load_output(&run_shell(command, None)?)
 }
 
+pub fn load_raw(content: &str, title: &str) -> Result<Loaded, String> {
+    if content.trim_start().starts_with('{') {
+        parse_load_output(content)
+    } else {
+        serde_json::from_value(local_changes_load(title, content))
+            .map_err(unexpected_load_output)
+            .and_then(read_load_output)
+    }
+}
+
+pub fn local_changes_load(title: &str, diff: &str) -> Value {
+    json!({
+        "version": LOAD_FORMAT,
+        "title": title,
+        "mode": {
+            "label": "Local changes",
+            "accent": "violet",
+            "empty_hint": "Click a line to comment. Feedback prints to stdout.",
+            "submit_label": "Send feedback",
+            "events": []
+        },
+        "refs": { "head": "working tree", "base": "HEAD" },
+        "diff": diff
+    })
+}
+
 const LOAD_FORMAT: u64 = 1;
 
 fn parse_load_output(text: &str) -> Result<Loaded, String> {
-    let output: LoadOutput =
-        serde_json::from_str(text).map_err(|error| format!("unexpected load output: {error}"))?;
+    serde_json::from_str(text)
+        .map_err(unexpected_load_output)
+        .and_then(read_load_output)
+}
+
+fn unexpected_load_output(error: serde_json::Error) -> String {
+    format!("unexpected load output: {error}")
+}
+
+fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
     let version = output.version.unwrap_or(LOAD_FORMAT);
     (version <= LOAD_FORMAT)
         .then_some(())
@@ -151,6 +186,27 @@ mod tests {
                 Ok(()),
                 Err("load format 2 is newer than this dinoculus, update it".to_string())
             ]
+        );
+    }
+
+    #[test]
+    fn detects_load_json_after_leading_whitespace() {
+        let text = r#"
+  {"title": "from json", "mode": { "label": "l", "accent": "green", "empty_hint": "h", "submit_label": "s", "events": [] }, "refs": { "head": "h", "base": "b" }, "diff": ""}"#;
+        let title = load_raw(text, "stdin").map(|loaded| loaded.review.title);
+        assert_eq!(title, Ok("from json".to_string()));
+    }
+
+    #[test]
+    fn wraps_plain_diff_as_local_changes() {
+        let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
+        let Ok(Loaded { review, .. }) = load_raw(diff, "change.patch") else {
+            panic!("plain diff did not load");
+        };
+        let paths: Vec<&str> = review.files.iter().map(|file| file.path.as_ref()).collect();
+        assert_eq!(
+            (review.title.as_str(), review.mode.label.as_str(), paths),
+            ("change.patch", "Local changes", vec!["src/a.rs"])
         );
     }
 
