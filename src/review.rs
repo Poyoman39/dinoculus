@@ -73,6 +73,11 @@ pub struct PlacedThread {
     pub reply: Entity<TextInput>,
 }
 
+pub struct SubmitModal {
+    pub input: Entity<TextInput>,
+    _subscription: Subscription,
+}
+
 pub struct ReviewView {
     commands: Commands,
     pub review: Review,
@@ -81,6 +86,7 @@ pub struct ReviewView {
     pub list_state: ListState,
     pub comments: BTreeMap<LineRef, String>,
     pub editor: Option<Editor>,
+    pub submit_modal: Option<SubmitModal>,
     pub flash: Option<LineRef>,
     flash_task: Option<Task<()>>,
     pub panel_scroll: ScrollHandle,
@@ -134,6 +140,7 @@ impl ReviewView {
             list_state,
             comments,
             editor: None,
+            submit_modal: None,
             flash: None,
             flash_task: None,
             panel_scroll: ScrollHandle::new(),
@@ -387,8 +394,36 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn submit(&mut self, cx: &mut Context<Self>) {
+    pub fn open_submit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sending || self.pending_count() == 0 {
+            return;
+        }
+        let input = cx.new(|cx| TextInput::new("Leave a comment (optional)", "", cx));
+        let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| match event {
+            InputEvent::Submit => view.submit(cx),
+            InputEvent::Cancel => view.close_submit_modal(cx),
+        });
+        window.focus(&input.read(cx).focus_handle(cx));
+        self.submit_modal = Some(SubmitModal {
+            input,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    pub fn close_submit_modal(&mut self, cx: &mut Context<Self>) {
+        self.submit_modal = None;
+        cx.notify();
+    }
+
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
+        let body = self
+            .submit_modal
+            .take()
+            .map(|modal| modal.input.read(cx).text().trim().to_string())
+            .filter(|body| !body.is_empty());
+        if self.sending || self.pending_count() == 0 {
+            cx.notify();
             return;
         }
         let comments = self.comments.iter().map(|(anchor, body)| DraftComment {
@@ -406,7 +441,8 @@ impl ReviewView {
             .events
             .get(self.selected_event)
             .map(String::as_str);
-        let payload = build_submission(event, comments, replies).to_string();
+        let payload =
+            build_submission(event, body.as_deref(), comments, replies).to_string();
         let command = self.commands.submit.clone();
         let sent = (self.comments.clone(), self.replies.clone());
         self.sending = true;
@@ -862,6 +898,7 @@ impl Render for ReviewView {
             cx,
         );
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -914,6 +951,7 @@ impl Render for ReviewView {
                     )),
             )
             .children(self.trace.clone().map(render_trace_probe))
+            .children(self.render_submit_modal(palette, cx))
     }
 }
 

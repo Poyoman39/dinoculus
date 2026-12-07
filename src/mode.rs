@@ -35,6 +35,7 @@ impl Mode {
 pub fn describe_event(event: &str) -> &str {
     match event {
         "COMMENT" => "Comment",
+        "APPROVE" => "Approve",
         "REQUEST_CHANGES" => "Request changes",
         other => other,
     }

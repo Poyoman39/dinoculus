@@ -56,8 +56,8 @@ Exit 0, stdout = one JSON object:
 - `version`: load format version, an integer; absent = 1. A version newer than this dinoculus knows fails the load with `load format <N> is newer than this dinoculus, update it`.
 - `title`: window title is `dinoculus — <title>`; also shown in the top strip after the mode pill.
 - `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
-- `mode.events`: empty → no event choice; else the event pills shown above the submit button, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
-- `mode.submit_label`: the submit button reads `<submit_label>` with a count badge N = drafts + draft replies.
+- `mode.events`: empty → no event choice; else the event pills shown in the submit modal, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `APPROVE` → "Approve", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
+- `mode.submit_label`: the submit button reads `<submit_label>` with a count badge N = drafts + draft replies. It opens a modal titled `<submit_label>` with an optional general comment, the event choice, Cancel and Submit. Cancel (or a click outside) closes it without sending.
 - `link`: optional (null/absent → no link pill).
 - `threads[].line`: null → thread listed under its file in the panel, with no jump. `side`: `RIGHT` = new line number, `LEFT` = old line number.
 - `threads[].comments[].created_at`: ISO 8601, shown as its date.
@@ -67,11 +67,12 @@ Exit 0, stdout = one JSON object:
 
 ## `--submit`
 
-Run on the submit button. stdin = one JSON object, stdout/stderr captured:
+Run on Submit in the submit modal. stdin = one JSON object, stdout/stderr captured:
 
 ```json
 {
   "event": "COMMENT",
+  "body": "Looks good overall",
   "comments": [
     { "path": "src/a.rs", "line": 12, "side": "RIGHT", "quote": "let x = 1;", "body": "use a const" }
   ],
@@ -82,6 +83,7 @@ Run on the submit button. stdin = one JSON object, stdout/stderr captured:
 ```
 
 - `event`: the selected event, or null when `mode.events` is empty.
+- `body`: the general review comment typed in the submit modal, trimmed, or null when empty.
 - `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. `quote` = the line's text as shown (tabs expanded to four spaces, not collapsed). `body` raw.
 - `replies`: thread replies typed in the thread cards (Enter in a reply box saves a draft reply, shown under the thread with Edit/Delete).
 - Exit 0 → first non-empty stdout line shown as status in the footer, all sent drafts and replies cleared, then `--load` is rerun.
