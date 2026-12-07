@@ -7,13 +7,17 @@ edition = "2024"
 license = "LGPL-3.0-only"
 description = "Native code review window built with GPUI"
 publish = false
+repository = "https://github.com/Poyoman39/dinoculus"
 
 [dependencies]
+axoupdater = { version = "0.10.3", default-features = false, features = ["github_releases"] }
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
 libc = "0.2.191"
+semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
+tokio = { version = "1.48.0", default-features = false, features = ["rt"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 unicode-segmentation = "1.13.3"
 
@@ -26,3 +30,10 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[package.metadata.dist]
+dist = true
+
+[profile.dist]
+inherits = "release"
+lto = "thin"

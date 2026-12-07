@@ -17,13 +17,19 @@ dinoculus is a pure viewer, built with [GPUI](https://gpui.rs), the UI framework
 
 ## Install
 
-With Homebrew (builds from source):
+With the installer (installs into `~/.cargo/bin` and updates itself):
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Poyoman39/dinoculus/releases/latest/download/dinoculus-installer.sh | sh
+```
+
+With Homebrew (prebuilt binaries, updated with `brew upgrade poyoman39/tap/dinoculus`):
 
 ```sh
 brew install poyoman39/tap/dinoculus
 ```
 
-From git:
+From git (does not update itself):
 
 ```sh
 cargo install --git https://github.com/Poyoman39/dinoculus --locked

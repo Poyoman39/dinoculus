@@ -40,3 +40,7 @@ Review threads appear under their lines and in the panel's Threads section. Ente
 ## Refresh
 
 Refresh reloads everything; drafts stay on their lines, and a draft whose line left the diff is dropped with a notice in the footer.
+
+## Updates
+
+An install from the installer updates itself: a launch checks at most once a day in the background, and the new version runs from the next launch. `dinoculus update` updates now. `DINOCULUS_NO_UPDATE=1` turns it off. The log is `~/.local/state/dinoculus/updates/update.log` (under `$XDG_STATE_HOME` when set). A Homebrew or `cargo install` install does not update itself.

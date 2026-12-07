@@ -15,6 +15,7 @@ mod submit;
 mod theme;
 mod trace;
 mod tree;
+mod update;
 
 use std::env;
 use std::process::ExitCode;
@@ -36,10 +37,17 @@ fn main() -> ExitCode {
         println!("dinoculus {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    if arguments == ["update"] {
+        return update::run_foreground();
+    }
+    if arguments == ["update", "--background"] {
+        return update::run_background();
+    }
     let Some(commands) = parse_commands(&arguments) else {
         eprintln!("usage: dinoculus --load '<shell command>' --submit '<shell command>'");
         return ExitCode::from(2);
     };
+    update::start_at_launch();
     match load_review(&commands.load) {
         Ok(loaded) => {
             Application::new().run(move |cx| open_review_window(commands, loaded, cx));
