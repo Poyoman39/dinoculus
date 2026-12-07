@@ -9,7 +9,8 @@ dinoculus --load '<shell cmd>' --submit '<shell cmd>'
 ```
 
 Both run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
-Missing `--load` or `--submit` → usage on stderr, exit 2.
+With no arguments inside a git working tree, dinoculus loads `git diff HEAD` of the cwd repo and prints the submission JSON on stdout instead of running a submit command.
+Otherwise, missing `--load` or `--submit` → usage on stderr, exit 2.
 
 `dinoculus --version` prints `dinoculus <version>` on stdout, exit 0.
 

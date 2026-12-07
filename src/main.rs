@@ -22,6 +22,7 @@ mod tree;
 mod update;
 
 use std::env;
+use std::path::Path;
 use std::process::ExitCode;
 
 use gpui::{
@@ -29,6 +30,9 @@ use gpui::{
     actions, point, px, size,
 };
 
+use serde_json::json;
+
+use crate::command::run_shell;
 use crate::input::bind_input_keys;
 use crate::load::{Loaded, load_review};
 use crate::review::{Commands, ReviewView};
@@ -48,7 +52,10 @@ fn main() -> ExitCode {
     if arguments == ["update", "--background"] {
         return update::run_background();
     }
-    let Some(commands) = parse_commands(&arguments) else {
+    if arguments == ["git-diff"] {
+        return print_git_diff_load();
+    }
+    let Some(commands) = default_commands(&arguments).or_else(|| parse_commands(&arguments)) else {
         eprintln!("usage: dinoculus --load '<shell command>' --submit '<shell command>'");
         return ExitCode::from(2);
     };
@@ -77,8 +84,54 @@ fn parse_commands(arguments: &[String]) -> Option<Commands> {
     (arguments.len() == 4).then_some(())?;
     Some(Commands {
         load: value_of("--load")?,
-        submit: value_of("--submit")?,
+        submit: Some(value_of("--submit")?),
     })
+}
+
+fn default_commands(arguments: &[String]) -> Option<Commands> {
+    arguments.is_empty().then_some(())?;
+    run_shell("git rev-parse --is-inside-work-tree", None)
+        .ok()
+        .filter(|inside| inside.trim() == "true")?;
+    let executable = env::current_exe().ok()?;
+    let quoted = executable.to_string_lossy().replace('\'', r"'\''");
+    Some(Commands {
+        load: format!("'{quoted}' git-diff"),
+        submit: None,
+    })
+}
+
+fn print_git_diff_load() -> ExitCode {
+    let loaded = run_shell("git rev-parse --show-toplevel", None).and_then(|toplevel| {
+        run_shell("git diff HEAD --no-color --no-ext-diff", None).map(|diff| (toplevel, diff))
+    });
+    match loaded {
+        Ok((toplevel, diff)) => {
+            let title = Path::new(toplevel.trim())
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let load = json!({
+                "version": 1,
+                "title": title,
+                "mode": {
+                    "label": "Local changes",
+                    "accent": "violet",
+                    "empty_hint": "Click a line to comment. Feedback prints to stdout.",
+                    "submit_label": "Send feedback",
+                    "events": []
+                },
+                "refs": { "head": "working tree", "base": "HEAD" },
+                "diff": diff
+            });
+            println!("{load}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn open_review_window(commands: Commands, loaded: Loaded, cx: &mut App) {
