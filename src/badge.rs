@@ -1,5 +1,7 @@
 use gpui::{Div, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
 
+use crate::markdown::Markdown;
+
 pub const BADGE_TEXT: u32 = 0xffffff;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -138,11 +140,11 @@ pub fn render_comment_body(body: &str, container: Div) -> Div {
     match parse_badge(body) {
         Some((badge, rest)) => container
             .flex()
-            .items_start()
-            .gap_1p5()
+            .flex_col()
+            .gap_1()
             .child(render_badge(badge))
-            .child(div().flex_1().min_w_0().child(rest.to_string())),
-        None => container.child(body.to_string()),
+            .child(Markdown::new(rest)),
+        None => container.child(Markdown::new(body)),
     }
 }
 
