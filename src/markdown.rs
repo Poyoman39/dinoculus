@@ -2,8 +2,7 @@ use std::iter::{self, Peekable};
 
 use gpui::{
     AnyElement, App, Div, Font, FontStyle, FontWeight, Hsla, IntoElement, ParentElement,
-    RenderOnce, Styled, StyledText, TextRun, TextStyle, UnderlineStyle, Window, div, prelude::*,
-    px, rgb,
+    RenderOnce, Styled, StyledText, TextRun, TextStyle, UnderlineStyle, Window, div, px, rgb,
 };
 use pulldown_cmark::{Event, Parser, Tag, TagEnd, TextMergeStream};
 
