@@ -13,7 +13,7 @@ use crate::review::{LineRef, PlacedThread, ReviewView, Status};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::{self, Palette};
 
-const PANEL_WIDTH: f32 = 340.;
+pub const PANEL_WIDTH: f32 = 340.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PanelItem {
@@ -47,7 +47,7 @@ impl ReviewView {
         let items = self.build_panel_items();
         div()
             .flex_none()
-            .w(px(PANEL_WIDTH))
+            .w(px(self.panel_width))
             .h_full()
             .flex()
             .flex_col()
