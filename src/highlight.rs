@@ -98,7 +98,11 @@ impl Highlighter {
         path.extension()
             .or_else(|| path.file_name())
             .and_then(|name| name.to_str())
-            .map(|name| if name == "mdx" { "md" } else { name })
+            .map(|name| match name {
+                "mdx" => "md",
+                "js" | "jsx" | "mjs" | "cjs" => "tsx",
+                _ => name,
+            })
             .and_then(|name| self.syntaxes.find_syntax_by_extension(name))
             .or_else(|| {
                 file.hunks
@@ -287,6 +291,12 @@ mod tests {
             "const App = () => <span />;",
             "const"
         ));
+        assert!(marks_keyword_on_both_sides(
+            "src/App.jsx",
+            "const App = () => <div />;",
+            "const App = () => <span />;",
+            "const"
+        ));
     }
 
     #[test]
@@ -299,9 +309,17 @@ mod tests {
                 .map(|syntax| syntax.name.clone())
         };
         assert_eq!(
-            ["a.ts", "a.tsx", "Cargo.toml", "a.scss", "a.md", "a.mdx"].map(name_syntax),
+            [
+                "a.ts", "a.tsx", "a.js", "a.jsx", "a.mjs", "a.cjs", "Cargo.toml", "a.scss", "a.md",
+                "a.mdx"
+            ]
+            .map(name_syntax),
             [
                 "TypeScript",
+                "TypeScriptReact",
+                "TypeScriptReact",
+                "TypeScriptReact",
+                "TypeScriptReact",
                 "TypeScriptReact",
                 "TOML",
                 "SCSS",
