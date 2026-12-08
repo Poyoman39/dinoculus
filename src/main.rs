@@ -7,6 +7,7 @@ mod dock_icon;
 mod highlight;
 mod input;
 mod load;
+mod markdown;
 mod mode;
 mod panel;
 mod review;
