@@ -18,13 +18,13 @@ use crate::diff::{DiffLine, FileDiff, LineKind};
 use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
+use crate::panel::PANEL_WIDTH;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar};
 use crate::search::SearchOption;
 use crate::search_bar::{
     OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
     ToggleWholeWord,
 };
-use crate::panel::PANEL_WIDTH;
 use crate::sidebar::{TREE_WIDTH, render_sidebar_toggle};
 use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
@@ -369,9 +369,12 @@ impl ReviewView {
             return;
         }
         let delta = f32::from(event.position.x - resize.start_x);
-        let visible_tree_width = if self.tree_visible { self.tree_width } else { 0. };
-        let free_width =
-            f32::from(window.viewport_size().width) - DIFF_MIN_WIDTH - 4. * theme::GAP;
+        let visible_tree_width = if self.tree_visible {
+            self.tree_width
+        } else {
+            0.
+        };
+        let free_width = f32::from(window.viewport_size().width) - DIFF_MIN_WIDTH - 4. * theme::GAP;
         match resize.card {
             ResizedCard::Tree => {
                 self.tree_width = (resize.start_width + delta)

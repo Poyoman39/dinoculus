@@ -310,7 +310,15 @@ mod tests {
         };
         assert_eq!(
             [
-                "a.ts", "a.tsx", "a.js", "a.jsx", "a.mjs", "a.cjs", "Cargo.toml", "a.scss", "a.md",
+                "a.ts",
+                "a.tsx",
+                "a.js",
+                "a.jsx",
+                "a.mjs",
+                "a.cjs",
+                "Cargo.toml",
+                "a.scss",
+                "a.md",
                 "a.mdx"
             ]
             .map(name_syntax),

@@ -113,7 +113,10 @@ fn parse_span(events: &mut Events, style: SpanStyle) -> Option<Vec<Span>> {
         }]),
         Event::Code(text) => Some(vec![Span {
             text: text.into_string(),
-            style: SpanStyle { code: true, ..style },
+            style: SpanStyle {
+                code: true,
+                ..style
+            },
         }]),
         Event::SoftBreak => Some(vec![Span {
             text: " ".to_string(),
@@ -221,11 +224,9 @@ fn render_list(
             div()
                 .flex()
                 .gap_1p5()
-                .child(
-                    div().flex_none().child(
-                        start.map_or_else(|| "•".to_string(), |first| format!("{}.", first + index)),
-                    ),
-                )
+                .child(div().flex_none().child(
+                    start.map_or_else(|| "•".to_string(), |first| format!("{}.", first + index)),
+                ))
                 .child(render_blocks(blocks, base, palette).flex_1().min_w_0())
         }))
 }
