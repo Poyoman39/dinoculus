@@ -10,7 +10,7 @@ use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow, flatten_tree};
 
-const TREE_WIDTH: f32 = 252.;
+pub const TREE_WIDTH: f32 = 252.;
 const FOLDER_ROW_HEIGHT: f32 = 24.;
 const FILE_ROW_HEIGHT: f32 = 28.;
 const INDENT: f32 = 14.;
@@ -22,7 +22,7 @@ impl ReviewView {
         div()
             .relative()
             .flex_none()
-            .w(px(TREE_WIDTH))
+            .w(px(self.tree_width))
             .h_full()
             .child(
                 div()

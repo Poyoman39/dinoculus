@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
-    IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseMoveEvent, ParentElement,
-    Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, img, list,
-    prelude::*, px, rgb, rgba,
+    IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window,
+    div, img, list, prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
@@ -24,11 +24,28 @@ use crate::search_bar::{
     OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
     ToggleWholeWord,
 };
-use crate::sidebar::render_sidebar_toggle;
+use crate::panel::PANEL_WIDTH;
+use crate::sidebar::{TREE_WIDTH, render_sidebar_toggle};
 use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::{TreeNode, build_tree};
+
+const TREE_MIN_WIDTH: f32 = 160.;
+const PANEL_MIN_WIDTH: f32 = 260.;
+const DIFF_MIN_WIDTH: f32 = 320.;
+
+#[derive(Clone, Copy)]
+enum ResizedCard {
+    Tree,
+    Panel,
+}
+
+struct CardResize {
+    card: ResizedCard,
+    start_x: Pixels,
+    start_width: f32,
+}
 
 static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
@@ -109,6 +126,9 @@ pub struct ReviewView {
     pub tree_visible: bool,
     pub tree_scroll: ScrollHandle,
     scroll_drag: Option<ScrollDrag>,
+    pub tree_width: f32,
+    pub panel_width: f32,
+    card_resize: Option<CardResize>,
     pub trace: Option<Rc<FrameTrace>>,
     pub highlights: Vec<Option<FileSpans>>,
     _highlighting: Task<()>,
@@ -169,6 +189,9 @@ impl ReviewView {
             tree_visible: true,
             tree_scroll: ScrollHandle::new(),
             scroll_drag: None,
+            tree_width: TREE_WIDTH,
+            panel_width: PANEL_WIDTH,
+            card_resize: None,
             trace,
             _appearance: appearance,
             search: SearchBar::new(cx),
@@ -323,6 +346,59 @@ impl ReviewView {
             drag.release();
             cx.notify();
         }
+    }
+
+    fn start_resize(&mut self, card: ResizedCard, start_x: Pixels) {
+        let start_width = match card {
+            ResizedCard::Tree => self.tree_width,
+            ResizedCard::Panel => self.panel_width,
+        };
+        self.card_resize = Some(CardResize {
+            card,
+            start_x,
+            start_width,
+        });
+    }
+
+    fn resize_card(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(resize) = self.card_resize.as_ref() else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.card_resize = None;
+            return;
+        }
+        let delta = f32::from(event.position.x - resize.start_x);
+        let visible_tree_width = if self.tree_visible { self.tree_width } else { 0. };
+        let free_width =
+            f32::from(window.viewport_size().width) - DIFF_MIN_WIDTH - 4. * theme::GAP;
+        match resize.card {
+            ResizedCard::Tree => {
+                self.tree_width = (resize.start_width + delta)
+                    .min(free_width - self.panel_width)
+                    .max(TREE_MIN_WIDTH)
+            }
+            ResizedCard::Panel => {
+                self.panel_width = (resize.start_width - delta)
+                    .min(free_width - visible_tree_width)
+                    .max(PANEL_MIN_WIDTH)
+            }
+        }
+        cx.notify();
+    }
+
+    fn render_resize_handle(&self, card: ResizedCard, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex_none()
+            .w(px(theme::GAP))
+            .h_full()
+            .cursor_col_resize()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, event: &MouseDownEvent, _, _| {
+                    view.start_resize(card, event.position.x)
+                }),
+            )
     }
 
     pub fn open_editor(&mut self, anchor: LineRef, window: &mut Window, cx: &mut Context<Self>) {
@@ -938,7 +1014,10 @@ impl Render for ReviewView {
             .bg(rgb(palette.window))
             .text_color(rgb(palette.text))
             .text_size(px(13.))
-            .on_mouse_move(cx.listener(|view, event, _, cx| view.drag_scrollbar(event, cx)))
+            .on_mouse_move(cx.listener(|view, event, window, cx| {
+                view.drag_scrollbar(event, cx);
+                view.resize_card(event, window, cx)
+            }))
             .track_focus(&self.focus_handle)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when(self.submit_modal.is_none(), |root| {
@@ -963,7 +1042,10 @@ impl Render for ReviewView {
             })
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|view, _, _, cx| view.release_scrollbar(cx)),
+                cx.listener(|view, _, _, cx| {
+                    view.release_scrollbar(cx);
+                    view.card_resize = None
+                }),
             )
             .child(time_section(
                 self.trace.as_ref(),
@@ -975,15 +1057,16 @@ impl Render for ReviewView {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .gap(px(theme::GAP))
                     .px(px(theme::GAP))
                     .pb(px(theme::GAP))
                     .when(self.tree_visible, |cards| {
-                        cards.child(time_section(
-                            self.trace.as_ref(),
-                            Section::Tree,
-                            self.render_tree(palette, cx),
-                        ))
+                        cards
+                            .child(time_section(
+                                self.trace.as_ref(),
+                                Section::Tree,
+                                self.render_tree(palette, cx),
+                            ))
+                            .child(self.render_resize_handle(ResizedCard::Tree, cx))
                     })
                     .child(
                         div()
@@ -1009,6 +1092,7 @@ impl Render for ReviewView {
                                     .children(diff_scrollbar),
                             ),
                     )
+                    .child(self.render_resize_handle(ResizedCard::Panel, cx))
                     .child(time_section(
                         self.trace.as_ref(),
                         Section::Panel,
