@@ -113,6 +113,7 @@ pub struct PlacedThread {
     pub file: Option<usize>,
     pub anchor: Option<LineRef>,
     pub reply: Entity<TextInput>,
+    pub inline_reply: Entity<TextInput>,
 }
 
 pub struct SubmitModal {
@@ -176,7 +177,15 @@ impl ReviewView {
         let previous_replies = drafts
             .reply_boxes
             .iter()
-            .map(|(id, text)| (id.clone(), create_reply_input(id.clone(), text, cx)))
+            .map(|(id, text)| {
+                (
+                    id.clone(),
+                    (
+                        create_reply_input(id.clone(), text, cx),
+                        create_reply_input(id.clone(), "", cx),
+                    ),
+                )
+            })
             .collect();
         let threads = place_threads(&review.files, threads, previous_replies, cx);
         let comments = BTreeMap::new();
@@ -299,7 +308,15 @@ impl ReviewView {
             reply_boxes: self
                 .threads
                 .iter()
-                .map(|placed| (placed.thread.id.clone(), placed.reply.read(cx).text().to_string()))
+                .map(|placed| {
+                    let panel = placed.reply.read(cx).text();
+                    let text = if panel.is_empty() {
+                        placed.inline_reply.read(cx).text()
+                    } else {
+                        panel
+                    };
+                    (placed.thread.id.clone(), text.to_string())
+                })
                 .filter(|(_, text)| !text.is_empty())
                 .collect(),
             editor: self.editor.as_ref().and_then(|editor| {
@@ -770,7 +787,13 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn edit_reply(&mut self, thread: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn edit_reply(
+        &mut self,
+        thread: usize,
+        inline: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(id) = self
             .threads
             .get(thread)
@@ -782,14 +805,21 @@ impl ReviewView {
         let input = create_reply_input(id, &body, cx);
         window.focus(&input.read(cx).focus_handle(cx));
         if let Some(placed) = self.threads.get_mut(thread) {
-            placed.reply = input;
+            let slot = if inline {
+                &mut placed.inline_reply
+            } else {
+                &mut placed.reply
+            };
+            *slot = input;
         }
+        self.remeasure_rows(self.list_state.logical_scroll_top());
         self.save_drafts(cx);
         cx.notify();
     }
 
     pub fn delete_reply(&mut self, thread_id: &str, cx: &mut Context<Self>) {
         self.replies.remove(thread_id);
+        self.remeasure_rows(self.list_state.logical_scroll_top());
         self.save_drafts(cx);
         cx.notify();
     }
@@ -801,6 +831,7 @@ impl ReviewView {
         }
         self.replies.insert(thread_id, body);
         input.update(cx, |input, cx| input.clear(cx));
+        self.remeasure_rows(self.list_state.logical_scroll_top());
         self.save_drafts(cx);
         cx.notify();
     }
@@ -896,10 +927,10 @@ impl ReviewView {
 
     fn apply_review(&mut self, review: Review, threads: Vec<Thread>, cx: &mut Context<Self>) {
         self.save_editor(cx);
-        let previous_replies: HashMap<String, Entity<TextInput>> = self
+        let previous_replies: HashMap<String, (Entity<TextInput>, Entity<TextInput>)> = self
             .threads
             .drain(..)
-            .map(|placed| (placed.thread.id, placed.reply))
+            .map(|placed| (placed.thread.id, (placed.reply, placed.inline_reply)))
             .collect();
         let same_diff =
             self.review.files == review.files && self.review.previews == review.previews;
@@ -1001,7 +1032,7 @@ fn create_reply_input(
 fn place_threads(
     files: &[FileDiff],
     threads: Vec<Thread>,
-    mut previous_replies: HashMap<String, Entity<TextInput>>,
+    mut previous_replies: HashMap<String, (Entity<TextInput>, Entity<TextInput>)>,
     cx: &mut Context<ReviewView>,
 ) -> Vec<PlacedThread> {
     let mut placed: Vec<PlacedThread> = threads
@@ -1013,14 +1044,18 @@ fn place_threads(
             let anchor = file
                 .zip(thread.line)
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
-            let reply = previous_replies
-                .remove(&thread.id)
-                .unwrap_or_else(|| create_reply_input(thread.id.clone(), "", cx));
+            let (reply, inline_reply) = previous_replies.remove(&thread.id).unwrap_or_else(|| {
+                (
+                    create_reply_input(thread.id.clone(), "", cx),
+                    create_reply_input(thread.id.clone(), "", cx),
+                )
+            });
             PlacedThread {
                 thread,
                 file,
                 anchor,
                 reply,
+                inline_reply,
             }
         })
         .collect();

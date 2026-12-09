@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, Div, FontWeight, HighlightStyle,
-    ImgResourceLoader, IntoElement, ObjectFit, ParentElement, Resource, Stateful, Styled,
-    StyledImage, StyledText, Window, bounce, combine_highlights, div, ease_in_out, img,
+    ImgResourceLoader, IntoElement, MouseButton, ObjectFit, ParentElement, Resource, Stateful,
+    Styled, StyledImage, StyledText, Window, bounce, combine_highlights, div, ease_in_out, img,
     prelude::*, px, rgb, rgba,
 };
 
@@ -475,10 +475,14 @@ impl ReviewView {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_color(rgb(palette.text_muted))
-                                    .line_clamp(2),
+                                    .text_color(rgb(palette.text_muted)),
                             ))
-                    })),
+                    }))
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(self.render_reply_box(thread, placed, true, palette, cx)),
+                    ),
             )
             .into_any_element()
     }
