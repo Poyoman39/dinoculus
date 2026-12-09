@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Write, stdout};
 use std::iter::once;
 use std::ops::Range;
@@ -16,7 +17,10 @@ use gpui::{
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{first_line, run_shell};
 use crate::diff::{DiffLine, FileDiff, LineKind};
-use crate::drafts::{DraftLine, Drafts, find_drafts_path, read_drafts, write_drafts};
+use crate::drafts::{
+    DraftLine, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed, write_drafts,
+    write_viewed,
+};
 use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
@@ -145,6 +149,7 @@ pub struct ReviewView {
     focus_handle: FocusHandle,
     _focus_lost: Subscription,
     drafts_path: Option<PathBuf>,
+    viewed_path: Option<PathBuf>,
 }
 
 impl ReviewView {
@@ -164,7 +169,20 @@ impl ReviewView {
             .collect();
         let threads = place_threads(&review.files, threads, previous_replies, cx);
         let comments = BTreeMap::new();
-        let rows = build_rows(&review, &threads, &comments, &HashSet::new(), None);
+        let viewed_path = find_viewed_path(commands.load.as_deref());
+        let viewed_files: HashSet<SharedString> = viewed_path
+            .as_deref()
+            .map(read_viewed)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(path, fingerprint)| (SharedString::from(path), fingerprint))
+            .filter(|(path, fingerprint)| {
+                find_file(&review.files, path)
+                    .is_some_and(|file| fingerprint_file(file) == *fingerprint)
+            })
+            .map(|(path, _)| path)
+            .collect();
+        let rows = build_rows(&review, &threads, &comments, &viewed_files, None);
         let list_state = ListState::new(rows.len(), ListAlignment::Top, px(600.)).measure_all();
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
@@ -209,8 +227,8 @@ impl ReviewView {
             threads,
             replies: BTreeMap::new(),
             collapsed_folders: HashSet::new(),
-            collapsed_files: HashSet::new(),
-            viewed_files: HashSet::new(),
+            collapsed_files: viewed_files.clone(),
+            viewed_files,
             tree_visible: true,
             tree_scroll: ScrollHandle::new(),
             scroll_drag: None,
@@ -225,6 +243,7 @@ impl ReviewView {
             focus_handle,
             _focus_lost: focus_lost,
             drafts_path,
+            viewed_path,
         };
         view.restore_drafts(drafts, window, cx);
         view
@@ -283,6 +302,20 @@ impl ReviewView {
                 .map(|modal| modal.input.read(cx).text().to_string()),
         };
         write_drafts(path, &drafts);
+    }
+
+    fn save_viewed(&self) {
+        let Some(path) = self.viewed_path.as_deref() else {
+            return;
+        };
+        let viewed = self
+            .review
+            .files
+            .iter()
+            .filter(|file| self.viewed_files.contains(&file.path))
+            .map(|file| (file.path.to_string(), fingerprint_file(file)))
+            .collect();
+        write_viewed(path, &viewed);
     }
 
     fn snap_diff_scroll(&self, scale_factor: f32) {
@@ -346,6 +379,7 @@ impl ReviewView {
             self.viewed_files.insert(path);
         }
         self.set_file_collapsed(file, viewed, cx);
+        self.save_viewed();
         cx.notify();
     }
 
@@ -882,6 +916,7 @@ impl ReviewView {
             );
             self.remeasure_rows(top);
             self.update_search_matches(cx);
+            self.save_viewed();
         }
         self.save_drafts(cx);
     }
@@ -1081,6 +1116,12 @@ fn drop_changed_viewed(
 
 fn find_file<'a>(files: &'a [FileDiff], path: &SharedString) -> Option<&'a FileDiff> {
     files.iter().find(|file| file.path == *path)
+}
+
+fn fingerprint_file(file: &FileDiff) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    file.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn find_line(files: &[FileDiff], file: usize, side: Side, target: u32) -> Option<LineRef> {

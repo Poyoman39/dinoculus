@@ -1,13 +1,13 @@
 use gpui::SharedString;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineKind {
     Added,
     Removed,
     Context,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Hash)]
 pub struct DiffLine {
     pub kind: LineKind,
     pub old: Option<u32>,
@@ -15,20 +15,20 @@ pub struct DiffLine {
     pub text: SharedString,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Hash)]
 pub struct Hunk {
     pub header: SharedString,
     pub lines: Vec<DiffLine>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FileStatus {
     Added,
     Modified,
     Deleted,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Hash)]
 pub struct FileDiff {
     pub path: SharedString,
     pub status: FileStatus,
