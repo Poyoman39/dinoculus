@@ -720,9 +720,11 @@ impl ReviewView {
     }
 
     pub fn find_selected_lines(&self) -> Option<RangeInclusive<LineRef>> {
-        self.selection
-            .map(Selection::order)
-            .or_else(|| self.editor.as_ref().map(|editor| editor.start..=editor.anchor))
+        self.selection.map(Selection::order).or_else(|| {
+            self.editor
+                .as_ref()
+                .map(|editor| editor.start..=editor.anchor)
+        })
     }
 
     pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
@@ -1322,9 +1324,7 @@ fn spawn_highlighting(
             let (spans, full_source) = background
                 .spawn(async move {
                     let diff = &diffs[file];
-                    let source = sources[file]
-                        .as_ref()
-                        .filter(|_| !diff.hunks.is_empty());
+                    let source = sources[file].as_ref().filter(|_| !diff.hunks.is_empty());
                     let old = source.and_then(|source| read_source(source.old.as_deref()));
                     let new = source.and_then(|source| read_source(source.new.as_deref()));
                     let (spans, source_spans) = highlighter
@@ -1581,7 +1581,9 @@ fn locate_comment(files: &[FileDiff], draft: DraftLine) -> Option<(LineRef, Comm
     let anchor = find_line(files, file, draft.side, draft.line)?;
     let start = draft
         .start
-        .map_or(Some(anchor), |start| find_line(files, file, start.side, start.line))
+        .map_or(Some(anchor), |start| {
+            find_line(files, file, start.side, start.line)
+        })
         .filter(|start| start.hunk == anchor.hunk && start.line <= anchor.line)?;
     Some((
         anchor,
@@ -1667,30 +1669,30 @@ impl Render for ReviewView {
                 .on_action(cx.listener(|view, _: &ToggleRegex, _, cx| {
                     view.toggle_search_option(SearchOption::Regex, cx)
                 }))
-                .on_action(cx.listener(|view, _: &SelectNextLine, _, cx| {
-                    view.select_next(Step::Line, cx)
-                }))
+                .on_action(
+                    cx.listener(|view, _: &SelectNextLine, _, cx| view.select_next(Step::Line, cx)),
+                )
                 .on_action(cx.listener(|view, _: &SelectPreviousLine, _, cx| {
                     view.select_previous(Step::Line, cx)
                 }))
-                .on_action(cx.listener(|view, _: &SelectNextHunk, _, cx| {
-                    view.select_next(Step::Hunk, cx)
-                }))
+                .on_action(
+                    cx.listener(|view, _: &SelectNextHunk, _, cx| view.select_next(Step::Hunk, cx)),
+                )
                 .on_action(cx.listener(|view, _: &SelectPreviousHunk, _, cx| {
                     view.select_previous(Step::Hunk, cx)
                 }))
-                .on_action(cx.listener(|view, _: &SelectNextFile, _, cx| {
-                    view.select_next(Step::File, cx)
-                }))
+                .on_action(
+                    cx.listener(|view, _: &SelectNextFile, _, cx| view.select_next(Step::File, cx)),
+                )
                 .on_action(cx.listener(|view, _: &SelectPreviousFile, _, cx| {
                     view.select_previous(Step::File, cx)
                 }))
                 .on_action(cx.listener(|view, _: &CommentLine, window, cx| {
                     view.comment_cursor_line(window, cx)
                 }))
-                .on_action(cx.listener(|view, _: &ToggleViewed, _, cx| {
-                    view.toggle_cursor_file_viewed(cx)
-                }))
+                .on_action(
+                    cx.listener(|view, _: &ToggleViewed, _, cx| view.toggle_cursor_file_viewed(cx)),
+                )
                 .on_action(cx.listener(|view, _: &OpenSubmit, window, cx| {
                     view.open_submit_modal(window, cx)
                 }))

@@ -56,9 +56,10 @@ impl Step {
 
 impl ReviewView {
     pub fn select_next(&mut self, step: Step, cx: &mut Context<Self>) {
-        let start = self
-            .cursor_row()
-            .map_or_else(|| self.list_state.logical_scroll_top().item_ix, |row| row + 1);
+        let start = self.cursor_row().map_or_else(
+            || self.list_state.logical_scroll_top().item_ix,
+            |row| row + 1,
+        );
         let found = self
             .rows
             .iter()
@@ -93,7 +94,11 @@ impl ReviewView {
     }
 
     pub fn toggle_cursor_file_viewed(&mut self, cx: &mut Context<Self>) {
-        let Some(file) = self.cursor.map(|cursor| cursor.file).or_else(|| self.top_file()) else {
+        let Some(file) = self
+            .cursor
+            .map(|cursor| cursor.file)
+            .or_else(|| self.top_file())
+        else {
             return;
         };
         self.toggle_file_viewed(file, cx);
