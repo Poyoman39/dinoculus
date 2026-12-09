@@ -18,7 +18,7 @@ actions!(
 );
 
 pub const KEY_CONTEXT: &str = "Review";
-const BINDING_CONTEXT: &str = "Review && !TextInput";
+const BINDING_CONTEXT: &str = "Review && !Input";
 
 pub fn bind_review_keys(cx: &mut App) {
     cx.bind_keys([

@@ -1,4 +1,5 @@
-use gpui::{App, Global, WindowAppearance};
+use gpui::{App, Global, WindowAppearance, rgb, rgba};
+use gpui_component::Theme;
 
 use crate::highlight::Token;
 
@@ -178,10 +179,24 @@ impl Palette {
 }
 
 pub fn apply_appearance(appearance: WindowAppearance, cx: &mut App) {
-    cx.set_global(ActivePalette(match appearance {
+    let palette = match appearance {
         WindowAppearance::Light | WindowAppearance::VibrantLight => &LIGHT,
         WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
-    }));
+    };
+    cx.set_global(ActivePalette(palette));
+    apply_component_theme(palette, cx);
+}
+
+fn apply_component_theme(palette: &Palette, cx: &mut App) {
+    let theme = Theme::global_mut(cx);
+    theme.shadow = false;
+    theme.background = rgb(palette.inset).into();
+    theme.input = rgb(palette.border).into();
+    theme.ring = rgb(palette.accent).into();
+    theme.foreground = rgb(palette.text).into();
+    theme.muted_foreground = rgb(palette.text_muted).into();
+    theme.caret = rgb(palette.accent).into();
+    theme.selection = rgba(palette.accent_subtle).into();
 }
 
 pub fn active(cx: &App) -> &'static Palette {

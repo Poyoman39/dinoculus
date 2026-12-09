@@ -104,7 +104,7 @@ Run on Submit in the submit modal (without `--submit`, see one-shot in [Launch](
 - `body`: the general review comment typed in the submit modal, trimmed, or null when empty.
 - `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. For a comment on a range of lines, `line`/`side` are its last line. `quote` = the line's text as shown (tabs expanded to four spaces, not collapsed); for a range, the lines' texts joined with `\n`. `body` raw.
 - `comments[].start_side`/`start_line`: the first line of a range, same rules as `side`/`line` (a range may start on LEFT and end on RIGHT). Absent for a single-line comment.
-- `replies`: thread replies typed in the thread cards (Enter in a reply box saves a draft reply, shown under the thread with Edit/Delete).
+- `replies`: thread replies typed in the thread cards (Cmd+Enter in a reply box saves a draft reply, shown under the thread with Edit/Delete).
 - Exit 0 → first non-empty stdout line shown as status in the footer, all sent drafts and replies cleared, then `--load` is rerun.
 - Exit ≠ 0 → first non-empty stderr line shown in the footer, drafts kept.
 

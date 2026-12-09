@@ -4,10 +4,10 @@ use gpui::{
     App, Context, Entity, Focusable, IntoElement, KeyBinding, ParentElement, SharedString, Styled,
     Subscription, Window, actions, div, prelude::*, px, rgb, rgba,
 };
+use gpui_component::input::{Escape, InputEvent, InputState};
 
 use crate::button::{ButtonSize, render_button};
-use crate::input::{InputEvent, TextInput};
-use crate::review::{ReviewView, Row};
+use crate::review::{ReviewView, Row, render_input};
 use crate::search::{SearchMatch, SearchOption, find_matches};
 use crate::theme::{self, Palette};
 
@@ -34,6 +34,7 @@ const OPTION_LABELS: [(SearchOption, &str); 3] = [
 pub fn bind_search_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-f", OpenSearch, None),
+        KeyBinding::new("cmd-f", OpenSearch, Some("Input")),
         KeyBinding::new("cmd-g", SelectNextMatch, None),
         KeyBinding::new("shift-cmd-g", SelectPreviousMatch, None),
         KeyBinding::new("shift-enter", SelectPreviousMatch, Some(KEY_CONTEXT)),
@@ -44,7 +45,7 @@ pub fn bind_search_keys(cx: &mut App) {
 }
 
 pub struct SearchBar {
-    input: Entity<TextInput>,
+    input: Entity<InputState>,
     pub visible: bool,
     options: HashSet<SearchOption>,
     pub matches: Vec<SearchMatch>,
@@ -54,13 +55,13 @@ pub struct SearchBar {
 }
 
 impl SearchBar {
-    pub fn new(cx: &mut Context<ReviewView>) -> Self {
-        let input = cx.new(|cx| TextInput::new("Search", "", cx));
+    pub fn new(window: &mut Window, cx: &mut Context<ReviewView>) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscription =
             cx.subscribe(&input, |view: &mut ReviewView, _, event, cx| match event {
                 InputEvent::Change => view.refresh_search(cx),
-                InputEvent::Submit => view.select_next_match(cx),
-                InputEvent::Cancel => view.close_search(cx),
+                InputEvent::PressEnter { secondary: false } => view.select_next_match(cx),
+                _ => {}
             });
         Self {
             input,
@@ -102,7 +103,7 @@ impl ReviewView {
         }
         let results = find_matches(
             &self.review.files,
-            self.search.input.read(cx).text(),
+            &self.search.input.read(cx).value(),
             &self.search.options,
         );
         let top = self.list_state.logical_scroll_top().item_ix;
@@ -163,13 +164,14 @@ impl ReviewView {
                 format!("{}/{count}", self.search.current + 1).into(),
                 palette.text_muted,
             ))
-        } else if self.search.input.read(cx).text().is_empty() {
+        } else if self.search.input.read(cx).text().len() == 0 {
             None
         } else {
             Some(("No results".into(), palette.text_muted))
         };
         div()
             .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|view, _: &Escape, _, cx| view.close_search(cx)))
             .flex_none()
             .flex()
             .items_center()
@@ -183,7 +185,7 @@ impl ReviewView {
                     .flex_none()
                     .w(px(INPUT_WIDTH))
                     .mr_1()
-                    .child(self.search.input.clone()),
+                    .child(render_input(&self.search.input)),
             )
             .children(OPTION_LABELS.iter().map(|&(option, label)| {
                 render_button(label, ButtonSize::Small, true, palette)

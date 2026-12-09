@@ -8,11 +8,12 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
+    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
     IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
     ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window,
     div, img, list, prelude::*, px, rgb, rgba,
 };
+use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{first_line, run_shell};
@@ -22,7 +23,6 @@ use crate::drafts::{
     write_drafts, write_viewed,
 };
 use crate::highlight::{FileSpans, Highlighter, LineSpans};
-use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
@@ -47,6 +47,7 @@ const PANEL_MIN_WIDTH: f32 = 260.;
 const DIFF_MIN_WIDTH: f32 = 320.;
 const REVEAL_CONTEXT_ROWS: usize = 4;
 pub const EXPAND_STEP: u32 = 20;
+const COMMENT_MAX_ROWS: usize = 12;
 
 #[derive(Clone, Copy)]
 enum ResizedCard {
@@ -148,7 +149,7 @@ pub enum Direction {
 pub struct Editor {
     pub start: LineRef,
     pub anchor: LineRef,
-    pub input: Entity<TextInput>,
+    pub input: Entity<InputState>,
     pub badge: Option<Badge>,
     _subscription: Subscription,
 }
@@ -162,12 +163,12 @@ pub struct PlacedThread {
     pub thread: Thread,
     pub file: Option<usize>,
     pub anchor: Option<LineRef>,
-    pub reply: Entity<TextInput>,
-    pub inline_reply: Entity<TextInput>,
+    pub reply: Entity<InputState>,
+    pub inline_reply: Entity<InputState>,
 }
 
 pub struct SubmitModal {
-    pub input: Entity<TextInput>,
+    pub input: Entity<InputState>,
     _subscription: Subscription,
 }
 
@@ -235,13 +236,13 @@ impl ReviewView {
                 (
                     id.clone(),
                     (
-                        create_reply_input(id.clone(), text, cx),
-                        create_reply_input(id.clone(), "", cx),
+                        create_reply_input(text, window, cx),
+                        create_reply_input("", window, cx),
                     ),
                 )
             })
             .collect();
-        let threads = place_threads(&review.files, threads, previous_replies, cx);
+        let threads = place_threads(&review.files, threads, previous_replies, window, cx);
         let comments = BTreeMap::new();
         let viewed_path = find_viewed_path(commands.load.as_deref());
         let viewed_files: HashSet<SharedString> = viewed_path
@@ -325,7 +326,7 @@ impl ReviewView {
             trace,
             _appearance: appearance,
             _bounds: bounds,
-            search: SearchBar::new(cx),
+            search: SearchBar::new(window, cx),
             focus_handle,
             _focus_lost: focus_lost,
             drafts_path,
@@ -376,7 +377,7 @@ impl ReviewView {
                 .iter()
                 .map(|placed| {
                     let panel = placed.reply.read(cx).text();
-                    let text = if panel.is_empty() {
+                    let text = if panel.len() == 0 {
                         placed.inline_reply.read(cx).text()
                     } else {
                         panel
@@ -755,11 +756,11 @@ impl ReviewView {
     ) {
         let (badge, text) =
             parse_badge(existing).map_or((None, existing), |(badge, rest)| (Some(badge), rest));
-        let input = cx.new(|cx| TextInput::new("Leave a comment", text, cx));
-        let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| match event {
-            InputEvent::Submit => view.save_editor(cx),
-            InputEvent::Cancel => view.close_editor(cx),
-            InputEvent::Change => view.save_drafts(cx),
+        let input = create_comment_input("Leave a comment", text, window, cx);
+        let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                view.save_drafts(cx);
+            }
         });
         window.focus(&input.read(cx).focus_handle(cx));
         self.editor = Some(Editor {
@@ -853,11 +854,11 @@ impl ReviewView {
         if self.sending || self.pending_count() == 0 {
             return;
         }
-        let input = cx.new(|cx| TextInput::new("Leave a comment (optional)", message, cx));
-        let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| match event {
-            InputEvent::Submit => view.submit(cx),
-            InputEvent::Cancel => view.close_submit_modal(cx),
-            InputEvent::Change => view.save_drafts(cx),
+        let input = create_comment_input("Leave a comment (optional)", message, window, cx);
+        let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                view.save_drafts(cx);
+            }
         });
         window.focus(&input.read(cx).focus_handle(cx));
         self.submit_modal = Some(SubmitModal {
@@ -874,11 +875,11 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn submit(&mut self, cx: &mut Context<Self>) {
+    pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let body = self
             .submit_modal
             .take()
-            .map(|modal| modal.input.read(cx).text().trim().to_string())
+            .map(|modal| modal.input.read(cx).value().trim().to_string())
             .filter(|body| !body.is_empty());
         if self.sending || self.pending_count() == 0 {
             self.save_drafts(cx);
@@ -914,19 +915,21 @@ impl ReviewView {
         self.sending = true;
         self.save_drafts(cx);
         self.status = None;
-        cx.spawn(async move |view, cx| {
+        cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { run_shell(&command, Some(&payload)) })
                 .await;
-            view.update(cx, |view, cx| view.finish_submit(result, sent, cx))
-                .ok();
+            view.update_in(cx, |view, window, cx| {
+                view.finish_submit(result, sent, window, cx)
+            })
+            .ok();
         })
         .detach();
         cx.notify();
     }
 
-    pub fn reload(&mut self, cx: &mut Context<Self>) {
+    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.loading {
             return;
         }
@@ -934,12 +937,13 @@ impl ReviewView {
             return;
         };
         self.loading = true;
-        cx.spawn(async move |view, cx| {
+        cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { load_review(&command) })
                 .await;
-            view.update(cx, |view, cx| view.apply_load(result, cx)).ok();
+            view.update_in(cx, |view, window, cx| view.apply_load(result, window, cx))
+                .ok();
         })
         .detach();
         cx.notify();
@@ -960,7 +964,7 @@ impl ReviewView {
             return;
         };
         let body = self.replies.remove(&id).unwrap_or_default();
-        let input = create_reply_input(id, &body, cx);
+        let input = create_reply_input(&body, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
         if let Some(placed) = self.threads.get_mut(thread) {
             let slot = if inline {
@@ -982,28 +986,45 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn save_reply(&mut self, thread_id: String, input: Entity<TextInput>, cx: &mut Context<Self>) {
-        let body = input.read(cx).text().trim().to_string();
+    pub fn save_reply(
+        &mut self,
+        thread_id: String,
+        input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let body = input.read(cx).value().trim().to_string();
         if body.is_empty() {
             return;
         }
         self.replies.insert(thread_id, body);
-        input.update(cx, |input, cx| input.clear(cx));
+        input.update(cx, |input, cx| input.set_value("", window, cx));
         self.remeasure_rows(self.list_state.logical_scroll_top());
         self.save_drafts(cx);
         cx.notify();
     }
 
-    fn close_editor(&mut self, cx: &mut Context<Self>) {
+    pub fn cancel_reply(
+        &mut self,
+        input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+        self.save_drafts(cx);
+    }
+
+    pub fn close_editor(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self.sync_rows();
         self.save_drafts(cx);
         cx.notify();
     }
 
-    fn save_editor(&mut self, cx: &mut Context<Self>) {
+    pub fn save_editor(&mut self, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor.as_ref() {
-            let text = editor.input.read(cx).text().trim();
+            let value = editor.input.read(cx).value();
+            let text = value.trim();
             if text.is_empty() {
                 self.comments.remove(&editor.anchor);
             } else {
@@ -1060,6 +1081,7 @@ impl ReviewView {
         &mut self,
         result: Result<String, String>,
         (sent_comments, sent_replies): (BTreeMap<LineRef, Comment>, BTreeMap<String, String>),
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.sending = false;
@@ -1074,25 +1096,36 @@ impl ReviewView {
                 ));
                 self.sync_rows();
                 self.save_drafts(cx);
-                self.reload(cx);
+                self.reload(window, cx);
             }
             Err(error) => self.status = Some(Status::Failed(error.into())),
         }
         cx.notify();
     }
 
-    fn apply_load(&mut self, result: Result<Loaded, String>, cx: &mut Context<Self>) {
+    fn apply_load(
+        &mut self,
+        result: Result<Loaded, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.loading = false;
         match result {
-            Ok(Loaded { review, threads }) => self.apply_review(review, threads, cx),
+            Ok(Loaded { review, threads }) => self.apply_review(review, threads, window, cx),
             Err(error) => self.status = Some(Status::Failed(error.into())),
         }
         cx.notify();
     }
 
-    fn apply_review(&mut self, review: Review, threads: Vec<Thread>, cx: &mut Context<Self>) {
+    fn apply_review(
+        &mut self,
+        review: Review,
+        threads: Vec<Thread>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.save_editor(cx);
-        let previous_replies: HashMap<String, (Entity<TextInput>, Entity<TextInput>)> = self
+        let previous_replies: HashMap<String, (Entity<InputState>, Entity<InputState>)> = self
             .threads
             .drain(..)
             .map(|placed| (placed.thread.id, (placed.reply, placed.inline_reply)))
@@ -1132,7 +1165,7 @@ impl ReviewView {
             self._highlighting =
                 spawn_highlighting(review.files.clone(), review.sources.clone(), cx);
         }
-        self.threads = place_threads(&review.files, threads, previous_replies, cx);
+        self.threads = place_threads(&review.files, threads, previous_replies, window, cx);
         self.replies
             .retain(|id, _| self.threads.iter().any(|placed| placed.thread.id == *id));
         if self.selected_event >= review.mode.events.len() {
@@ -1183,23 +1216,58 @@ fn build_file_tree(files: &[FileDiff]) -> Vec<TreeNode> {
     build_tree(&paths)
 }
 
-fn create_reply_input(
-    thread_id: String,
-    content: &str,
+pub fn render_input(input: &Entity<InputState>) -> Input {
+    Input::new(input)
+        .h_auto()
+        .px_2()
+        .py_1p5()
+        .text_size(px(13.))
+        .line_height(px(20.))
+}
+
+pub fn render_comment_input(
+    input: &Entity<InputState>,
+    save: impl Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>) + 'static,
+    cancel: impl Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>) + 'static,
     cx: &mut Context<ReviewView>,
-) -> Entity<TextInput> {
-    let input = cx.new(|cx| TextInput::new("Reply", content, cx));
-    cx.subscribe(
-        &input,
-        move |view: &mut ReviewView, input, event, cx| match event {
-            InputEvent::Submit => view.save_reply(thread_id.clone(), input, cx),
-            InputEvent::Cancel => {
-                input.update(cx, |input, cx| input.clear(cx));
-                view.save_drafts(cx);
+) -> Div {
+    div()
+        .capture_action(cx.listener(move |view, action: &Enter, window, cx| {
+            if action.secondary {
+                cx.stop_propagation();
+                save(view, window, cx);
             }
-            InputEvent::Change => view.save_drafts(cx),
-        },
-    )
+        }))
+        .on_action(cx.listener(move |view, _: &Escape, window, cx| cancel(view, window, cx)))
+        .child(render_input(input))
+}
+
+fn create_comment_input(
+    placeholder: &'static str,
+    content: &str,
+    window: &mut Window,
+    cx: &mut Context<ReviewView>,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        let mut input = InputState::new(window, cx)
+            .auto_grow(1, COMMENT_MAX_ROWS)
+            .placeholder(placeholder);
+        input.insert(content.to_string(), window, cx);
+        input
+    })
+}
+
+fn create_reply_input(
+    content: &str,
+    window: &mut Window,
+    cx: &mut Context<ReviewView>,
+) -> Entity<InputState> {
+    let input = create_comment_input("Reply", content, window, cx);
+    cx.subscribe(&input, |view: &mut ReviewView, _, event, cx| {
+        if matches!(event, InputEvent::Change) {
+            view.save_drafts(cx);
+        }
+    })
     .detach();
     input
 }
@@ -1207,7 +1275,8 @@ fn create_reply_input(
 fn place_threads(
     files: &[FileDiff],
     threads: Vec<Thread>,
-    mut previous_replies: HashMap<String, (Entity<TextInput>, Entity<TextInput>)>,
+    mut previous_replies: HashMap<String, (Entity<InputState>, Entity<InputState>)>,
+    window: &mut Window,
     cx: &mut Context<ReviewView>,
 ) -> Vec<PlacedThread> {
     let mut placed: Vec<PlacedThread> = threads
@@ -1221,8 +1290,8 @@ fn place_threads(
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
             let (reply, inline_reply) = previous_replies.remove(&thread.id).unwrap_or_else(|| {
                 (
-                    create_reply_input(thread.id.clone(), "", cx),
-                    create_reply_input(thread.id.clone(), "", cx),
+                    create_reply_input("", window, cx),
+                    create_reply_input("", window, cx),
                 )
             });
             PlacedThread {
