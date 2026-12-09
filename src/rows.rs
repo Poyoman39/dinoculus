@@ -12,10 +12,10 @@ use gpui::{
 
 use crate::badge::{BADGE_TEXT, DECORATIONS, LABELS, Tag, render_comment_body};
 use crate::button::{ButtonSize, render_button, render_small_button};
-use crate::diff::LineKind;
+use crate::diff::{LineKind, find_old_line};
 use crate::highlight::Token;
 use crate::panel::PanelItem;
-use crate::review::{LineRef, ReviewView, Row, editor_command};
+use crate::review::{Direction, EXPAND_STEP, LineRef, ReviewView, Row, editor_command};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;
 use crate::theme::{self, Palette};
@@ -44,8 +44,16 @@ impl ReviewView {
         match self.rows.get(row).copied() {
             Some(Row::File(file)) => self.render_file_header(file, palette, cx),
             Some(Row::Preview(file)) => self.render_preview(file, palette, window, cx),
-            Some(Row::Hunk(file, hunk)) => self.render_hunk_header(file, hunk, palette),
+            Some(Row::Hunk(file, hunk)) => self.render_hunk_header(row, file, hunk, palette, cx),
             Some(Row::Line(anchor)) => self.render_line(row, anchor, palette, cx),
+            Some(Row::Expanded(file, gap, line)) => {
+                self.render_expanded_line(file, gap, line, palette)
+            }
+            Some(Row::Tail(file)) => {
+                let gap = self.review.files[file].hunks.len();
+                self.render_gap_row(row, file, gap, palette, cx)
+                    .into_any_element()
+            }
             Some(Row::Thread(thread)) => self.render_inline_thread(row, thread, palette, cx),
             Some(Row::Comment(anchor)) => self.render_inline_comment(row, anchor, palette, cx),
             Some(Row::Editor) => self.render_editor(palette, cx),
@@ -170,9 +178,49 @@ impl ReviewView {
             .into_any_element()
     }
 
-    fn render_hunk_header(&self, file: usize, hunk: usize, palette: &Palette) -> AnyElement {
+    fn render_hunk_header(
+        &self,
+        row: usize,
+        file: usize,
+        hunk: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.render_gap_row(row, file, hunk, palette, cx)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.review.files[file].hunks[hunk].header.clone()),
+            )
+            .into_any_element()
+    }
+
+    fn render_gap_row(
+        &self,
+        row: usize,
+        file: usize,
+        gap: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let hidden = self
+            .gap_lines(file, gap)
+            .map_or(0, |lines| lines.count_hidden());
+        let tail = gap == self.review.files[file].hunks.len();
+        let buttons: &[(&'static str, Direction)] = match (hidden, gap, tail) {
+            (0, _, _) => &[],
+            (1..=EXPAND_STEP, _, true) => &[("↕", Direction::Down)],
+            (1..=EXPAND_STEP, _, false) => &[("↕", Direction::Up)],
+            (_, 0, _) => &[("↑", Direction::Up)],
+            (_, _, true) => &[("↓", Direction::Down)],
+            _ => &[("↓", Direction::Down), ("↑", Direction::Up)],
+        };
+        let hidden_label = if hidden == 1 { "line" } else { "lines" };
         div()
             .flex()
+            .items_center()
             .w_full()
             .bg(rgba(palette.hunk_line))
             .text_color(rgb(palette.text_faint))
@@ -181,13 +229,72 @@ impl ReviewView {
             .line_height(px(LINE_HEIGHT))
             .mt_1()
             .py_0p5()
-            .child(div().flex_none().w(px(GUTTER_WIDTH)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(GUTTER_WIDTH))
+                    .flex()
+                    .gap_1()
+                    .pl(px(MARKER_WIDTH))
+                    .children(buttons.iter().map(|&(glyph, direction)| {
+                        render_button((glyph, row), ButtonSize::Small, true, palette)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.expand_gap(file, gap, direction, cx)
+                            }))
+                            .child(glyph)
+                    })),
+            )
+            .when(hidden > 0, |header| {
+                header.child(
+                    div()
+                        .flex_none()
+                        .mr_3()
+                        .child(format!("{hidden} hidden {hidden_label}")),
+                )
+            })
+    }
+
+    fn render_expanded_line(
+        &self,
+        file: usize,
+        gap: usize,
+        line: u32,
+        palette: &'static Palette,
+    ) -> AnyElement {
+        let index = line
+            .checked_sub(1)
+            .and_then(|index| usize::try_from(index).ok());
+        let source = self.full_sources.get(file).and_then(Option::as_ref);
+        let text = source
+            .zip(index)
+            .and_then(|(source, index)| source.lines.get(index))
+            .cloned()
+            .unwrap_or_default();
+        let spans = source
+            .and_then(|source| source.spans.as_deref())
+            .zip(index)
+            .and_then(|(spans, index)| spans.get(index))
+            .map_or(&[][..], Vec::as_slice);
+        div()
+            .flex()
+            .w_full()
+            .font_family(theme::MONO_FONT)
+            .text_size(px(12.))
+            .line_height(px(LINE_HEIGHT))
+            .child(div().flex_none().w(px(MARKER_WIDTH)))
+            .child(render_number(
+                find_old_line(&self.review.files[file].hunks, gap, line),
+                palette.transparent,
+                palette,
+            ))
+            .child(render_number(Some(line), palette.transparent, palette))
+            .child(div().flex_none().w(px(SIGN_WIDTH)))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .child(self.review.files[file].hunks[hunk].header.clone()),
+                    .pr_4()
+                    .child(StyledText::new(text).with_highlights(style_tokens(spans, palette))),
             )
             .into_any_element()
     }
@@ -211,15 +318,6 @@ impl ReviewView {
             LineKind::Context => (palette.transparent, palette.transparent, palette.transparent, " "),
         };
         let on_cursor = self.cursor == Some(anchor);
-        let syntax = self.line_spans(anchor).iter().map(|(range, token)| {
-            (
-                range.clone(),
-                HighlightStyle {
-                    color: Some(rgb(palette.color_of(*token)).into()),
-                    ..HighlightStyle::default()
-                },
-            )
-        });
         let words = line.changes.iter().map(|range| {
             (
                 range.clone(),
@@ -229,7 +327,7 @@ impl ReviewView {
                 },
             )
         });
-        let spans = combine_highlights(syntax, words);
+        let spans = combine_highlights(style_tokens(self.line_spans(anchor), palette), words);
         let line_matches = find_line_matches(&self.search.matches, anchor);
         let marks = self.search.matches[line_matches.clone()]
             .iter()
@@ -741,12 +839,29 @@ fn render_marker(
         }))
 }
 
+fn style_tokens(
+    spans: &[(Range<usize>, Token)],
+    palette: &Palette,
+) -> impl Iterator<Item = (Range<usize>, HighlightStyle)> {
+    spans.iter().map(|(range, token)| {
+        (
+            range.clone(),
+            HighlightStyle {
+                color: Some(rgb(palette.color_of(*token)).into()),
+                ..HighlightStyle::default()
+            },
+        )
+    })
+}
+
 fn describe_row(row: Option<Row>) -> &'static str {
     match row {
         Some(Row::File(_)) => "file",
         Some(Row::Preview(_)) => "preview",
         Some(Row::Hunk(..)) => "hunk",
         Some(Row::Line(_)) => "line",
+        Some(Row::Expanded(..)) => "expanded",
+        Some(Row::Tail(_)) => "tail",
         Some(Row::Thread(_)) => "thread",
         Some(Row::Comment(_)) => "comment",
         Some(Row::Editor) => "editor",

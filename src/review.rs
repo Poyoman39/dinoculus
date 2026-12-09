@@ -3,7 +3,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Write, stdout};
 use std::iter::once;
 use std::ops::{Range, RangeInclusive};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
@@ -16,12 +16,12 @@ use gpui::{
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{first_line, run_shell};
-use crate::diff::{DiffLine, FileDiff, LineKind};
+use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, find_gap};
 use crate::drafts::{
     DraftLine, DraftPosition, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed,
     write_drafts, write_viewed,
 };
-use crate::highlight::{FileSpans, Highlighter};
+use crate::highlight::{FileSpans, Highlighter, LineSpans};
 use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
@@ -46,6 +46,7 @@ const TREE_MIN_WIDTH: f32 = 160.;
 const PANEL_MIN_WIDTH: f32 = 260.;
 const DIFF_MIN_WIDTH: f32 = 320.;
 const REVEAL_CONTEXT_ROWS: usize = 4;
+pub const EXPAND_STEP: u32 = 20;
 
 #[derive(Clone, Copy)]
 enum ResizedCard {
@@ -95,6 +96,8 @@ pub enum Row {
     Preview(usize),
     Hunk(usize, usize),
     Line(LineRef),
+    Expanded(usize, usize, u32),
+    Tail(usize),
     Thread(usize),
     Comment(LineRef),
     Editor,
@@ -116,6 +119,30 @@ impl Selection {
     fn order(self) -> RangeInclusive<LineRef> {
         self.origin.min(self.end)..=self.origin.max(self.end)
     }
+}
+
+pub struct FullSource {
+    pub lines: Vec<SharedString>,
+    pub spans: Option<Vec<LineSpans>>,
+}
+
+#[derive(Default)]
+pub struct GapLines {
+    pub top: Range<u32>,
+    pub hidden: Range<u32>,
+    pub bottom: Range<u32>,
+}
+
+impl GapLines {
+    pub fn count_hidden(&self) -> u32 {
+        self.hidden.end - self.hidden.start
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Direction {
+    Down,
+    Up,
 }
 
 pub struct Editor {
@@ -179,6 +206,8 @@ pub struct ReviewView {
     viewport_width: Pixels,
     pub trace: Option<Rc<FrameTrace>>,
     pub highlights: Vec<Option<FileSpans>>,
+    pub full_sources: Vec<Option<FullSource>>,
+    expanded_gaps: HashMap<(usize, usize), (u32, u32)>,
     _highlighting: Task<()>,
     _appearance: Subscription,
     _bounds: Subscription,
@@ -227,7 +256,15 @@ impl ReviewView {
             })
             .map(|(path, _)| path)
             .collect();
-        let rows = build_rows(&review, &threads, &comments, &viewed_files, None);
+        let rows = build_rows(
+            &review,
+            &threads,
+            &comments,
+            &viewed_files,
+            None,
+            &[],
+            &HashMap::new(),
+        );
         let list_state = ListState::new(rows.len(), ListAlignment::Top, px(600.)).measure_all();
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
@@ -253,6 +290,8 @@ impl ReviewView {
             window_title: format_window_title(&review.title),
             tree: build_file_tree(&review.files),
             highlights: review.files.iter().map(|_| None).collect(),
+            full_sources: review.files.iter().map(|_| None).collect(),
+            expanded_gaps: HashMap::new(),
             _highlighting: spawn_highlighting(review.files.clone(), review.sources.clone(), cx),
             review,
             rows,
@@ -484,11 +523,44 @@ impl ReviewView {
             .iter()
             .rev()
             .find_map(|row| match row {
-                Row::File(file) | Row::Preview(file) | Row::Hunk(file, _) => Some(*file),
+                Row::File(file)
+                | Row::Preview(file)
+                | Row::Hunk(file, _)
+                | Row::Expanded(file, ..)
+                | Row::Tail(file) => Some(*file),
                 Row::Line(anchor) | Row::Comment(anchor) => Some(anchor.file),
                 Row::Thread(thread) => self.threads.get(*thread).and_then(|placed| placed.file),
                 Row::Editor => None,
             })
+    }
+
+    pub fn gap_lines(&self, file: usize, gap: usize) -> Option<GapLines> {
+        split_gap(
+            &self.review.files[file].hunks,
+            self.full_sources.get(file).and_then(Option::as_ref),
+            self.expanded_gaps.get(&(file, gap)),
+            gap,
+        )
+    }
+
+    pub fn expand_gap(
+        &mut self,
+        file: usize,
+        gap: usize,
+        direction: Direction,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(lines) = self.gap_lines(file, gap) else {
+            return;
+        };
+        let step = EXPAND_STEP.min(lines.count_hidden());
+        let revealed = self.expanded_gaps.entry((file, gap)).or_default();
+        match direction {
+            Direction::Down => revealed.0 += step,
+            Direction::Up => revealed.1 += step,
+        }
+        self.sync_rows();
+        cx.notify();
     }
 
     pub fn render_scrollbar_for(
@@ -955,6 +1027,8 @@ impl ReviewView {
             &self.comments,
             &self.collapsed_files,
             self.editor.as_ref().map(|editor| editor.anchor),
+            &self.full_sources,
+            &self.expanded_gaps,
         );
         let prefix = self
             .rows
@@ -1053,6 +1127,8 @@ impl ReviewView {
             );
             self.tree = build_file_tree(&review.files);
             self.highlights = review.files.iter().map(|_| None).collect();
+            self.full_sources = review.files.iter().map(|_| None).collect();
+            self.expanded_gaps = HashMap::new();
             self._highlighting =
                 spawn_highlighting(review.files.clone(), review.sources.clone(), cx);
         }
@@ -1073,6 +1149,8 @@ impl ReviewView {
                 &self.comments,
                 &self.collapsed_files,
                 None,
+                &self.full_sources,
+                &self.expanded_gaps,
             );
             self.remeasure_rows(top);
             self.update_search_matches(cx);
@@ -1172,14 +1250,37 @@ fn spawn_highlighting(
             let highlighter = highlighter.clone();
             let diffs = files.clone();
             let sources = sources.clone();
-            let spans = background
-                .spawn(
-                    async move { highlighter.highlight_file(&diffs[file], sources[file].as_ref()) },
-                )
+            let (spans, full_source) = background
+                .spawn(async move {
+                    let diff = &diffs[file];
+                    let source = sources[file]
+                        .as_ref()
+                        .filter(|_| !diff.hunks.is_empty());
+                    let old = source.and_then(|source| read_source(source.old.as_deref()));
+                    let new = source.and_then(|source| read_source(source.new.as_deref()));
+                    let (spans, source_spans) = highlighter
+                        .highlight_file(diff, old.as_deref(), new.as_deref())
+                        .map_or((None, None), |highlighted| {
+                            (Some(highlighted.hunks), highlighted.source)
+                        });
+                    let full_source = new.map(|content| FullSource {
+                        lines: content
+                            .lines()
+                            .map(|line| SharedString::from(line.to_string()))
+                            .collect(),
+                        spans: source_spans,
+                    });
+                    (spans, full_source)
+                })
                 .await;
             let stored = view.update(cx, |view, cx| {
                 if spans.is_some() {
                     view.highlights[file] = spans;
+                    cx.notify();
+                }
+                if full_source.is_some() {
+                    view.full_sources[file] = full_source;
+                    view.sync_rows();
                     cx.notify();
                 }
             });
@@ -1187,6 +1288,30 @@ fn spawn_highlighting(
                 return;
             }
         }
+    })
+}
+
+fn read_source(path: Option<&Path>) -> Option<String> {
+    std::fs::read_to_string(path?)
+        .ok()
+        .map(|content| content.replace('\t', "    "))
+}
+
+fn split_gap(
+    hunks: &[Hunk],
+    source: Option<&FullSource>,
+    revealed: Option<&(u32, u32)>,
+    gap: usize,
+) -> Option<GapLines> {
+    let line_count = u32::try_from(source?.lines.len()).ok()?;
+    let range = find_gap(hunks, gap, line_count);
+    let (top, bottom) = revealed.copied().unwrap_or_default();
+    let top_end = range.start.saturating_add(top).min(range.end);
+    let bottom_start = range.end.saturating_sub(bottom).max(top_end);
+    Some(GapLines {
+        top: range.start..top_end,
+        hidden: top_end..bottom_start,
+        bottom: bottom_start..range.end,
     })
 }
 
@@ -1204,6 +1329,8 @@ fn build_rows(
     comments: &BTreeMap<LineRef, Comment>,
     collapsed: &HashSet<SharedString>,
     editing: Option<LineRef>,
+    full_sources: &[Option<FullSource>],
+    expanded: &HashMap<(usize, usize), (u32, u32)>,
 ) -> Vec<Row> {
     let thread_rows: BTreeMap<LineRef, Vec<usize>> = threads
         .iter()
@@ -1219,6 +1346,11 @@ fn build_rows(
         .iter()
         .enumerate()
         .flat_map(|(file, diff)| {
+            let source = full_sources.get(file).and_then(Option::as_ref);
+            let gap_lines = move |gap: usize| {
+                split_gap(&diff.hunks, source, expanded.get(&(file, gap)), gap).unwrap_or_default()
+            };
+            let tail = diff.hunks.len();
             let body = (!collapsed.contains(&diff.path)).then(move || {
                 review
                     .previews
@@ -1231,8 +1363,18 @@ fn build_rows(
                             .iter()
                             .enumerate()
                             .flat_map(move |(hunk, lines)| {
-                                once(Row::Hunk(file, hunk)).chain((0..lines.lines.len()).flat_map(
-                                    move |line| {
+                                let GapLines {
+                                    top,
+                                    hidden,
+                                    bottom,
+                                } = gap_lines(hunk);
+                                let joined = hunk > 0
+                                    && hidden.is_empty()
+                                    && !(top.is_empty() && bottom.is_empty());
+                                top.map(move |line| Row::Expanded(file, hunk, line))
+                                    .chain((!joined).then_some(Row::Hunk(file, hunk)))
+                                    .chain(bottom.map(move |line| Row::Expanded(file, hunk, line)))
+                                    .chain((0..lines.lines.len()).flat_map(move |line| {
                                         let anchor = LineRef { file, hunk, line };
                                         let note = if editing == Some(anchor) {
                                             Some(Row::Editor)
@@ -1251,9 +1393,18 @@ fn build_rows(
                                                     .map(Row::Thread),
                                             )
                                             .chain(note)
-                                    },
-                                ))
+                                    }))
                             }),
+                    )
+                    .chain(
+                        (tail > 0)
+                            .then(move || {
+                                let GapLines { top, hidden, .. } = gap_lines(tail);
+                                top.map(move |line| Row::Expanded(file, tail, line))
+                                    .chain((!hidden.is_empty()).then_some(Row::Tail(file)))
+                            })
+                            .into_iter()
+                            .flatten(),
                     )
             });
             once(Row::File(file)).chain(body.into_iter().flatten())

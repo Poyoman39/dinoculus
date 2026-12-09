@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+
 use gpui::SharedString;
 use similar::{ChangeTag, TextDiff};
 
@@ -22,6 +23,8 @@ pub struct DiffLine {
 #[derive(Debug, PartialEq, Hash)]
 pub struct Hunk {
     pub header: SharedString,
+    pub old_range: Range<u32>,
+    pub new_range: Range<u32>,
     pub lines: Vec<DiffLine>,
 }
 
@@ -46,6 +49,34 @@ pub fn parse_diff(text: &str) -> Vec<FileDiff> {
     text.strip_prefix("diff --git ")
         .map(|rest| rest.split("\ndiff --git ").map(parse_file).collect())
         .unwrap_or_default()
+}
+
+pub fn find_gap(hunks: &[Hunk], gap: usize, line_count: u32) -> Range<u32> {
+    let end_of_file = line_count.saturating_add(1);
+    let start = gap
+        .checked_sub(1)
+        .and_then(|previous| hunks.get(previous))
+        .map_or(1, |hunk| hunk.new_range.end)
+        .min(end_of_file);
+    let end = hunks
+        .get(gap)
+        .map_or(end_of_file, |hunk| hunk.new_range.start)
+        .clamp(start, end_of_file);
+    start..end
+}
+
+pub fn find_old_line(hunks: &[Hunk], gap: usize, line: u32) -> Option<u32> {
+    match hunks.get(gap) {
+        Some(next) => next
+            .old_range
+            .start
+            .checked_sub(next.new_range.start.checked_sub(line)?),
+        None => {
+            let last = hunks.last()?;
+            line.checked_sub(last.new_range.end)
+                .map(|distance| last.old_range.end + distance)
+        }
+    }
 }
 
 fn parse_file(chunk: &str) -> FileDiff {
@@ -106,21 +137,25 @@ fn parse_path(header: &str) -> &str {
 
 fn parse_hunk(text: &str) -> Hunk {
     let (range_line, body) = text.split_once('\n').unwrap_or((text, ""));
+    let (old_range, new_range) = parse_ranges(range_line);
     let lines: Vec<DiffLine> = body
         .lines()
         .filter_map(classify_line)
-        .scan(parse_starts(range_line), |(old, new), (kind, content)| {
-            let line = DiffLine {
-                kind,
-                old: (kind != LineKind::Added).then_some(*old),
-                new: (kind != LineKind::Removed).then_some(*new),
-                text: content.replace('\t', "    ").into(),
-                changes: Vec::new(),
-            };
-            *old += u32::from(kind != LineKind::Added);
-            *new += u32::from(kind != LineKind::Removed);
-            Some(line)
-        })
+        .scan(
+            (old_range.start, new_range.start),
+            |(old, new), (kind, content)| {
+                let line = DiffLine {
+                    kind,
+                    old: (kind != LineKind::Added).then_some(*old),
+                    new: (kind != LineKind::Removed).then_some(*new),
+                    text: content.replace('\t', "    ").into(),
+                    changes: Vec::new(),
+                };
+                *old += u32::from(kind != LineKind::Added);
+                *new += u32::from(kind != LineKind::Removed);
+                Some(line)
+            },
+        )
         .collect();
     let changes: Vec<Vec<Range<usize>>> = (0..lines.len())
         .map(|index| {
@@ -131,6 +166,8 @@ fn parse_hunk(text: &str) -> Hunk {
         .collect();
     Hunk {
         header: format!("@@ {range_line}").into(),
+        old_range,
+        new_range,
         lines: lines
             .into_iter()
             .zip(changes)
@@ -190,18 +227,20 @@ fn classify_line(line: &str) -> Option<(LineKind, &str)> {
     Some((kind, &line[1..]))
 }
 
-fn parse_starts(range_line: &str) -> (u32, u32) {
+fn parse_ranges(range_line: &str) -> (Range<u32>, Range<u32>) {
     let (old_field, rest) = range_line.split_once(' ').unwrap_or((range_line, ""));
     let new_field = rest.split(' ').next().unwrap_or("");
-    (parse_start(old_field, '-'), parse_start(new_field, '+'))
+    (parse_range(old_field, '-'), parse_range(new_field, '+'))
 }
 
-fn parse_start(field: &str, sign: char) -> u32 {
-    field
+fn parse_range(field: &str, sign: char) -> Range<u32> {
+    let (start, count) = field
         .strip_prefix(sign)
-        .and_then(|range| range.split(',').next())
-        .and_then(|start| start.parse().ok())
-        .unwrap_or(0)
+        .map(|range| range.split_once(',').unwrap_or((range, "1")))
+        .map(|(start, count)| (start.parse().unwrap_or(0), count.parse().unwrap_or(0)))
+        .unwrap_or((0, 0));
+    let first = start + u32::from(count == 0);
+    first..first + count
 }
 
 #[cfg(test)]
@@ -323,6 +362,18 @@ Binary files a/logo.png and b/logo.png differ\n";
         assert_eq!(
             files[1].hunks[0].lines,
             vec![line(LineKind::Removed, Some(1), None, "bye")]
+        );
+    }
+
+    #[test]
+    fn finds_gaps_around_hunks_and_pure_deletions() {
+        let text = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -3,2 +3,3 @@\n c\n-d\n+x\n+y\n@@ -10,2 +10,0 @@\n-j\n-k\n";
+        let hunks = &parse_diff(text)[0].hunks;
+        assert_eq!([0, 1, 2].map(|gap| find_gap(hunks, gap, 12)), [1..3, 6..11, 11..13]);
+        assert_eq!([0, 1, 2].map(|gap| find_gap(hunks, gap, 4)), [1..3, 5..5, 5..5]);
+        assert_eq!(
+            [(0, 2), (1, 6), (2, 11)].map(|(gap, line)| find_old_line(hunks, gap, line)),
+            [Some(2), Some(5), Some(12)]
         );
     }
 
