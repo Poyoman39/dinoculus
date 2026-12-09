@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Write, stdout};
 use std::iter::once;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
 
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
@@ -21,6 +21,7 @@ use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
+use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar};
 use crate::search::SearchOption;
 use crate::search_bar::{
@@ -36,6 +37,7 @@ use crate::tree::{TreeNode, build_tree};
 const TREE_MIN_WIDTH: f32 = 160.;
 const PANEL_MIN_WIDTH: f32 = 260.;
 const DIFF_MIN_WIDTH: f32 = 320.;
+const REVEAL_CONTEXT_ROWS: usize = 4;
 
 #[derive(Clone, Copy)]
 enum ResizedCard {
@@ -113,7 +115,9 @@ pub struct ReviewView {
     pub editor: Option<Editor>,
     pub submit_modal: Option<SubmitModal>,
     pub flash: Option<LineRef>,
+    pub flash_count: usize,
     flash_task: Option<Task<()>>,
+    pending_reveal: Option<usize>,
     pub panel_scroll: ScrollHandle,
     pub sending: bool,
     pub loading: bool,
@@ -131,10 +135,12 @@ pub struct ReviewView {
     pub tree_width: f32,
     pub panel_width: f32,
     card_resize: Option<CardResize>,
+    viewport_width: Pixels,
     pub trace: Option<Rc<FrameTrace>>,
     pub highlights: Vec<Option<FileSpans>>,
     _highlighting: Task<()>,
     _appearance: Subscription,
+    _bounds: Subscription,
     pub search: SearchBar,
     focus_handle: FocusHandle,
     _focus_lost: Subscription,
@@ -159,10 +165,17 @@ impl ReviewView {
         let threads = place_threads(&review.files, threads, previous_replies, cx);
         let comments = BTreeMap::new();
         let rows = build_rows(&review, &threads, &comments, &HashSet::new(), None);
-        let list_state = ListState::new(rows.len(), ListAlignment::Top, px(600.));
+        let list_state = ListState::new(rows.len(), ListAlignment::Top, px(600.)).measure_all();
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
+        });
+        let bounds = cx.observe_window_bounds(window, |view, window, _| {
+            let width = window.viewport_size().width;
+            if width != view.viewport_width {
+                view.viewport_width = width;
+                view.remeasure_rows(view.list_state.logical_scroll_top());
+            }
         });
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle);
@@ -185,7 +198,9 @@ impl ReviewView {
             editor: None,
             submit_modal: None,
             flash: None,
+            flash_count: 0,
             flash_task: None,
+            pending_reveal: None,
             panel_scroll: ScrollHandle::new(),
             sending: false,
             loading: false,
@@ -202,8 +217,10 @@ impl ReviewView {
             tree_width: TREE_WIDTH,
             panel_width: PANEL_WIDTH,
             card_resize: None,
+            viewport_width: window.viewport_size().width,
             trace,
             _appearance: appearance,
+            _bounds: bounds,
             search: SearchBar::new(cx),
             focus_handle,
             _focus_lost: focus_lost,
@@ -312,6 +329,7 @@ impl ReviewView {
 
     pub fn toggle_tree(&mut self, cx: &mut Context<Self>) {
         self.tree_visible = !self.tree_visible;
+        self.remeasure_rows(self.list_state.logical_scroll_top());
         cx.notify();
     }
 
@@ -443,6 +461,7 @@ impl ReviewView {
             0.
         };
         let free_width = f32::from(window.viewport_size().width) - DIFF_MIN_WIDTH - 4. * theme::GAP;
+        let widths = (self.tree_width, self.panel_width);
         match resize.card {
             ResizedCard::Tree => {
                 self.tree_width = (resize.start_width + delta)
@@ -454,6 +473,9 @@ impl ReviewView {
                     .min(free_width - visible_tree_width)
                     .max(PANEL_MIN_WIDTH)
             }
+        }
+        if (self.tree_width, self.panel_width) != widths {
+            self.remeasure_rows(self.list_state.logical_scroll_top());
         }
         cx.notify();
     }
@@ -507,9 +529,7 @@ impl ReviewView {
             _subscription: subscription,
         });
         self.sync_rows();
-        if let Some(row) = self.rows.iter().position(|row| *row == Row::Editor) {
-            self.list_state.scroll_to_reveal_item(row);
-        }
+        self.pending_reveal = self.rows.iter().position(|row| *row == Row::Editor);
         self.save_drafts(cx);
         cx.notify();
     }
@@ -547,24 +567,29 @@ impl ReviewView {
         }
     }
 
-    pub fn scroll_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> bool {
+    fn locate_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> Option<usize> {
         self.set_file_collapsed(anchor.file, false, cx);
-        let Some(row) = self.rows.iter().position(|row| *row == Row::Line(anchor)) else {
-            return false;
-        };
-        self.list_state.scroll_to_reveal_item(row);
-        true
+        self.rows.iter().position(|row| *row == Row::Line(anchor))
+    }
+
+    pub fn scroll_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+        if let Some(row) = self.locate_line(anchor, cx) {
+            self.pending_reveal = Some(row);
+        }
     }
 
     pub fn reveal_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        if !self.scroll_to_line(anchor, cx) {
+        let Some(row) = self.locate_line(anchor, cx) else {
             return;
-        }
+        };
+        self.list_state.scroll_to(ListOffset {
+            item_ix: row.saturating_sub(REVEAL_CONTEXT_ROWS),
+            offset_in_item: px(0.),
+        });
         self.flash = Some(anchor);
+        self.flash_count = self.flash_count.wrapping_add(1);
         self.flash_task = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(1200))
-                .await;
+            cx.background_executor().timer(PULSE_DURATION).await;
             view.update(cx, |view, cx| {
                 view.flash = None;
                 cx.notify();
@@ -755,11 +780,18 @@ impl ReviewView {
             .zip(rows[prefix..].iter().rev())
             .take_while(|(old, new)| old == new)
             .count();
-        self.list_state.splice(
+        let top = shift_scroll_top(
+            self.list_state.logical_scroll_top(),
             prefix..self.rows.len() - suffix,
             rows.len() - prefix - suffix,
         );
         self.rows = rows;
+        self.remeasure_rows(top);
+    }
+
+    fn remeasure_rows(&self, top: ListOffset) {
+        self.list_state.reset(self.rows.len());
+        self.list_state.scroll_to(top);
     }
 
     fn finish_submit(
@@ -848,8 +880,7 @@ impl ReviewView {
                 &self.collapsed_files,
                 None,
             );
-            self.list_state.reset(self.rows.len());
-            self.list_state.scroll_to(top);
+            self.remeasure_rows(top);
             self.update_search_matches(cx);
         }
         self.save_drafts(cx);
@@ -858,6 +889,20 @@ impl ReviewView {
 
 fn format_window_title(title: &str) -> String {
     format!("dinoculus — {title}")
+}
+
+fn shift_scroll_top(top: ListOffset, replaced: Range<usize>, inserted: usize) -> ListOffset {
+    match top.item_ix {
+        ix if replaced.contains(&ix) => ListOffset {
+            item_ix: replaced.start,
+            offset_in_item: px(0.),
+        },
+        ix if ix >= replaced.end => ListOffset {
+            item_ix: ix - replaced.len() + inserted,
+            ..top
+        },
+        _ => top,
+    }
 }
 
 fn build_file_tree(files: &[FileDiff]) -> Vec<TreeNode> {
@@ -1096,6 +1141,12 @@ impl Render for ReviewView {
             trace.start_frame();
         }
         self.snap_diff_scroll(window.scale_factor());
+        if let Some(row) = self.pending_reveal.take() {
+            cx.on_next_frame(window, move |view, _, cx| {
+                view.list_state.scroll_to_reveal_item(row);
+                cx.notify();
+            });
+        }
         let title = format_window_title(&self.review.title);
         if title != self.window_title {
             window.set_window_title(&title);
