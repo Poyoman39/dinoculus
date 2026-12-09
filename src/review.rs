@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Write, stdout};
 use std::iter::once;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
@@ -18,8 +18,8 @@ use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{first_line, run_shell};
 use crate::diff::{DiffLine, FileDiff, LineKind};
 use crate::drafts::{
-    DraftLine, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed, write_drafts,
-    write_viewed,
+    DraftLine, DraftPosition, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed,
+    write_drafts, write_viewed,
 };
 use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
@@ -100,7 +100,26 @@ pub enum Row {
     Editor,
 }
 
+#[derive(Clone, PartialEq)]
+pub struct Comment {
+    pub start: LineRef,
+    pub body: String,
+}
+
+#[derive(Clone, Copy)]
+struct Selection {
+    origin: LineRef,
+    end: LineRef,
+}
+
+impl Selection {
+    fn order(self) -> RangeInclusive<LineRef> {
+        self.origin.min(self.end)..=self.origin.max(self.end)
+    }
+}
+
 pub struct Editor {
+    pub start: LineRef,
     pub anchor: LineRef,
     pub input: Entity<TextInput>,
     pub badge: Option<Badge>,
@@ -131,8 +150,9 @@ pub struct ReviewView {
     window_title: String,
     pub rows: Vec<Row>,
     pub list_state: ListState,
-    pub comments: BTreeMap<LineRef, String>,
+    pub comments: BTreeMap<LineRef, Comment>,
     pub editor: Option<Editor>,
+    selection: Option<Selection>,
     pub submit_modal: Option<SubmitModal>,
     pub flash: Option<LineRef>,
     pub flash_count: usize,
@@ -239,6 +259,7 @@ impl ReviewView {
             list_state,
             comments,
             editor: None,
+            selection: None,
             submit_modal: None,
             flash: None,
             flash_count: 0,
@@ -280,19 +301,17 @@ impl ReviewView {
         self.comments = drafts
             .comments
             .into_iter()
-            .filter_map(|draft| locate_line(files, &draft).map(|anchor| (anchor, draft.body)))
+            .filter_map(|draft| locate_comment(files, draft))
             .collect();
         self.replies = drafts
             .replies
             .into_iter()
             .filter(|(id, _)| self.threads.iter().any(|placed| placed.thread.id == *id))
             .collect();
-        let editor = drafts
-            .editor
-            .and_then(|draft| locate_line(files, &draft).map(|anchor| (anchor, draft.body)));
+        let editor = drafts.editor.and_then(|draft| locate_comment(files, draft));
         self.sync_rows();
-        if let Some((anchor, body)) = editor {
-            self.show_editor(anchor, &body, window, cx);
+        if let Some((anchor, comment)) = editor {
+            self.show_editor(comment.start, anchor, &comment.body, window, cx);
         }
         if let Some(message) = drafts.message {
             self.show_submit_modal(&message, window, cx);
@@ -308,7 +327,9 @@ impl ReviewView {
             comments: self
                 .comments
                 .iter()
-                .filter_map(|(anchor, body)| describe_line(files, *anchor, body.clone()))
+                .filter_map(|(anchor, comment)| {
+                    describe_line(files, comment.start, *anchor, comment.body.clone())
+                })
                 .collect(),
             replies: self.replies.clone(),
             reply_boxes: self
@@ -328,7 +349,7 @@ impl ReviewView {
             editor: self.editor.as_ref().and_then(|editor| {
                 let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
                 let text = editor.input.read(cx).text();
-                describe_line(files, editor.anchor, format!("{badge}{text}"))
+                describe_line(files, editor.start, editor.anchor, format!("{badge}{text}"))
             }),
             message: self
                 .submit_modal
@@ -371,6 +392,10 @@ impl ReviewView {
 
     pub fn diff_line(&self, anchor: LineRef) -> &DiffLine {
         &self.review.files[anchor.file].hunks[anchor.hunk].lines[anchor.line]
+    }
+
+    pub fn slice_lines(&self, start: LineRef, anchor: LineRef) -> &[DiffLine] {
+        &self.review.files[anchor.file].hunks[anchor.hunk].lines[start.line..=anchor.line]
     }
 
     pub fn pending_count(&self) -> usize {
@@ -570,8 +595,61 @@ impl ReviewView {
         {
             return;
         }
-        let existing = self.comments.get(&anchor).cloned().unwrap_or_default();
-        self.show_editor(anchor, &existing, window, cx);
+        let existing = self.comments.get(&anchor).cloned().unwrap_or(Comment {
+            start: anchor,
+            body: String::new(),
+        });
+        self.show_editor(existing.start, anchor, &existing.body, window, cx);
+    }
+
+    pub fn start_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+        self.selection = Some(Selection {
+            origin: anchor,
+            end: anchor,
+        });
+        cx.notify();
+    }
+
+    pub fn extend_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+        if let Some(selection) = self.selection.as_mut().filter(|selection| {
+            selection.end != anchor
+                && selection.origin.file == anchor.file
+                && selection.origin.hunk == anchor.hunk
+        }) {
+            selection.end = anchor;
+            cx.notify();
+        }
+    }
+
+    pub fn finish_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(selection) = self.selection.take() else {
+            return;
+        };
+        let (start, anchor) = selection.order().into_inner();
+        if start == anchor {
+            self.comment_line(anchor, window, cx);
+        } else {
+            let existing = self
+                .comments
+                .get(&anchor)
+                .map(|comment| comment.body.clone())
+                .unwrap_or_default();
+            self.cursor = Some(anchor);
+            self.show_editor(start, anchor, &existing, window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
+        if self.selection.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn find_selected_lines(&self) -> Option<RangeInclusive<LineRef>> {
+        self.selection
+            .map(Selection::order)
+            .or_else(|| self.editor.as_ref().map(|editor| editor.start..=editor.anchor))
     }
 
     pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
@@ -597,6 +675,7 @@ impl ReviewView {
 
     fn show_editor(
         &mut self,
+        start: LineRef,
         anchor: LineRef,
         existing: &str,
         window: &mut Window,
@@ -612,6 +691,7 @@ impl ReviewView {
         });
         window.focus(&input.read(cx).focus_handle(cx));
         self.editor = Some(Editor {
+            start,
             anchor,
             input,
             badge,
@@ -733,10 +813,10 @@ impl ReviewView {
             cx.notify();
             return;
         }
-        let comments = self.comments.iter().map(|(anchor, body)| DraftComment {
+        let comments = self.comments.iter().map(|(anchor, comment)| DraftComment {
             path: &self.review.files[anchor.file].path,
-            line: self.diff_line(*anchor),
-            body,
+            lines: self.slice_lines(comment.start, *anchor),
+            body: &comment.body,
         });
         let replies = self
             .replies
@@ -856,8 +936,13 @@ impl ReviewView {
                 self.comments.remove(&editor.anchor);
             } else {
                 let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
-                self.comments
-                    .insert(editor.anchor, format!("{badge}{text}"));
+                self.comments.insert(
+                    editor.anchor,
+                    Comment {
+                        start: editor.start,
+                        body: format!("{badge}{text}"),
+                    },
+                );
             }
         }
         self.close_editor(cx);
@@ -900,14 +985,14 @@ impl ReviewView {
     fn finish_submit(
         &mut self,
         result: Result<String, String>,
-        (sent_comments, sent_replies): (BTreeMap<LineRef, String>, BTreeMap<String, String>),
+        (sent_comments, sent_replies): (BTreeMap<LineRef, Comment>, BTreeMap<String, String>),
         cx: &mut Context<Self>,
     ) {
         self.sending = false;
         match result {
             Ok(output) => {
                 self.comments
-                    .retain(|anchor, body| sent_comments.get(anchor) != Some(body));
+                    .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
                 self.replies
                     .retain(|thread, body| sent_replies.get(thread) != Some(body));
                 self.status = Some(Status::Sent(
@@ -956,8 +1041,10 @@ impl ReviewView {
             self.flash = None;
             self.cursor = self
                 .cursor
-                .and_then(|cursor| describe_line(&self.review.files, cursor, String::new()))
-                .and_then(|line| locate_line(&review.files, &line));
+                .and_then(|cursor| describe_line(&self.review.files, cursor, cursor, String::new()))
+                .and_then(|line| locate_comment(&review.files, line))
+                .map(|(anchor, _)| anchor);
+            self.selection = None;
             drop_changed_viewed(
                 &mut self.viewed_files,
                 &mut self.collapsed_files,
@@ -1114,7 +1201,7 @@ fn thread_order(placed: &PlacedThread) -> (usize, &str, Option<LineRef>) {
 fn build_rows(
     review: &Review,
     threads: &[PlacedThread],
-    comments: &BTreeMap<LineRef, String>,
+    comments: &BTreeMap<LineRef, Comment>,
     collapsed: &HashSet<SharedString>,
     editing: Option<LineRef>,
 ) -> Vec<Row> {
@@ -1220,37 +1307,69 @@ fn find_line(files: &[FileDiff], file: usize, side: Side, target: u32) -> Option
 fn remap_comments(
     old_files: &[FileDiff],
     new_files: &[FileDiff],
-    comments: BTreeMap<LineRef, String>,
-) -> BTreeMap<LineRef, String> {
+    comments: BTreeMap<LineRef, Comment>,
+) -> BTreeMap<LineRef, Comment> {
     comments
         .into_iter()
-        .filter_map(|(anchor, body)| {
-            describe_line(old_files, anchor, body)
-                .and_then(|draft| locate_line(new_files, &draft).map(|anchor| (anchor, draft.body)))
+        .filter_map(|(anchor, comment)| {
+            describe_line(old_files, comment.start, anchor, comment.body)
+                .and_then(|draft| locate_comment(new_files, draft))
         })
         .collect()
 }
 
-fn describe_line(files: &[FileDiff], anchor: LineRef, body: String) -> Option<DraftLine> {
+fn describe_position(line: &DiffLine) -> Option<DraftPosition> {
+    match line.kind {
+        LineKind::Removed => Some(DraftPosition {
+            side: Side::Left,
+            line: line.old?,
+        }),
+        LineKind::Added | LineKind::Context => Some(DraftPosition {
+            side: Side::Right,
+            line: line.new?,
+        }),
+    }
+}
+
+fn describe_line(
+    files: &[FileDiff],
+    start: LineRef,
+    anchor: LineRef,
+    body: String,
+) -> Option<DraftLine> {
     let file = &files[anchor.file];
-    let line = &file.hunks[anchor.hunk].lines[anchor.line];
-    let (side, number) = match line.kind {
-        LineKind::Removed => (Side::Left, line.old?),
-        LineKind::Added | LineKind::Context => (Side::Right, line.new?),
+    let lines = &file.hunks[anchor.hunk].lines;
+    let DraftPosition { side, line } = describe_position(&lines[anchor.line])?;
+    let start = if start == anchor {
+        None
+    } else {
+        Some(describe_position(&lines[start.line])?)
     };
     Some(DraftLine {
         path: file.path.to_string(),
         side,
-        line: number,
+        line,
+        start,
         body,
     })
 }
 
-fn locate_line(files: &[FileDiff], draft: &DraftLine) -> Option<LineRef> {
+fn locate_comment(files: &[FileDiff], draft: DraftLine) -> Option<(LineRef, Comment)> {
     let file = files
         .iter()
         .position(|file| file.path.as_ref() == draft.path)?;
-    find_line(files, file, draft.side, draft.line)
+    let anchor = find_line(files, file, draft.side, draft.line)?;
+    let start = draft
+        .start
+        .map_or(Some(anchor), |start| find_line(files, file, start.side, start.line))
+        .filter(|start| start.hunk == anchor.hunk && start.line <= anchor.line)?;
+    Some((
+        anchor,
+        Comment {
+            start,
+            body: draft.body,
+        },
+    ))
 }
 
 impl Render for ReviewView {
@@ -1360,6 +1479,7 @@ impl Render for ReviewView {
                 MouseButton::Left,
                 cx.listener(|view, _, _, cx| {
                     view.release_scrollbar(cx);
+                    view.cancel_selection(cx);
                     view.card_resize = None
                 }),
             )

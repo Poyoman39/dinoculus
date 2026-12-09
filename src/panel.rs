@@ -150,11 +150,19 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let line = self.diff_line(anchor);
-        let quote = line.text.trim();
-        let body = self
-            .comments
-            .get(&anchor)
-            .map(String::as_str)
+        let comment = self.comments.get(&anchor);
+        let quote = comment
+            .map(|comment| {
+                self.slice_lines(comment.start, anchor)
+                    .iter()
+                    .map(|line| line.text.trim())
+                    .collect::<Vec<&str>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
+        let quote = quote.trim();
+        let body = comment
+            .map(|comment| comment.body.as_str())
             .unwrap_or_default();
         let hover = palette.hover;
         render_card(("comment-card", index), palette)
