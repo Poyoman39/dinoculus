@@ -65,6 +65,8 @@ struct LoadOutput {
     images: Vec<ImagePair>,
     #[serde(default)]
     sources: Vec<ImagePair>,
+    #[serde(default)]
+    viewer: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -82,6 +84,7 @@ pub struct Review {
     pub files: Arc<[FileDiff]>,
     pub previews: Vec<Option<Preview>>,
     pub sources: Arc<[Option<Preview>]>,
+    pub viewer: Option<String>,
 }
 
 pub struct Loaded {
@@ -148,6 +151,7 @@ fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
             files,
             previews,
             sources,
+            viewer: output.viewer,
         },
         threads: output.threads,
     })
