@@ -48,3 +48,5 @@ Refresh reloads everything; drafts stay on their lines, and a draft whose line l
 ## Updates
 
 An install from the installer updates itself: a launch checks at most once a day in the background, and the new version runs from the next launch. `dinoculus update` updates now. `DINOCULUS_NO_UPDATE=1` turns it off. The log is `~/.local/state/dinoculus/updates/update.log` (under `$XDG_STATE_HOME` when set). A Homebrew or `cargo install` install does not update itself.
+
+The "Open in" button on a hovered diff line opens that file and line in your editor: `DINOCULUS_EDITOR` sets the command (default `zed`), run as `<editor> <path>:<line>`.

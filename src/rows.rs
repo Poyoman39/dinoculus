@@ -15,7 +15,7 @@ use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::diff::LineKind;
 use crate::highlight::Token;
 use crate::panel::PanelItem;
-use crate::review::{LineRef, ReviewView, Row};
+use crate::review::{LineRef, ReviewView, Row, editor_command};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;
 use crate::theme::{self, Palette};
@@ -241,6 +241,7 @@ impl ReviewView {
         div()
             .id(("line", row))
             .group("line")
+            .relative()
             .flex()
             .w_full()
             .bg(rgba(background))
@@ -264,6 +265,26 @@ impl ReviewView {
                     .child(sign),
             )
             .child(div().flex_1().min_w_0().pr_4().child(highlighted))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right(px(SCROLLBAR_GUTTER))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .invisible()
+                    .group_hover("line", |style| style.visible())
+                    .child(
+                        render_button(("open-line", row), ButtonSize::Small, true, palette)
+                            .h(px(16.))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                cx.stop_propagation();
+                                view.open_in_editor(anchor, cx);
+                            }))
+                            .child(format!("Open in {}", editor_command())),
+                    ),
+            )
             .into_any_element()
     }
 

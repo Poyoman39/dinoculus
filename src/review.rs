@@ -62,6 +62,17 @@ static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     ))
 });
 
+static EDITOR: LazyLock<String> = LazyLock::new(|| {
+    std::env::var("DINOCULUS_EDITOR")
+        .ok()
+        .filter(|editor| !editor.is_empty())
+        .unwrap_or_else(|| "zed".to_string())
+});
+
+pub fn editor_command() -> &'static str {
+    &EDITOR
+}
+
 pub struct Commands {
     pub load: Option<String>,
     pub submit: Option<String>,
@@ -538,6 +549,27 @@ impl ReviewView {
         }
         let existing = self.comments.get(&anchor).cloned().unwrap_or_default();
         self.show_editor(anchor, &existing, window, cx);
+    }
+
+    pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+        let line = self.diff_line(anchor);
+        let location = format!(
+            "{}:{}",
+            self.review.files[anchor.file].path,
+            line.new.or(line.old).unwrap_or(1)
+        );
+        match std::process::Command::new(editor_command())
+            .arg(location)
+            .spawn()
+        {
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(error) => {
+                self.status = Some(Status::Failed(
+                    format!("cannot run {}: {error}", editor_command()).into(),
+                ));
+                cx.notify();
+            }
+        }
     }
 
     fn show_editor(
