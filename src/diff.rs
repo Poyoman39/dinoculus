@@ -1,4 +1,7 @@
+use std::ops::Range;
+
 use gpui::SharedString;
+use similar::{ChangeTag, TextDiff};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineKind {
@@ -13,6 +16,7 @@ pub struct DiffLine {
     pub old: Option<u32>,
     pub new: Option<u32>,
     pub text: SharedString,
+    pub changes: Vec<Range<usize>>,
 }
 
 #[derive(Debug, PartialEq, Hash)]
@@ -102,7 +106,7 @@ fn parse_path(header: &str) -> &str {
 
 fn parse_hunk(text: &str) -> Hunk {
     let (range_line, body) = text.split_once('\n').unwrap_or((text, ""));
-    let lines = body
+    let lines: Vec<DiffLine> = body
         .lines()
         .filter_map(classify_line)
         .scan(parse_starts(range_line), |(old, new), (kind, content)| {
@@ -111,16 +115,69 @@ fn parse_hunk(text: &str) -> Hunk {
                 old: (kind != LineKind::Added).then_some(*old),
                 new: (kind != LineKind::Removed).then_some(*new),
                 text: content.replace('\t', "    ").into(),
+                changes: Vec::new(),
             };
             *old += u32::from(kind != LineKind::Added);
             *new += u32::from(kind != LineKind::Removed);
             Some(line)
         })
         .collect();
+    let changes: Vec<Vec<Range<usize>>> = (0..lines.len())
+        .map(|index| {
+            find_partner(&lines, index)
+                .map(|partner| find_changes(&lines[index], &lines[partner]))
+                .unwrap_or_default()
+        })
+        .collect();
     Hunk {
         header: format!("@@ {range_line}").into(),
-        lines,
+        lines: lines
+            .into_iter()
+            .zip(changes)
+            .map(|(line, changes)| DiffLine { changes, ..line })
+            .collect(),
     }
+}
+
+fn count_run(kinds: impl Iterator<Item = LineKind>, kind: LineKind) -> usize {
+    kinds.take_while(|each| *each == kind).count()
+}
+
+fn find_partner(lines: &[DiffLine], index: usize) -> Option<usize> {
+    let kinds = |range: Range<usize>| lines[range].iter().map(|line| line.kind);
+    match lines[index].kind {
+        LineKind::Removed => {
+            let offset = count_run(kinds(0..index).rev(), LineKind::Removed);
+            let end = index + count_run(kinds(index..lines.len()), LineKind::Removed);
+            let added = count_run(kinds(end..lines.len()), LineKind::Added);
+            (offset < added).then_some(end + offset)
+        }
+        LineKind::Added => {
+            let offset = count_run(kinds(0..index).rev(), LineKind::Added);
+            let start = index - offset;
+            let removed = count_run(kinds(0..start).rev(), LineKind::Removed);
+            (offset < removed).then_some(start - removed + offset)
+        }
+        LineKind::Context => None,
+    }
+}
+
+fn find_changes(line: &DiffLine, partner: &DiffLine) -> Vec<Range<usize>> {
+    let (old, new, own, other) = match line.kind {
+        LineKind::Removed => (line, partner, ChangeTag::Delete, ChangeTag::Insert),
+        _ => (partner, line, ChangeTag::Insert, ChangeTag::Delete),
+    };
+    let diff = TextDiff::configure().diff_unicode_words(old.text.as_ref(), new.text.as_ref());
+    diff.iter_all_changes()
+        .filter(|change| change.tag() != other)
+        .scan(0, |position, change| {
+            let start = *position;
+            *position += change.value().len();
+            Some((change.tag(), start..*position))
+        })
+        .filter(|(tag, _)| *tag == own)
+        .map(|(_, range)| range)
+        .collect()
 }
 
 fn classify_line(line: &str) -> Option<(LineKind, &str)> {
@@ -157,6 +214,7 @@ mod tests {
             old,
             new,
             text: text.to_string().into(),
+            changes: Vec::new(),
         }
     }
 
@@ -185,8 +243,14 @@ eleven\n";
             file.hunks[0].lines,
             vec![
                 line(LineKind::Context, Some(1), Some(1), "first"),
-                line(LineKind::Removed, Some(2), None, "old"),
-                line(LineKind::Added, None, Some(2), "new"),
+                DiffLine {
+                    changes: vec![0..3],
+                    ..line(LineKind::Removed, Some(2), None, "old")
+                },
+                DiffLine {
+                    changes: vec![0..3],
+                    ..line(LineKind::Added, None, Some(2), "new")
+                },
                 line(LineKind::Context, Some(3), Some(3), "third"),
             ]
         );
@@ -198,6 +262,13 @@ eleven\n";
                 line(LineKind::Context, Some(11), Some(12), "eleven"),
             ]
         );
+    }
+
+    #[test]
+    fn marks_changed_words_in_paired_lines() {
+        let hunk = parse_hunk("-1 +1 @@\n-let a = 1;\n-gone\n+let b = 1;\n");
+        let changes: Vec<_> = hunk.lines.iter().map(|line| line.changes.clone()).collect();
+        assert_eq!(changes, vec![vec![4..5], Vec::new(), vec![4..5]]);
     }
 
     #[test]

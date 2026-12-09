@@ -55,12 +55,14 @@ mod tests {
             old: None,
             new: Some(12),
             text: "    let x = 1;".into(),
+            changes: Vec::new(),
         };
         let removed = DiffLine {
             kind: LineKind::Removed,
             old: Some(40),
             new: None,
             text: "fn legacy() {}".into(),
+            changes: Vec::new(),
         };
         let submission = build_submission(
             Some("REQUEST_CHANGES"),

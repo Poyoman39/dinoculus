@@ -200,13 +200,18 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let line = self.diff_line(anchor);
-        let (background, gutter_background, sign) = match line.kind {
-            LineKind::Added => (palette.added_line, palette.added_gutter, "+"),
-            LineKind::Removed => (palette.removed_line, palette.removed_gutter, "-"),
-            LineKind::Context => (palette.transparent, palette.transparent, " "),
+        let (background, gutter_background, word_background, sign) = match line.kind {
+            LineKind::Added => (palette.added_line, palette.added_gutter, palette.added_word, "+"),
+            LineKind::Removed => (
+                palette.removed_line,
+                palette.removed_gutter,
+                palette.removed_word,
+                "-",
+            ),
+            LineKind::Context => (palette.transparent, palette.transparent, palette.transparent, " "),
         };
         let on_cursor = self.cursor == Some(anchor);
-        let spans = self.line_spans(anchor).iter().map(|(range, token)| {
+        let syntax = self.line_spans(anchor).iter().map(|(range, token)| {
             (
                 range.clone(),
                 HighlightStyle {
@@ -215,6 +220,16 @@ impl ReviewView {
                 },
             )
         });
+        let words = line.changes.iter().map(|range| {
+            (
+                range.clone(),
+                HighlightStyle {
+                    background_color: Some(rgba(word_background).into()),
+                    ..HighlightStyle::default()
+                },
+            )
+        });
+        let spans = combine_highlights(syntax, words);
         let line_matches = find_line_matches(&self.search.matches, anchor);
         let marks = self.search.matches[line_matches.clone()]
             .iter()
