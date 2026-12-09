@@ -37,6 +37,7 @@ Exit 0, stdout = one JSON object:
 {
   "version": 1,
   "title": "review-tool",
+  "viewer": "johan",
   "mode": {
     "label": "🦖 Agent · review-tool",
     "accent": "violet",
@@ -74,6 +75,7 @@ Exit 0, stdout = one JSON object:
 - `mode.events`: empty → no event choice; else the event pills shown in the submit modal, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `APPROVE` → "Approve", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
 - `mode.submit_label`: the submit button reads `<submit_label>` with a count badge N = drafts + draft replies. It opens a modal titled `<submit_label>` with an optional general comment, the event choice, Cancel and Submit. Cancel (or a click outside) closes it without sending.
 - `link`: optional (null/absent → no link pill).
+- `viewer`: optional. The current user's login, shown as author of draft replies; absent → "You".
 - `threads[].line`: null → thread listed under its file in the panel, with no jump. `side`: `RIGHT` = new line number, `LEFT` = old line number.
 - `threads[].comments[].created_at`: ISO 8601, shown as its date.
 - `threads[].id` is opaque to dinoculus.

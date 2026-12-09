@@ -332,9 +332,18 @@ impl ReviewView {
                         .border_color(rgb(self.review.mode.colors(palette).accent))
                         .child(
                             div()
+                                .flex()
+                                .gap_2()
                                 .text_size(px(11.))
-                                .text_color(rgb(palette.text_muted))
-                                .child("Draft reply"),
+                                .child(
+                                    div().font_weight(FontWeight::SEMIBOLD).child(
+                                        self.review
+                                            .viewer
+                                            .clone()
+                                            .unwrap_or_else(|| "You".to_string()),
+                                    ),
+                                )
+                                .child(div().text_color(rgb(palette.text_faint)).child("Draft")),
                         )
                         .child(render_comment_body(body, div()))
                         .child(
