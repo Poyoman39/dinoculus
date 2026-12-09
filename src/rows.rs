@@ -205,6 +205,7 @@ impl ReviewView {
             LineKind::Removed => (palette.removed_line, palette.removed_gutter, "-"),
             LineKind::Context => (palette.transparent, palette.transparent, " "),
         };
+        let on_cursor = self.cursor == Some(anchor);
         let spans = self.line_spans(anchor).iter().map(|(range, token)| {
             (
                 range.clone(),
@@ -245,14 +246,17 @@ impl ReviewView {
             .flex()
             .w_full()
             .bg(rgba(background))
-            .when(line.kind == LineKind::Context, |row| {
+            .when(on_cursor, |row| row.bg(rgba(palette.accent_subtle)))
+            .when(line.kind == LineKind::Context && !on_cursor, |row| {
                 row.hover(|style| style.bg(rgba(palette.line_hover)))
             })
             .font_family(theme::MONO_FONT)
             .text_size(px(12.))
             .line_height(px(LINE_HEIGHT))
             .cursor_pointer()
-            .on_click(cx.listener(move |view, _, window, cx| view.open_editor(anchor, window, cx)))
+            .on_click(
+                cx.listener(move |view, _, window, cx| view.comment_line(anchor, window, cx)),
+            )
             .child(self.render_markers(anchor, palette, cx))
             .child(render_number(line.old, gutter_background, palette))
             .child(render_number(line.new, gutter_background, palette))
