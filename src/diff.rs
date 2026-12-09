@@ -282,11 +282,11 @@ eleven\n";
             vec![
                 line(LineKind::Context, Some(1), Some(1), "first"),
                 DiffLine {
-                    changes: vec![0..3],
+                    changes: vec![std::ops::Range { start: 0, end: 3 }],
                     ..line(LineKind::Removed, Some(2), None, "old")
                 },
                 DiffLine {
-                    changes: vec![0..3],
+                    changes: vec![std::ops::Range { start: 0, end: 3 }],
                     ..line(LineKind::Added, None, Some(2), "new")
                 },
                 line(LineKind::Context, Some(3), Some(3), "third"),
