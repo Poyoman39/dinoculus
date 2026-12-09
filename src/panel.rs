@@ -255,8 +255,6 @@ impl ReviewView {
             .unwrap_or_else(|| placed.thread.path.clone());
         let anchor = placed.anchor;
         let accent = palette.accent;
-        let draft = self.replies.get(&placed.thread.id);
-        let thread_id = placed.thread.id.clone();
         render_card(("thread-card", index), palette)
             .child(
                 div()
@@ -318,59 +316,69 @@ impl ReviewView {
                             .child(render_comment_body(&comment.body, div()))
                     })),
             )
-            .map(|card| match draft {
-                Some(body) => card.child(
+            .child(self.render_reply_box(thread, placed, false, palette, cx))
+            .into_any_element()
+    }
+
+    pub fn render_reply_box(
+        &self,
+        thread: usize,
+        placed: &PlacedThread,
+        inline: bool,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let thread_id = placed.thread.id.clone();
+        match self.replies.get(&placed.thread.id) {
+            Some(body) => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_2()
+                .py_1p5()
+                .rounded_md()
+                .bg(rgb(palette.inset))
+                .border_l_2()
+                .border_color(rgb(self.review.mode.colors(palette).accent))
+                .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap_1()
-                        .px_2()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(rgb(palette.inset))
-                        .border_l_2()
-                        .border_color(rgb(self.review.mode.colors(palette).accent))
+                        .gap_2()
+                        .text_size(px(11.))
                         .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .text_size(px(11.))
-                                .child(
-                                    div().font_weight(FontWeight::SEMIBOLD).child(
-                                        self.review
-                                            .viewer
-                                            .clone()
-                                            .unwrap_or_else(|| "You".to_string()),
-                                    ),
-                                )
-                                .child(div().text_color(rgb(palette.text_faint)).child("Draft")),
+                            div().font_weight(FontWeight::SEMIBOLD).child(
+                                self.review
+                                    .viewer
+                                    .clone()
+                                    .unwrap_or_else(|| "You".to_string()),
+                            ),
                         )
-                        .child(render_comment_body(body, div()))
-                        .child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .child(render_small_button(
-                                    "edit-reply",
-                                    "Edit",
-                                    palette,
-                                    cx.listener(move |view, _, window, cx| {
-                                        view.edit_reply(thread, window, cx)
-                                    }),
-                                ))
-                                .child(render_small_button(
-                                    "delete-reply",
-                                    "Delete",
-                                    palette,
-                                    cx.listener(move |view, _, _, cx| {
-                                        view.delete_reply(&thread_id, cx)
-                                    }),
-                                )),
-                        ),
-                ),
-                None => card.child(placed.reply.clone()),
-            })
-            .into_any_element()
+                        .child(div().text_color(rgb(palette.text_faint)).child("Draft")),
+                )
+                .child(render_comment_body(body, div()))
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .child(render_small_button(
+                            "edit-reply",
+                            "Edit",
+                            palette,
+                            cx.listener(move |view, _, window, cx| {
+                                view.edit_reply(thread, inline, window, cx)
+                            }),
+                        ))
+                        .child(render_small_button(
+                            "delete-reply",
+                            "Delete",
+                            palette,
+                            cx.listener(move |view, _, _, cx| view.delete_reply(&thread_id, cx)),
+                        )),
+                )
+                .into_any_element(),
+            None if inline => placed.inline_reply.clone().into_any_element(),
+            None => placed.reply.clone().into_any_element(),
+        }
     }
 
     fn render_footer(&self, palette: &'static Palette, cx: &mut Context<Self>) -> impl IntoElement {
