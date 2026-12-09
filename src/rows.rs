@@ -310,14 +310,24 @@ impl ReviewView {
     ) -> AnyElement {
         let line = self.diff_line(anchor);
         let (background, gutter_background, word_background, sign) = match line.kind {
-            LineKind::Added => (palette.added_line, palette.added_gutter, palette.added_word, "+"),
+            LineKind::Added => (
+                palette.added_line,
+                palette.added_gutter,
+                palette.added_word,
+                "+",
+            ),
             LineKind::Removed => (
                 palette.removed_line,
                 palette.removed_gutter,
                 palette.removed_word,
                 "-",
             ),
-            LineKind::Context => (palette.transparent, palette.transparent, palette.transparent, " "),
+            LineKind::Context => (
+                palette.transparent,
+                palette.transparent,
+                palette.transparent,
+                " ",
+            ),
         };
         let on_cursor = self.cursor == Some(anchor);
         let words = line.changes.iter().map(|range| {
@@ -368,9 +378,10 @@ impl ReviewView {
             } else {
                 background
             }))
-            .when(line.kind == LineKind::Context && !on_cursor && !selected, |row| {
-                row.hover(|style| style.bg(rgba(palette.line_hover)))
-            })
+            .when(
+                line.kind == LineKind::Context && !on_cursor && !selected,
+                |row| row.hover(|style| style.bg(rgba(palette.line_hover))),
+            )
             .font_family(theme::MONO_FONT)
             .text_size(px(12.))
             .line_height(px(LINE_HEIGHT))
@@ -608,10 +619,7 @@ impl ReviewView {
                             )
                             .child(render_comment_body(
                                 &comment.body,
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_color(rgb(palette.text_muted)),
+                                div().flex_1().min_w_0().text_color(rgb(palette.text_muted)),
                             ))
                     }))
                     .child(
@@ -700,20 +708,18 @@ impl ReviewView {
     }
 
     fn render_pulse(&self, anchor: Option<LineRef>, palette: &Palette) -> Option<impl IntoElement> {
-        self.flash
-            .filter(|flash| Some(*flash) == anchor)
-            .map(|_| {
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded_md()
-                    .bg(rgba(palette.flash_line))
-                    .with_animation(
-                        ("pulse", self.flash_count),
-                        Animation::new(PULSE_DURATION).with_easing(bounce(ease_in_out)),
-                        |pulse, delta| pulse.opacity(delta),
-                    )
-            })
+        self.flash.filter(|flash| Some(*flash) == anchor).map(|_| {
+            div()
+                .absolute()
+                .inset_0()
+                .rounded_md()
+                .bg(rgba(palette.flash_line))
+                .with_animation(
+                    ("pulse", self.flash_count),
+                    Animation::new(PULSE_DURATION).with_easing(bounce(ease_in_out)),
+                    |pulse, delta| pulse.opacity(delta),
+                )
+        })
     }
 }
 

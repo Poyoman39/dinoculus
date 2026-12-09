@@ -1,6 +1,5 @@
 use std::ops::Range;
 
-
 use gpui::SharedString;
 use similar::{ChangeTag, TextDiff};
 
@@ -283,11 +282,11 @@ eleven\n";
             vec![
                 line(LineKind::Context, Some(1), Some(1), "first"),
                 DiffLine {
-                    changes: vec![0..3],
+                    changes: vec![std::ops::Range { start: 0, end: 3 }],
                     ..line(LineKind::Removed, Some(2), None, "old")
                 },
                 DiffLine {
-                    changes: vec![0..3],
+                    changes: vec![std::ops::Range { start: 0, end: 3 }],
                     ..line(LineKind::Added, None, Some(2), "new")
                 },
                 line(LineKind::Context, Some(3), Some(3), "third"),
@@ -369,8 +368,14 @@ Binary files a/logo.png and b/logo.png differ\n";
     fn finds_gaps_around_hunks_and_pure_deletions() {
         let text = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -3,2 +3,3 @@\n c\n-d\n+x\n+y\n@@ -10,2 +10,0 @@\n-j\n-k\n";
         let hunks = &parse_diff(text)[0].hunks;
-        assert_eq!([0, 1, 2].map(|gap| find_gap(hunks, gap, 12)), [1..3, 6..11, 11..13]);
-        assert_eq!([0, 1, 2].map(|gap| find_gap(hunks, gap, 4)), [1..3, 5..5, 5..5]);
+        assert_eq!(
+            [0, 1, 2].map(|gap| find_gap(hunks, gap, 12)),
+            [1..3, 6..11, 11..13]
+        );
+        assert_eq!(
+            [0, 1, 2].map(|gap| find_gap(hunks, gap, 4)),
+            [1..3, 5..5, 5..5]
+        );
         assert_eq!(
             [(0, 2), (1, 6), (2, 11)].map(|(gap, line)| find_old_line(hunks, gap, line)),
             [Some(2), Some(5), Some(12)]

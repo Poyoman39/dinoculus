@@ -355,7 +355,9 @@ mod tests {
         let keyword_at_start = |source: Option<&str>| {
             highlighter
                 .highlight_file(file, None, source)
-                .is_some_and(|highlighted| highlighted.hunks[0][1].contains(&(0..6, Token::Keyword)))
+                .is_some_and(|highlighted| {
+                    highlighted.hunks[0][1].contains(&(0..6, Token::Keyword))
+                })
         };
         assert!(keyword_at_start(Some(source)));
         assert!(!keyword_at_start(None));
