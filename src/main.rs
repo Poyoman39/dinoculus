@@ -8,6 +8,7 @@ mod dock_icon;
 mod highlight;
 mod input;
 mod load;
+mod loading;
 mod markdown;
 mod mode;
 mod panel;
@@ -23,22 +24,25 @@ mod trace;
 mod tree;
 mod update;
 
+use std::cell::Cell;
 use std::env;
 use std::fs;
 use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 use gpui::{
-    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions,
-    actions, point, px, size,
+    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowHandle,
+    WindowOptions, actions, point, px, size,
 };
 
 use crate::command::run_shell;
 use crate::input::bind_input_keys;
 use crate::load::{Loaded, load_raw, load_review, local_changes_load};
+use crate::loading::LoadingView;
 use crate::review::{Commands, ReviewView};
 use crate::search_bar::bind_search_keys;
 
@@ -109,16 +113,13 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
                 .exit()
         });
     update::start_at_launch();
-    match read_source(source) {
-        Ok((load, loaded)) => {
-            let commands = Commands { load, submit };
-            Application::new().run(move |cx| open_review_window(commands, loaded, cx));
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("dinoculus: {error}");
-            ExitCode::FAILURE
-        }
+    let failed = Rc::new(Cell::new(false));
+    let failed_flag = failed.clone();
+    Application::new().run(move |cx| open_review_window(source, submit, failed_flag, cx));
+    if failed.get() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
 
@@ -179,7 +180,12 @@ fn print_git_diff_load() -> ExitCode {
     }
 }
 
-fn open_review_window(commands: Commands, loaded: Loaded, cx: &mut App) {
+fn open_review_window(
+    source: Source,
+    submit: Option<String>,
+    failed: Rc<Cell<bool>>,
+    cx: &mut App,
+) {
     #[cfg(target_os = "macos")]
     dock_icon::set_dock_icon();
     bind_input_keys(cx);
@@ -189,7 +195,7 @@ fn open_review_window(commands: Commands, loaded: Loaded, cx: &mut App) {
     cx.on_window_closed(|cx| cx.quit()).detach();
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {
-            title: Some(format!("dinoculus — {}", loaded.review.title).into()),
+            title: Some("dinoculus".into()),
             appears_transparent: true,
             traffic_light_position: Some(point(px(14.), px(12.))),
         }),
@@ -202,12 +208,45 @@ fn open_review_window(commands: Commands, loaded: Loaded, cx: &mut App) {
     };
     match cx.open_window(options, |window, cx| {
         theme::apply_appearance(window.appearance(), cx);
-        cx.new(|cx| ReviewView::new(commands, loaded, window, cx))
+        cx.new(|cx| LoadingView::new(window, cx))
     }) {
-        Ok(_) => cx.activate(true),
+        Ok(handle) => {
+            cx.activate(true);
+            start_load(source, submit, failed, handle, cx);
+        }
         Err(error) => {
             eprintln!("dinoculus: cannot open window: {error}");
             cx.quit();
         }
     }
+}
+
+fn start_load(
+    source: Source,
+    submit: Option<String>,
+    failed: Rc<Cell<bool>>,
+    handle: WindowHandle<LoadingView>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { read_source(source) })
+            .await;
+        handle
+            .update(cx, |view, window, cx| match result {
+                Ok((load, loaded)) => {
+                    window.replace_root(cx, |window, cx| {
+                        ReviewView::new(Commands { load, submit }, loaded, window, cx)
+                    });
+                }
+                Err(error) => {
+                    eprintln!("dinoculus: {error}");
+                    failed.set(true);
+                    view.show_error(error.into(), cx);
+                }
+            })
+            .ok();
+    })
+    .detach();
 }
