@@ -29,6 +29,10 @@ The file tree on the left lists the changed files (click one to jump to it); the
 
 Changed files are syntax highlighted in the background. Image files show a Before/After preview under their header.
 
+## Expanding context
+
+When the adapter sends full files (`sources`), the arrows in a hunk header reveal 20 more hidden lines above or below it, and `↕` reveals the rest; revealed lines cannot be commented.
+
 ## Commenting
 
 Click a line to comment, or drag over lines of a hunk to comment on that range: Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept in memory until you submit them.

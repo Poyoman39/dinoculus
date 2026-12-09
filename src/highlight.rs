@@ -9,7 +9,6 @@ use syntect::highlighting::{
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 use crate::diff::{DiffLine, FileDiff, Hunk, LineKind};
-use crate::load::Preview;
 
 const MAX_LINES: usize = 5000;
 const MAX_LINE_LENGTH: usize = 2000;
@@ -56,6 +55,11 @@ pub enum Token {
 pub type LineSpans = Vec<(Range<usize>, Token)>;
 pub type FileSpans = Vec<Vec<LineSpans>>;
 
+pub struct Highlighted {
+    pub hunks: FileSpans,
+    pub source: Option<Vec<LineSpans>>,
+}
+
 pub struct Highlighter {
     syntaxes: SyntaxSet,
     theme: Theme,
@@ -69,7 +73,12 @@ impl Highlighter {
         }
     }
 
-    pub fn highlight_file(&self, file: &FileDiff, source: Option<&Preview>) -> Option<FileSpans> {
+    pub fn highlight_file(
+        &self,
+        file: &FileDiff,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Option<Highlighted> {
         let line_count: usize = file.hunks.iter().map(|hunk| hunk.lines.len()).sum();
         let fits = !file.binary
             && (1..=MAX_LINES).contains(&line_count)
@@ -79,18 +88,19 @@ impl Highlighter {
                 .flat_map(|hunk| &hunk.lines)
                 .all(|line| line.text.len() <= MAX_LINE_LENGTH);
         let syntax = fits.then(|| self.find_syntax(file)).flatten()?;
-        let old_lines = source
-            .and_then(|source| source.old.as_deref())
-            .and_then(|path| self.highlight_source(syntax, path));
-        let new_lines = source
-            .and_then(|source| source.new.as_deref())
-            .and_then(|path| self.highlight_source(syntax, path));
-        file.hunks
+        let old_lines = old.and_then(|content| self.highlight_source(syntax, content));
+        let new_lines = new.and_then(|content| self.highlight_source(syntax, content));
+        let hunks = file
+            .hunks
             .iter()
             .map(|hunk| {
                 self.highlight_hunk(syntax, hunk, old_lines.as_deref(), new_lines.as_deref())
             })
-            .collect()
+            .collect::<Option<FileSpans>>()?;
+        Some(Highlighted {
+            hunks,
+            source: new_lines,
+        })
     }
 
     fn find_syntax(&self, file: &FileDiff) -> Option<&SyntaxReference> {
@@ -114,8 +124,7 @@ impl Highlighter {
             })
     }
 
-    fn highlight_source(&self, syntax: &SyntaxReference, path: &Path) -> Option<Vec<LineSpans>> {
-        let content = std::fs::read_to_string(path).ok()?;
+    fn highlight_source(&self, syntax: &SyntaxReference, content: &str) -> Option<Vec<LineSpans>> {
         let fits = content.lines().count() <= MAX_LINES
             && content.lines().all(|line| line.len() <= MAX_LINE_LENGTH);
         let mut side = HighlightLines::new(syntax, &self.theme);
@@ -259,17 +268,16 @@ fn decode_token(color: Color) -> Option<Token> {
 mod tests {
     use super::*;
     use crate::diff::parse_diff;
-    use std::sync::Arc;
 
     fn marks_keyword_on_both_sides(path: &str, old: &str, new: &str, keyword: &str) -> bool {
         let text = format!(
             "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,1 @@\n-{old}\n+{new}\n"
         );
         Highlighter::load()
-            .highlight_file(&parse_diff(&text)[0], None)
-            .is_some_and(|spans| {
-                spans[0].len() == 2
-                    && spans[0].iter().all(|line| {
+            .highlight_file(&parse_diff(&text)[0], None, None)
+            .is_some_and(|highlighted| {
+                highlighted.hunks[0].len() == 2
+                    && highlighted.hunks[0].iter().all(|line| {
                         line.iter().any(|(range, token)| {
                             *range == (0..keyword.len()) && *token == Token::Keyword
                         })
@@ -340,25 +348,16 @@ mod tests {
 
     #[test]
     fn highlights_hunk_inside_template_literal_from_source() {
-        let path =
-            std::env::temp_dir().join(format!("dinoculus-source-{}.tsx", std::process::id()));
-        std::fs::write(&path, "const a = `\n<Label />\n`;\nexport const b = 1;\n").unwrap();
+        let source = "const a = `\n<Label />\n`;\nexport const b = 1;\n";
         let text = "diff --git a/src/a.tsx b/src/a.tsx\n--- a/src/a.tsx\n+++ b/src/a.tsx\n@@ -3,1 +3,2 @@\n `;\n+export const b = 1;\n";
         let file = &parse_diff(text)[0];
-        let source = Preview {
-            old: None,
-            new: Some(Arc::from(path.as_path())),
-        };
         let highlighter = Highlighter::load();
-        let keyword_at_start = |source: Option<&Preview>| {
+        let keyword_at_start = |source: Option<&str>| {
             highlighter
-                .highlight_file(file, source)
-                .is_some_and(|spans| spans[0][1].contains(&(0..6, Token::Keyword)))
+                .highlight_file(file, None, source)
+                .is_some_and(|highlighted| highlighted.hunks[0][1].contains(&(0..6, Token::Keyword)))
         };
-        let with_source = keyword_at_start(Some(&source));
-        let without_source = keyword_at_start(None);
-        std::fs::remove_file(&path).unwrap();
-        assert!(with_source);
-        assert!(!without_source);
+        assert!(keyword_at_start(Some(source)));
+        assert!(!keyword_at_start(None));
     }
 }
