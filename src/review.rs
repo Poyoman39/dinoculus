@@ -25,6 +25,10 @@ use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
+use crate::review_keys::{
+    self, CommentLine, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
+    SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, Step, ToggleViewed,
+};
 use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar};
 use crate::search::SearchOption;
@@ -133,6 +137,7 @@ pub struct ReviewView {
     pub flash: Option<LineRef>,
     pub flash_count: usize,
     flash_task: Option<Task<()>>,
+    pub cursor: Option<LineRef>,
     pending_reveal: Option<usize>,
     pub panel_scroll: ScrollHandle,
     pub sending: bool,
@@ -238,6 +243,7 @@ impl ReviewView {
             flash: None,
             flash_count: 0,
             flash_task: None,
+            cursor: None,
             pending_reveal: None,
             panel_scroll: ScrollHandle::new(),
             sending: false,
@@ -948,6 +954,10 @@ impl ReviewView {
                 ));
             }
             self.flash = None;
+            self.cursor = self
+                .cursor
+                .and_then(|cursor| describe_line(&self.review.files, cursor, String::new()))
+                .and_then(|line| locate_line(&review.files, &line));
             drop_changed_viewed(
                 &mut self.viewed_files,
                 &mut self.collapsed_files,
@@ -1296,6 +1306,7 @@ impl Render for ReviewView {
                 view.drag_scrollbar(event, cx);
                 view.resize_card(event, window, cx)
             }))
+            .key_context(review_keys::KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when(self.submit_modal.is_none(), |root| {
@@ -1316,6 +1327,33 @@ impl Render for ReviewView {
                 }))
                 .on_action(cx.listener(|view, _: &ToggleRegex, _, cx| {
                     view.toggle_search_option(SearchOption::Regex, cx)
+                }))
+                .on_action(cx.listener(|view, _: &SelectNextLine, _, cx| {
+                    view.select_next(Step::Line, cx)
+                }))
+                .on_action(cx.listener(|view, _: &SelectPreviousLine, _, cx| {
+                    view.select_previous(Step::Line, cx)
+                }))
+                .on_action(cx.listener(|view, _: &SelectNextHunk, _, cx| {
+                    view.select_next(Step::Hunk, cx)
+                }))
+                .on_action(cx.listener(|view, _: &SelectPreviousHunk, _, cx| {
+                    view.select_previous(Step::Hunk, cx)
+                }))
+                .on_action(cx.listener(|view, _: &SelectNextFile, _, cx| {
+                    view.select_next(Step::File, cx)
+                }))
+                .on_action(cx.listener(|view, _: &SelectPreviousFile, _, cx| {
+                    view.select_previous(Step::File, cx)
+                }))
+                .on_action(cx.listener(|view, _: &CommentLine, window, cx| {
+                    view.comment_cursor_line(window, cx)
+                }))
+                .on_action(cx.listener(|view, _: &ToggleViewed, _, cx| {
+                    view.toggle_cursor_file_viewed(cx)
+                }))
+                .on_action(cx.listener(|view, _: &OpenSubmit, window, cx| {
+                    view.open_submit_modal(window, cx)
                 }))
             })
             .on_mouse_up(

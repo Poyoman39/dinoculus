@@ -13,6 +13,7 @@ mod markdown;
 mod mode;
 mod panel;
 mod review;
+mod review_keys;
 mod rows;
 mod scrollbar;
 mod search;
@@ -44,6 +45,7 @@ use crate::input::bind_input_keys;
 use crate::load::{Loaded, load_raw, load_review, local_changes_load};
 use crate::loading::LoadingView;
 use crate::review::{Commands, ReviewView};
+use crate::review_keys::bind_review_keys;
 use crate::search_bar::bind_search_keys;
 
 actions!(dinoculus, [Quit]);
@@ -190,6 +192,7 @@ fn open_review_window(
     dock_icon::set_dock_icon();
     bind_input_keys(cx);
     bind_search_keys(cx);
+    bind_review_keys(cx);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_window_closed(|cx| cx.quit()).detach();
