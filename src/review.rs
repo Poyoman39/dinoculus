@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Write, stdout};
 use std::iter::once;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
     IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
     ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window,
     div, img, list, prelude::*, px, rgb, rgba,
@@ -15,6 +16,7 @@ use gpui::{
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{first_line, run_shell};
 use crate::diff::{DiffLine, FileDiff, LineKind};
+use crate::drafts::{DraftLine, Drafts, find_drafts_path, read_drafts, write_drafts};
 use crate::highlight::{FileSpans, Highlighter};
 use crate::input::{InputEvent, TextInput};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
@@ -136,6 +138,7 @@ pub struct ReviewView {
     pub search: SearchBar,
     focus_handle: FocusHandle,
     _focus_lost: Subscription,
+    drafts_path: Option<PathBuf>,
 }
 
 impl ReviewView {
@@ -146,7 +149,14 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> Self {
         let Loaded { review, threads } = loaded;
-        let threads = place_threads(&review.files, threads, HashMap::new(), cx);
+        let drafts_path = find_drafts_path(commands.load.as_deref());
+        let drafts = drafts_path.as_deref().map(read_drafts).unwrap_or_default();
+        let previous_replies = drafts
+            .reply_boxes
+            .iter()
+            .map(|(id, text)| (id.clone(), create_reply_input(id.clone(), text, cx)))
+            .collect();
+        let threads = place_threads(&review.files, threads, previous_replies, cx);
         let comments = BTreeMap::new();
         let rows = build_rows(&review, &threads, &comments, &HashSet::new(), None);
         let list_state = ListState::new(rows.len(), ListAlignment::Top, px(600.));
@@ -162,7 +172,7 @@ impl ReviewView {
         if let Some(trace) = &trace {
             install_trace(trace.clone(), cx);
         }
-        Self {
+        let mut view = Self {
             commands,
             window_title: format_window_title(&review.title),
             tree: build_file_tree(&review.files),
@@ -197,7 +207,65 @@ impl ReviewView {
             search: SearchBar::new(cx),
             focus_handle,
             _focus_lost: focus_lost,
+            drafts_path,
+        };
+        view.restore_drafts(drafts, window, cx);
+        view
+    }
+
+    fn restore_drafts(&mut self, drafts: Drafts, window: &mut Window, cx: &mut Context<Self>) {
+        let files = &self.review.files;
+        self.comments = drafts
+            .comments
+            .into_iter()
+            .filter_map(|draft| locate_line(files, &draft).map(|anchor| (anchor, draft.body)))
+            .collect();
+        self.replies = drafts
+            .replies
+            .into_iter()
+            .filter(|(id, _)| self.threads.iter().any(|placed| placed.thread.id == *id))
+            .collect();
+        let editor = drafts
+            .editor
+            .and_then(|draft| locate_line(files, &draft).map(|anchor| (anchor, draft.body)));
+        self.sync_rows();
+        if let Some((anchor, body)) = editor {
+            self.show_editor(anchor, &body, window, cx);
         }
+        if let Some(message) = drafts.message {
+            self.show_submit_modal(&message, window, cx);
+        }
+    }
+
+    fn save_drafts(&self, cx: &App) {
+        let Some(path) = self.drafts_path.as_deref() else {
+            return;
+        };
+        let files = &self.review.files;
+        let drafts = Drafts {
+            comments: self
+                .comments
+                .iter()
+                .filter_map(|(anchor, body)| describe_line(files, *anchor, body.clone()))
+                .collect(),
+            replies: self.replies.clone(),
+            reply_boxes: self
+                .threads
+                .iter()
+                .map(|placed| (placed.thread.id.clone(), placed.reply.read(cx).text().to_string()))
+                .filter(|(_, text)| !text.is_empty())
+                .collect(),
+            editor: self.editor.as_ref().and_then(|editor| {
+                let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
+                let text = editor.input.read(cx).text();
+                describe_line(files, editor.anchor, format!("{badge}{text}"))
+            }),
+            message: self
+                .submit_modal
+                .as_ref()
+                .map(|modal| modal.input.read(cx).text().to_string()),
+        };
+        write_drafts(path, &drafts);
     }
 
     fn snap_diff_scroll(&self, scale_factor: f32) {
@@ -412,14 +480,24 @@ impl ReviewView {
         {
             return;
         }
-        let existing = self.comments.get(&anchor).map(String::as_str).unwrap_or("");
+        let existing = self.comments.get(&anchor).cloned().unwrap_or_default();
+        self.show_editor(anchor, &existing, window, cx);
+    }
+
+    fn show_editor(
+        &mut self,
+        anchor: LineRef,
+        existing: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (badge, text) =
             parse_badge(existing).map_or((None, existing), |(badge, rest)| (Some(badge), rest));
         let input = cx.new(|cx| TextInput::new("Leave a comment", text, cx));
         let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| match event {
             InputEvent::Submit => view.save_editor(cx),
             InputEvent::Cancel => view.close_editor(cx),
-            InputEvent::Change => {}
+            InputEvent::Change => view.save_drafts(cx),
         });
         window.focus(&input.read(cx).focus_handle(cx));
         self.editor = Some(Editor {
@@ -432,12 +510,14 @@ impl ReviewView {
         if let Some(row) = self.rows.iter().position(|row| *row == Row::Editor) {
             self.list_state.scroll_to_reveal_item(row);
         }
+        self.save_drafts(cx);
         cx.notify();
     }
 
     pub fn delete_comment(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         self.comments.remove(&anchor);
         self.sync_rows();
+        self.save_drafts(cx);
         cx.notify();
     }
 
@@ -450,6 +530,7 @@ impl ReviewView {
                     decoration: badge.and_then(|badge| badge.decoration),
                 }),
             };
+            self.save_drafts(cx);
             cx.notify();
         }
     }
@@ -461,6 +542,7 @@ impl ReviewView {
                     .then_some(decoration),
                 ..badge
             });
+            self.save_drafts(cx);
             cx.notify();
         }
     }
@@ -498,25 +580,31 @@ impl ReviewView {
     }
 
     pub fn open_submit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_submit_modal("", window, cx);
+    }
+
+    fn show_submit_modal(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.sending || self.pending_count() == 0 {
             return;
         }
-        let input = cx.new(|cx| TextInput::new("Leave a comment (optional)", "", cx));
+        let input = cx.new(|cx| TextInput::new("Leave a comment (optional)", message, cx));
         let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| match event {
             InputEvent::Submit => view.submit(cx),
             InputEvent::Cancel => view.close_submit_modal(cx),
-            InputEvent::Change => {}
+            InputEvent::Change => view.save_drafts(cx),
         });
         window.focus(&input.read(cx).focus_handle(cx));
         self.submit_modal = Some(SubmitModal {
             input,
             _subscription: subscription,
         });
+        self.save_drafts(cx);
         cx.notify();
     }
 
     pub fn close_submit_modal(&mut self, cx: &mut Context<Self>) {
         self.submit_modal = None;
+        self.save_drafts(cx);
         cx.notify();
     }
 
@@ -527,6 +615,7 @@ impl ReviewView {
             .map(|modal| modal.input.read(cx).text().trim().to_string())
             .filter(|body| !body.is_empty());
         if self.sending || self.pending_count() == 0 {
+            self.save_drafts(cx);
             cx.notify();
             return;
         }
@@ -550,10 +639,14 @@ impl ReviewView {
         let Some(command) = self.commands.submit.clone() else {
             println!("{payload}");
             stdout().flush().ok();
+            if let Some(path) = self.drafts_path.as_deref() {
+                write_drafts(path, &Drafts::default());
+            }
             cx.quit();
             return;
         };
         self.sending = true;
+        self.save_drafts(cx);
         self.status = None;
         cx.spawn(async move |view, cx| {
             let result = cx
@@ -600,11 +693,13 @@ impl ReviewView {
         if let Some(placed) = self.threads.get_mut(thread) {
             placed.reply = input;
         }
+        self.save_drafts(cx);
         cx.notify();
     }
 
     pub fn delete_reply(&mut self, thread_id: &str, cx: &mut Context<Self>) {
         self.replies.remove(thread_id);
+        self.save_drafts(cx);
         cx.notify();
     }
 
@@ -615,12 +710,14 @@ impl ReviewView {
         }
         self.replies.insert(thread_id, body);
         input.update(cx, |input, cx| input.clear(cx));
+        self.save_drafts(cx);
         cx.notify();
     }
 
     fn close_editor(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self.sync_rows();
+        self.save_drafts(cx);
         cx.notify();
     }
 
@@ -682,6 +779,7 @@ impl ReviewView {
                     first_line(&output).unwrap_or("Sent").to_string().into(),
                 ));
                 self.sync_rows();
+                self.save_drafts(cx);
                 self.reload(cx);
             }
             Err(error) => self.status = Some(Status::Failed(error.into())),
@@ -754,6 +852,7 @@ impl ReviewView {
             self.list_state.scroll_to(top);
             self.update_search_matches(cx);
         }
+        self.save_drafts(cx);
     }
 }
 
@@ -776,8 +875,11 @@ fn create_reply_input(
         &input,
         move |view: &mut ReviewView, input, event, cx| match event {
             InputEvent::Submit => view.save_reply(thread_id.clone(), input, cx),
-            InputEvent::Cancel => input.update(cx, |input, cx| input.clear(cx)),
-            InputEvent::Change => {}
+            InputEvent::Cancel => {
+                input.update(cx, |input, cx| input.clear(cx));
+                view.save_drafts(cx);
+            }
+            InputEvent::Change => view.save_drafts(cx),
         },
     )
     .detach();
@@ -960,18 +1062,32 @@ fn remap_comments(
     comments
         .into_iter()
         .filter_map(|(anchor, body)| {
-            let old_file = &old_files[anchor.file];
-            let line = &old_file.hunks[anchor.hunk].lines[anchor.line];
-            let (side, number) = match line.kind {
-                LineKind::Removed => (Side::Left, line.old?),
-                LineKind::Added | LineKind::Context => (Side::Right, line.new?),
-            };
-            let file = new_files
-                .iter()
-                .position(|file| file.path == old_file.path)?;
-            find_line(new_files, file, side, number).map(|anchor| (anchor, body))
+            describe_line(old_files, anchor, body)
+                .and_then(|draft| locate_line(new_files, &draft).map(|anchor| (anchor, draft.body)))
         })
         .collect()
+}
+
+fn describe_line(files: &[FileDiff], anchor: LineRef, body: String) -> Option<DraftLine> {
+    let file = &files[anchor.file];
+    let line = &file.hunks[anchor.hunk].lines[anchor.line];
+    let (side, number) = match line.kind {
+        LineKind::Removed => (Side::Left, line.old?),
+        LineKind::Added | LineKind::Context => (Side::Right, line.new?),
+    };
+    Some(DraftLine {
+        path: file.path.to_string(),
+        side,
+        line: number,
+        body,
+    })
+}
+
+fn locate_line(files: &[FileDiff], draft: &DraftLine) -> Option<LineRef> {
+    let file = files
+        .iter()
+        .position(|file| file.path.as_ref() == draft.path)?;
+    find_line(files, file, draft.side, draft.line)
 }
 
 impl Render for ReviewView {

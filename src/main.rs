@@ -2,6 +2,7 @@ mod badge;
 mod button;
 mod command;
 mod diff;
+mod drafts;
 #[cfg(target_os = "macos")]
 mod dock_icon;
 mod highlight;
