@@ -1,11 +1,13 @@
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, HighlightStyle, ImgResourceLoader, IntoElement,
-    ObjectFit, ParentElement, Resource, Stateful, Styled, StyledImage, StyledText, Window,
-    combine_highlights, div, img, prelude::*, px, rgb, rgba,
+    Animation, AnimationExt, AnyElement, Context, Div, FontWeight, HighlightStyle,
+    ImgResourceLoader, IntoElement, ObjectFit, ParentElement, Resource, Stateful, Styled,
+    StyledImage, StyledText, Window, bounce, combine_highlights, div, ease_in_out, img,
+    prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::{BADGE_TEXT, DECORATIONS, LABELS, Tag, render_comment_body};
@@ -26,6 +28,7 @@ const LINE_HEIGHT: f32 = 20.;
 const NOTE_WIDTH: f32 = 720.;
 const PREVIEW_HEIGHT: f32 = 360.;
 pub const VIEWED_OPACITY: f32 = 0.5;
+pub const PULSE_DURATION: Duration = Duration::from_millis(600);
 
 impl ReviewView {
     pub fn render_row(
@@ -197,15 +200,10 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let line = self.diff_line(anchor);
-        let (line_background, gutter_background, sign) = match line.kind {
+        let (background, gutter_background, sign) = match line.kind {
             LineKind::Added => (palette.added_line, palette.added_gutter, "+"),
             LineKind::Removed => (palette.removed_line, palette.removed_gutter, "-"),
             LineKind::Context => (palette.transparent, palette.transparent, " "),
-        };
-        let background = if self.flash == Some(anchor) {
-            palette.flash_line
-        } else {
-            line_background
         };
         let spans = self.line_spans(anchor).iter().map(|(range, token)| {
             (
@@ -350,6 +348,7 @@ impl ReviewView {
                 div()
                     .id(("inline-comment", row))
                     .group("inline-comment")
+                    .relative()
                     .max_w(px(NOTE_WIDTH))
                     .flex()
                     .items_start()
@@ -367,6 +366,7 @@ impl ReviewView {
                             view.open_editor(anchor, window, cx)
                         }),
                     )
+                    .children(self.render_pulse(Some(anchor), palette))
                     .child(render_comment_body(
                         body,
                         div()
@@ -420,6 +420,7 @@ impl ReviewView {
             .child(
                 div()
                     .id(("inline-thread", row))
+                    .relative()
                     .max_w(px(NOTE_WIDTH))
                     .flex()
                     .flex_col()
@@ -436,6 +437,7 @@ impl ReviewView {
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.reveal_card(PanelItem::Thread(thread), cx)
                     }))
+                    .children(self.render_pulse(placed.anchor, palette))
                     .children(placed.thread.comments.iter().map(|comment| {
                         div()
                             .flex()
@@ -529,6 +531,23 @@ impl ReviewView {
                     ),
             )
             .into_any_element()
+    }
+
+    fn render_pulse(&self, anchor: Option<LineRef>, palette: &Palette) -> Option<impl IntoElement> {
+        self.flash
+            .filter(|flash| Some(*flash) == anchor)
+            .map(|_| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_md()
+                    .bg(rgba(palette.flash_line))
+                    .with_animation(
+                        ("pulse", self.flash_count),
+                        Animation::new(PULSE_DURATION).with_easing(bounce(ease_in_out)),
+                        |pulse, delta| pulse.opacity(delta),
+                    )
+            })
     }
 }
 
