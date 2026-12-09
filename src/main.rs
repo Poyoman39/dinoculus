@@ -6,7 +6,6 @@ mod drafts;
 #[cfg(target_os = "macos")]
 mod dock_icon;
 mod highlight;
-mod input;
 mod load;
 mod loading;
 mod markdown;
@@ -39,9 +38,9 @@ use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowHandle,
     WindowOptions, actions, point, px, size,
 };
+use gpui_component::Root;
 
 use crate::command::run_shell;
-use crate::input::bind_input_keys;
 use crate::load::{Loaded, load_raw, load_review, local_changes_load};
 use crate::loading::LoadingView;
 use crate::review::{Commands, ReviewView};
@@ -190,7 +189,7 @@ fn open_review_window(
 ) {
     #[cfg(target_os = "macos")]
     dock_icon::set_dock_icon();
-    bind_input_keys(cx);
+    gpui_component::init(cx);
     bind_search_keys(cx);
     bind_review_keys(cx);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
@@ -240,7 +239,10 @@ fn start_load(
             .update(cx, |view, window, cx| match result {
                 Ok((load, loaded)) => {
                     window.replace_root(cx, |window, cx| {
-                        ReviewView::new(Commands { load, submit }, loaded, window, cx)
+                        let view = cx.new(|cx| {
+                            ReviewView::new(Commands { load, submit }, loaded, window, cx)
+                        });
+                        Root::new(view, window, cx)
                     });
                 }
                 Err(error) => {

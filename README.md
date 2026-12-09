@@ -55,7 +55,7 @@ Building from a clone: [Development](docs/development.md).
 
 1. Install dinoculus (see above).
 2. Open a review through rexomp: `rexomp review [slug | worktree path | https://github.com/<owner>/<repo>/pull/<n>]`.
-3. Click a line (or drag over lines) to comment: Enter saves, Esc cancels.
+3. Click a line (or drag over lines) to comment: Enter adds a line, Cmd+Enter saves, Esc cancels.
 4. Press the submit button to send your drafts.
 
 All the details: [Usage](docs/usage.md).

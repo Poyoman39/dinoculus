@@ -13,6 +13,7 @@ repository = "https://github.com/Poyoman39/dinoculus"
 axoupdater = { version = "0.10.3", default-features = false, features = ["github_releases"] }
 clap = { version = "4.6.10", features = ["derive"] }
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
+gpui-component = "0.5.1"
 libc = "0.2.189"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 regex = "1"
@@ -23,7 +24,6 @@ similar = { version = "3.2.1", features = ["unicode"] }
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 tokio = { version = "1.48.0", default-features = false, features = ["rt"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
-unicode-segmentation = "1.13.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"

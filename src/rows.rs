@@ -15,7 +15,9 @@ use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::diff::{LineKind, find_old_line};
 use crate::highlight::Token;
 use crate::panel::PanelItem;
-use crate::review::{Direction, EXPAND_STEP, LineRef, ReviewView, Row, editor_command};
+use crate::review::{
+    Direction, EXPAND_STEP, LineRef, ReviewView, Row, editor_command, render_comment_input,
+};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;
 use crate::theme::{self, Palette};
@@ -681,12 +683,17 @@ impl ReviewView {
                                 })
                             })),
                     )
-                    .child(editor.input.clone())
+                    .child(render_comment_input(
+                        &editor.input,
+                        |view, _, cx| view.save_editor(cx),
+                        |view, _, cx| view.close_editor(cx),
+                        cx,
+                    ))
                     .child(
                         div()
                             .text_size(px(11.))
                             .text_color(rgb(palette.text_faint))
-                            .child("Enter to save · Esc to cancel"),
+                            .child("⌘Enter to save · Esc to cancel"),
                     ),
             )
             .into_any_element()

@@ -9,7 +9,7 @@ use crate::badge::render_comment_body;
 use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
 use crate::diff::{DiffLine, LineKind};
 use crate::mode::describe_event;
-use crate::review::{LineRef, PlacedThread, ReviewView, Status};
+use crate::review::{LineRef, PlacedThread, ReviewView, Status, render_comment_input};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::{self, Palette};
 
@@ -241,7 +241,7 @@ impl ReviewView {
                         .text_color(rgb(palette.accent))
                         .cursor_pointer()
                         .hover(|style| style.underline())
-                        .on_click(cx.listener(|view, _, _, cx| view.reload(cx)))
+                        .on_click(cx.listener(|view, _, window, cx| view.reload(window, cx)))
                         .child(refresh_label),
                 )
             })
@@ -384,8 +384,22 @@ impl ReviewView {
                         )),
                 )
                 .into_any_element(),
-            None if inline => placed.inline_reply.clone().into_any_element(),
-            None => placed.reply.clone().into_any_element(),
+            None => {
+                let reply = if inline {
+                    &placed.inline_reply
+                } else {
+                    &placed.reply
+                };
+                let saved = reply.clone();
+                let cancelled = reply.clone();
+                render_comment_input(
+                    reply,
+                    move |view, window, cx| view.save_reply(thread_id.clone(), &saved, window, cx),
+                    move |view, window, cx| view.cancel_reply(&cancelled, window, cx),
+                    cx,
+                )
+                .into_any_element()
+            }
         }
     }
 
@@ -501,7 +515,12 @@ impl ReviewView {
                                 .py_2()
                                 .rounded_lg()
                                 .bg(rgb(palette.surface))
-                                .child(modal.input.clone()),
+                                .child(render_comment_input(
+                                    &modal.input,
+                                    |view, window, cx| view.submit(window, cx),
+                                    |view, _, cx| view.close_submit_modal(cx),
+                                    cx,
+                                )),
                         )
                         .when(!segments.is_empty(), |card| {
                             card.child(render_segmented("event", segments, palette))
@@ -521,7 +540,7 @@ impl ReviewView {
                                     "submit-modal-submit",
                                     "Submit",
                                     palette,
-                                    cx.listener(|view, _, _, cx| view.submit(cx)),
+                                    cx.listener(|view, _, window, cx| view.submit(window, cx)),
                                 )),
                         ),
                 ),

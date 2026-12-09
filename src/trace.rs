@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, Global, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, Pixels, Styled, Window, canvas,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
+    LayoutId, Pixels, Styled, Window, canvas,
 };
 
 #[derive(Clone, Copy)]
@@ -42,20 +42,13 @@ pub struct FrameTrace {
     prepainted: Cell<Duration>,
     key: Cell<Option<Instant>>,
     keys: Cell<usize>,
-    key_to_input: Cell<Option<Duration>>,
     key_to_render: Cell<Option<Duration>>,
-    input_shape: Cell<Duration>,
-    input_paint: Cell<Duration>,
     file: Option<File>,
     sections: [[Cell<Duration>; 3]; 4],
     row_mark: Cell<Option<(Instant, &'static str)>>,
     slowest_row: Cell<Option<(Duration, &'static str)>>,
     frame_start_sample: Cell<ProcessSample>,
 }
-
-struct ActiveTrace(Rc<FrameTrace>);
-
-impl Global for ActiveTrace {}
 
 impl FrameTrace {
     pub fn from_env() -> Option<Rc<Self>> {
@@ -66,10 +59,7 @@ impl FrameTrace {
             prepainted: Cell::new(Duration::ZERO),
             key: Cell::new(None),
             keys: Cell::new(0),
-            key_to_input: Cell::new(None),
             key_to_render: Cell::new(None),
-            input_shape: Cell::new(Duration::ZERO),
-            input_paint: Cell::new(Duration::ZERO),
             file: (value != "1").then(|| open_trace_file(&value)).flatten(),
             sections: Default::default(),
             row_mark: Cell::new(None),
@@ -82,8 +72,6 @@ impl FrameTrace {
         self.started.set(Instant::now());
         self.frame_start_sample.set(sample_process());
         self.rows.set(0);
-        self.input_shape.set(Duration::ZERO);
-        self.input_paint.set(Duration::ZERO);
         self.sections
             .iter()
             .flatten()
@@ -127,33 +115,15 @@ impl FrameTrace {
         self.keys.set(self.keys.get() + 1);
     }
 
-    pub fn mark_input(&self) {
-        if self.key_to_input.get().is_none() {
-            self.key_to_input
-                .set(self.key.get().map(|key| key.elapsed()));
-        }
-    }
-
-    pub fn add_input_shape(&self, spent: Duration) {
-        self.input_shape.set(self.input_shape.get() + spent);
-    }
-
-    pub fn add_input_paint(&self, spent: Duration) {
-        self.input_paint.set(self.input_paint.get() + spent);
-    }
-
     fn report(&self, built: Duration) {
         let total = self.started.get().elapsed();
         let prepainted = self.prepainted.get();
         let key = self.key.take().map(|key| {
             format!(
-                ", keys {}, key to input {}, key to render {}, key to paint {:.2} ms, input shape {:.2} ms, input paint {:.2} ms",
+                ", keys {}, key to render {}, key to paint {:.2} ms",
                 self.keys.replace(0),
-                format_optional_ms(self.key_to_input.take()),
                 format_optional_ms(self.key_to_render.take()),
                 to_ms(key.elapsed()),
-                to_ms(self.input_shape.get()),
-                to_ms(self.input_paint.get()),
             )
         });
         let sections = SECTION_NAMES
@@ -321,31 +291,8 @@ pub fn time_section(
 }
 
 pub fn install_trace(trace: Rc<FrameTrace>, cx: &mut App) {
-    let keys = trace.clone();
-    cx.intercept_keystrokes(move |_, _, _| keys.mark_key())
+    cx.intercept_keystrokes(move |_, _, _| trace.mark_key())
         .detach();
-    cx.set_global(ActiveTrace(trace));
-}
-
-pub fn find_trace(cx: &App) -> Option<Rc<FrameTrace>> {
-    cx.try_global::<ActiveTrace>()
-        .map(|active| active.0.clone())
-}
-
-pub fn time_phase<T>(
-    trace: Option<&FrameTrace>,
-    record: fn(&FrameTrace, Duration),
-    work: impl FnOnce() -> T,
-) -> T {
-    match trace {
-        Some(trace) => {
-            let started = Instant::now();
-            let result = work();
-            record(trace, started.elapsed());
-            result
-        }
-        None => work(),
-    }
 }
 
 fn to_ms(duration: Duration) -> f64 {
