@@ -31,7 +31,7 @@ Changed files are syntax highlighted in the background. Image files show a Befor
 
 ## Commenting
 
-Click a line to comment: Enter saves, Esc cancels. A saved comment shows under its line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept in memory until you submit them.
+Click a line to comment, or drag over lines of a hunk to comment on that range: Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept in memory until you submit them.
 
 ## Conventional comment badges
 

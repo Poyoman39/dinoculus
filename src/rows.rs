@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, Div, FontWeight, HighlightStyle,
-    ImgResourceLoader, IntoElement, MouseButton, ObjectFit, ParentElement, Resource, Stateful,
-    Styled, StyledImage, StyledText, Window, bounce, combine_highlights, div, ease_in_out, img,
-    prelude::*, px, rgb, rgba,
+    ImgResourceLoader, IntoElement, MouseButton, MouseMoveEvent, ObjectFit, ParentElement,
+    Resource, Stateful, Styled, StyledImage, StyledText, Window, bounce, combine_highlights, div,
+    ease_in_out, img, prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::{BADGE_TEXT, DECORATIONS, LABELS, Tag, render_comment_body};
@@ -254,23 +254,39 @@ impl ReviewView {
         } else {
             text.with_highlights(combine_highlights(spans, marks))
         };
+        let selected = self
+            .find_selected_lines()
+            .is_some_and(|lines| lines.contains(&anchor));
         div()
             .id(("line", row))
             .group("line")
             .relative()
             .flex()
             .w_full()
-            .bg(rgba(background))
-            .when(on_cursor, |row| row.bg(rgba(palette.accent_subtle)))
-            .when(line.kind == LineKind::Context && !on_cursor, |row| {
+            .bg(rgba(if on_cursor || selected {
+                palette.accent_subtle
+            } else {
+                background
+            }))
+            .when(line.kind == LineKind::Context && !on_cursor && !selected, |row| {
                 row.hover(|style| style.bg(rgba(palette.line_hover)))
             })
             .font_family(theme::MONO_FONT)
             .text_size(px(12.))
             .line_height(px(LINE_HEIGHT))
             .cursor_pointer()
-            .on_click(
-                cx.listener(move |view, _, window, cx| view.comment_line(anchor, window, cx)),
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _, _, cx| view.start_selection(anchor, cx)),
+            )
+            .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button == Some(MouseButton::Left) {
+                    view.extend_selection(anchor, cx)
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, _, window, cx| view.finish_selection(window, cx)),
             )
             .child(self.render_markers(anchor, palette, cx))
             .child(render_number(line.old, gutter_background, palette))
@@ -299,6 +315,7 @@ impl ReviewView {
                             .h(px(16.))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
+                                view.cancel_selection(cx);
                                 view.open_in_editor(anchor, cx);
                             }))
                             .child(format!("Open in {}", editor_command())),
@@ -379,7 +396,7 @@ impl ReviewView {
         let body = self
             .comments
             .get(&anchor)
-            .map(String::as_str)
+            .map(|comment| comment.body.as_str())
             .unwrap_or_default();
         let accent = self.review.mode.colors(palette).accent;
         let hover = palette.hover;
@@ -719,6 +736,7 @@ fn render_marker(
         .cursor_pointer()
         .on_click(cx.listener(move |view, _, _, cx| {
             cx.stop_propagation();
+            view.cancel_selection(cx);
             view.reveal_card(target, cx);
         }))
 }

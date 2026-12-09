@@ -22,7 +22,15 @@ pub struct DraftLine {
     pub path: String,
     pub side: Side,
     pub line: u32,
+    #[serde(default)]
+    pub start: Option<DraftPosition>,
     pub body: String,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+pub struct DraftPosition {
+    pub side: Side,
+    pub line: u32,
 }
 
 pub fn find_drafts_path(load: Option<&str>) -> Option<PathBuf> {
