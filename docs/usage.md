@@ -53,4 +53,27 @@ Refresh reloads everything; drafts stay on their lines, and a draft whose line l
 
 An install from the installer updates itself: a launch checks at most once a day in the background, and the new version runs from the next launch. `dinoculus update` updates now. `DINOCULUS_NO_UPDATE=1` turns it off. The log is `~/.local/state/dinoculus/updates/update.log` (under `$XDG_STATE_HOME` when set). A Homebrew or `cargo install` install does not update itself.
 
-The "Open in" button on a hovered diff line opens that file and line in your editor: `DINOCULUS_EDITOR` sets the command (default `zed`), run as `<editor> <path>:<line>`.
+The "Open in" button on a hovered diff line opens that file and line in your editor, run as `<editor command> <path>:<line>`.
+
+An "Attention" pill in the title strip, or `a`, runs the attention command: it scores each hunk by how much a reviewer's attention it deserves. Its stdin holds the hunks and the expected format; its stdout is `{"attention": [{ "path": "src/a.rs", "hunk": 0, "score": 0.8 }]}` (same shape as the load `attention` field). It runs without a timeout; the pill shows a spinner and the elapsed seconds meanwhile. Scores below 0.4 show nothing, 0.4 to below 0.7 a faint grey band at the left of the hunk and a faint mark in the diff scrollbar, 0.7 and up a stronger one. Hovering the band highlights it and shows its level and score. Its result replaces the current scores; a failure shows the first stderr line in the footer. A load or refresh resets the scores to the load ones. Without an attention command there is no pill.
+
+## Settings
+
+dinoculus reads two TOML files, merged key by key; a higher layer wins:
+
+1. environment variables: `DINOCULUS_EDITOR`, `DINOCULUS_ATTENTION`, `DINOCULUS_ATTENTION_AUTO=1`
+2. user file: `$XDG_CONFIG_HOME/dinoculus/config.toml`, else `~/.config/dinoculus/config.toml`
+3. repo file: `<repo root>/.dinoculus/config.toml` (only inside a git repo)
+4. defaults: editor `zed`, no attention command, `auto = false`
+
+```toml
+[editor]
+command = "zed"
+[attention]
+command = 'omp -p --no-session "$(cat)"'
+auto = false
+```
+
+`attention.auto = true` runs the attention command after each load. A missing file is skipped and unknown keys are ignored. An invalid file prints `dinoculus: <path>: <error>` on stderr and exits 1 before any window opens.
+
+A repo `.dinoculus/config.toml` can set an attention command, which then runs when you trigger the analysis, so it is ignored until you trust it: `dinoculus trust` (needs a terminal) prints the file and asks `Trust it? [y/N]`. Until then, and again whenever the file changes, dinoculus prints `dinoculus: <path> is not trusted, run 'dinoculus trust'` on stderr and opens without the repo layer.

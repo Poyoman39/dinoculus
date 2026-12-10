@@ -6,17 +6,21 @@ use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
-    IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window,
-    div, img, list, prelude::*, px, rgb, rgba,
+    Animation, AnimationExt, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable,
+    FontWeight, Image, ImageFormat, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
+    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle, SharedString,
+    Styled, Subscription, Task, Window, div, img, list, prelude::*, px, rgb, rgba,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
+use crate::attention::{
+    Attention, AttentionLevel, HunkScore, build_attention_scores, run_attention,
+};
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
-use crate::command::{first_line, run_shell};
+use crate::command::{TIMEOUT, first_line, run_shell};
 use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, find_gap};
 use crate::dim::Dimming;
 use crate::drafts::{
@@ -28,15 +32,16 @@ use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
     self, CommentLine, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
-    SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, Step, ToggleViewed,
+    SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, StartAttention, Step, ToggleViewed,
 };
 use crate::rows::PULSE_DURATION;
-use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar};
+use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar, render_scrollbar_marks};
 use crate::search::SearchOption;
 use crate::search_bar::{
     OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
     ToggleWholeWord,
 };
+use crate::settings::get_settings;
 use crate::sidebar::{TREE_WIDTH, render_sidebar_toggle};
 use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
@@ -49,6 +54,7 @@ const DIFF_MIN_WIDTH: f32 = 320.;
 const REVEAL_CONTEXT_ROWS: usize = 4;
 pub const EXPAND_STEP: u32 = 20;
 const COMMENT_MAX_ROWS: usize = 12;
+const SPINNER_FRAMES: [&str; 4] = ["◐", "◓", "◑", "◒"];
 
 #[derive(Clone, Copy)]
 enum ResizedCard {
@@ -68,17 +74,6 @@ static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
         include_bytes!("../assets/icon-32.png").to_vec(),
     ))
 });
-
-static EDITOR: LazyLock<String> = LazyLock::new(|| {
-    std::env::var("DINOCULUS_EDITOR")
-        .ok()
-        .filter(|editor| !editor.is_empty())
-        .unwrap_or_else(|| "zed".to_string())
-});
-
-pub fn editor_command() -> &'static str {
-    &EDITOR
-}
 
 pub struct Commands {
     pub load: Option<String>,
@@ -191,6 +186,9 @@ pub struct ReviewView {
     pub panel_scroll: ScrollHandle,
     pub sending: bool,
     pub loading: bool,
+    pub attention_scores: HashMap<(usize, usize), HunkScore>,
+    pub attention_hovered: Option<(usize, (usize, usize))>,
+    attention_started: Option<Instant>,
     pub selected_event: usize,
     pub status: Option<Status>,
     pub threads: Vec<PlacedThread>,
@@ -296,6 +294,8 @@ impl ReviewView {
             full_sources: review.files.iter().map(|_| None).collect(),
             expanded_gaps: HashMap::new(),
             _highlighting: spawn_highlighting(review.files.clone(), review.sources.clone(), cx),
+            attention_scores: build_attention_scores(&review.files, &review.attention),
+            attention_hovered: None,
             review,
             rows,
             list_state,
@@ -311,6 +311,7 @@ impl ReviewView {
             panel_scroll: ScrollHandle::new(),
             sending: false,
             loading: false,
+            attention_started: None,
             selected_event: 0,
             status: None,
             threads,
@@ -336,6 +337,9 @@ impl ReviewView {
             viewed_path,
         };
         view.restore_drafts(drafts, window, cx);
+        if get_settings().attention_auto {
+            view.start_attention(window, cx);
+        }
         view
     }
 
@@ -596,6 +600,35 @@ impl ReviewView {
         }
     }
 
+    fn build_attention_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
+        let total = self.rows.len().max(1) as f32;
+        let scored: Vec<(usize, (usize, usize), AttentionLevel)> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let key = match row {
+                    Row::Hunk(file, hunk) => Some((*file, *hunk)),
+                    Row::Line(anchor) | Row::Comment(anchor) => Some((anchor.file, anchor.hunk)),
+                    _ => None,
+                }?;
+                self.attention_scores
+                    .get(&key)
+                    .map(|scored| (index, key, scored.level))
+            })
+            .collect();
+        scored
+            .chunk_by(|previous, next| previous.1 == next.1)
+            .filter_map(|chunk| Some((chunk.first()?, chunk.last()?)))
+            .map(|((start, _, level), (end, _, _))| {
+                (
+                    *start as f32 / total..(*end + 1) as f32 / total,
+                    level.to_rgba(palette.text_muted),
+                )
+            })
+            .collect()
+    }
+
     fn release_scrollbar(&mut self, cx: &mut Context<Self>) {
         if let Some(drag) = self.scroll_drag.take() {
             drag.release();
@@ -737,14 +770,14 @@ impl ReviewView {
             self.review.files[anchor.file].path,
             line.new.or(line.old).unwrap_or(1)
         );
-        match std::process::Command::new(editor_command())
+        match std::process::Command::new(&get_settings().editor)
             .arg(location)
             .spawn()
         {
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(error) => {
                 self.status = Some(Status::Failed(
-                    format!("cannot run {}: {error}", editor_command()).into(),
+                    format!("cannot run {}: {error}", get_settings().editor).into(),
                 ));
                 cx.notify();
             }
@@ -923,7 +956,7 @@ impl ReviewView {
         cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { run_shell(&command, Some(&payload)) })
+                .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
                 .await;
             view.update_in(cx, |view, window, cx| {
                 view.finish_submit(result, sent, window, cx)
@@ -932,6 +965,58 @@ impl ReviewView {
         })
         .detach();
         cx.notify();
+    }
+
+    pub fn start_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(command) = get_settings()
+            .attention_command
+            .as_deref()
+            .filter(|_| self.attention_started.is_none())
+        else {
+            return;
+        };
+        self.attention_started = Some(Instant::now());
+        let files = self.review.files.clone();
+        cx.spawn_in(window, async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { run_attention(command, &files) })
+                .await;
+            view.update(cx, |view, cx| view.finish_attention(result, cx))
+                .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_attention(&mut self, result: Result<Vec<Attention>, String>, cx: &mut Context<Self>) {
+        self.attention_started = None;
+        match result {
+            Ok(attention) => {
+                self.attention_scores = build_attention_scores(&self.review.files, &attention);
+                self.attention_hovered = None;
+            }
+            Err(error) => self.status = Some(Status::Failed(error.into())),
+        }
+        cx.notify();
+    }
+
+    pub fn hover_attention(
+        &mut self,
+        row: usize,
+        hunk: (usize, usize),
+        hovered: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let next = if hovered {
+            Some((row, hunk))
+        } else {
+            self.attention_hovered.filter(|current| current.0 != row)
+        };
+        if next != self.attention_hovered {
+            self.attention_hovered = next;
+            cx.notify();
+        }
     }
 
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1116,7 +1201,12 @@ impl ReviewView {
     ) {
         self.loading = false;
         match result {
-            Ok(Loaded { review, threads }) => self.apply_review(review, threads, window, cx),
+            Ok(Loaded { review, threads }) => {
+                self.apply_review(review, threads, window, cx);
+                if get_settings().attention_auto {
+                    self.start_attention(window, cx);
+                }
+            }
             Err(error) => self.status = Some(Status::Failed(error.into())),
         }
         cx.notify();
@@ -1176,6 +1266,8 @@ impl ReviewView {
         if self.selected_event >= review.mode.events.len() {
             self.selected_event = 0;
         }
+        self.attention_scores = build_attention_scores(&review.files, &review.attention);
+        self.attention_hovered = None;
         self.review = review;
         if same_diff {
             self.sync_rows();
@@ -1638,6 +1730,7 @@ impl Render for ReviewView {
             palette,
             cx,
         );
+        let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
         div()
             .relative()
             .size_full()
@@ -1700,6 +1793,9 @@ impl Render for ReviewView {
                     view.open_submit_modal(window, cx)
                 }))
                 .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
+                .on_action(cx.listener(|view, _: &StartAttention, window, cx| {
+                    view.start_attention(window, cx)
+                }))
             })
             .on_mouse_up(
                 MouseButton::Left,
@@ -1751,6 +1847,7 @@ impl Render for ReviewView {
                                     .flex_1()
                                     .min_h_0()
                                     .child(time_section(self.trace.as_ref(), Section::Diff, diff))
+                                    .child(attention_marks)
                                     .children(diff_scrollbar),
                             ),
                     )
@@ -1847,6 +1944,9 @@ impl ReviewView {
                     .child(self.review.refs.base.clone()),
             )
             .child(div().flex_1())
+            .when(get_settings().attention_command.is_some(), |strip| {
+                strip.child(self.render_attention_pill(palette, cx))
+            })
             .child(format!("{file_count} {files_label} changed"))
             .child(
                 div()
@@ -1863,6 +1963,30 @@ impl ReviewView {
                     .text_color(rgb(palette.removed_text))
                     .child(format!("−{removed}")),
             )
+    }
+
+    fn render_attention_pill(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        render_pill(palette)
+            .id("attention")
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .hover(|style| style.border_color(rgb(palette.accent)))
+            .on_click(cx.listener(|view, _, window, cx| view.start_attention(window, cx)))
+            .child("Attention")
+            .when_some(self.attention_started, |pill, started| {
+                pill.child(div().text_color(rgb(palette.accent)).with_animation(
+                    "attention-spinner",
+                    Animation::new(Duration::from_secs(1)).repeat(),
+                    |spinner, delta| spinner.child(SPINNER_FRAMES[(delta * 4.) as usize % 4]),
+                ))
+                .child(
+                    div()
+                        .text_color(rgb(palette.text_muted))
+                        .child(format!("{} s", started.elapsed().as_secs())),
+                )
+            })
     }
 }
 

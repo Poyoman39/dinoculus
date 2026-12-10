@@ -4,7 +4,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::command::run_shell;
+use crate::attention::Attention;
+use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{FileDiff, parse_diff};
 use crate::mode::Mode;
 
@@ -67,6 +68,8 @@ struct LoadOutput {
     sources: Vec<ImagePair>,
     #[serde(default)]
     viewer: Option<String>,
+    #[serde(default)]
+    attention: Vec<Attention>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -85,6 +88,7 @@ pub struct Review {
     pub previews: Vec<Option<Preview>>,
     pub sources: Arc<[Option<Preview>]>,
     pub viewer: Option<String>,
+    pub attention: Vec<Attention>,
 }
 
 pub struct Loaded {
@@ -93,7 +97,7 @@ pub struct Loaded {
 }
 
 pub fn load_review(command: &str) -> Result<Loaded, String> {
-    parse_load_output(&run_shell(command, None)?)
+    parse_load_output(&run_shell(command, None, Some(TIMEOUT))?)
 }
 
 pub fn load_raw(content: &str, title: &str) -> Result<Loaded, String> {
@@ -152,6 +156,7 @@ fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
             previews,
             sources,
             viewer: output.viewer,
+            attention: output.attention,
         },
         threads: output.threads,
     })

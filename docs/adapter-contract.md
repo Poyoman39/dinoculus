@@ -24,7 +24,7 @@ Raw input whose first non-whitespace character is `{` is a load JSON (same contr
 
 One-shot (no `--submit`): Send feedback prints the submission JSON (same shape as `--submit` stdin) as one line on stdout, then dinoculus exits 0, so `feedback=$(dinoculus)` returns it. Closing the window without sending exits with no output.
 
-Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus update [--background]` updates dinoculus.
+Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus update [--background]` updates dinoculus; `dinoculus trust` trusts the cwd repo's `.dinoculus/config.toml` (see usage).
 
 `dinoculus --version` prints `dinoculus <version>` on stdout, exit 0. Usage errors exit 2.
 
@@ -65,6 +65,9 @@ Exit 0, stdout = one JSON object:
   ],
   "sources": [
     { "path": "src/a.tsx", "old": "/abs/path/or/null", "new": "/abs/path/or/null" }
+  ],
+  "attention": [
+    { "path": "src/a.rs", "hunk": 0, "score": 0.8 }
   ]
 }
 ```
@@ -81,6 +84,7 @@ Exit 0, stdout = one JSON object:
 - `threads[].id` is opaque to dinoculus.
 - `images`: optional. Absolute local files the adapter prepared; `old`/`new` null = the file did not exist on that side. A file listed here gets a preview under its header: Before/After side by side, or a single Added/Deleted pane. Text hunks (e.g. SVG) still show below it.
 - `sources`: optional. Absolute local files holding the full old/new content of a changed text file; `old`/`new` null = the file did not exist on that side. Hunks are then highlighted from the whole file; without it, a hunk starting inside a multi-line construct (template literal, block comment) may be mis-highlighted.
+- `attention`: optional. A score from 0 to 1 per hunk: `hunk` is the 0-based index of the hunk within that file in `diff`. dinoculus shows 3 levels: below 0.4 nothing, 0.4 to below 0.7 medium, 0.7 and up high. A medium or high hunk gets a thin neutral grey band at the left of its header and lines (fainter for medium, stronger for high), and a mark of the same colour in the diff scrollbar track over its rows. Unknown paths and indexes are ignored. The band only draws the eye: it hides nothing.
 
 ## `--submit`
 
