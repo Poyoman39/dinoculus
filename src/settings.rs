@@ -33,20 +33,6 @@ struct AttentionLayer {
     auto: Option<bool>,
 }
 
-impl Layer {
-    fn merge(self, lower: Layer) -> Layer {
-        Layer {
-            editor: EditorLayer {
-                command: self.editor.command.or(lower.editor.command),
-            },
-            attention: AttentionLayer {
-                command: self.attention.command.or(lower.attention.command),
-                auto: self.attention.auto.or(lower.attention.auto),
-            },
-        }
-    }
-}
-
 pub struct Settings {
     pub editor: String,
     pub attention_command: Option<String>,
@@ -54,7 +40,11 @@ pub struct Settings {
 }
 
 static SETTINGS: LazyLock<Result<Settings, String>> = LazyLock::new(read_settings);
-static DEFAULT_SETTINGS: LazyLock<Settings> = LazyLock::new(|| build_settings(Layer::default()));
+static DEFAULT_SETTINGS: LazyLock<Settings> = LazyLock::new(|| Settings {
+    editor: DEFAULT_EDITOR.to_string(),
+    attention_command: None,
+    attention_auto: false,
+});
 
 pub fn get_settings() -> &'static Settings {
     SETTINGS.as_ref().unwrap_or(&DEFAULT_SETTINGS)
@@ -69,7 +59,22 @@ fn read_settings() -> Result<Settings, String> {
         .map_or_else(|| Ok(None), |path| read_layer(&path))?
         .unwrap_or_default();
     let repo = read_repo_layer()?;
-    Ok(build_settings(read_env_layer().merge(user).merge(repo)))
+    Ok(Settings {
+        editor: read_env("DINOCULUS_EDITOR")
+            .or(user.editor.command)
+            .or(repo.editor.command)
+            .filter(|command| !command.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_EDITOR.to_string()),
+        attention_command: read_env("DINOCULUS_ATTENTION")
+            .or(user.attention.command)
+            .or(repo.attention.command)
+            .filter(|command| !command.trim().is_empty()),
+        attention_auto: read_env("DINOCULUS_ATTENTION_AUTO")
+            .map(|value| value == "1")
+            .or(user.attention.auto)
+            .or(repo.attention.auto)
+            .unwrap_or(false),
+    })
 }
 
 pub fn run_trust() -> ExitCode {
@@ -112,35 +117,8 @@ fn trust_repo_config() -> Result<bool, String> {
         .map_err(|error| format!("cannot record trust: {error}"))
 }
 
-fn read_env_layer() -> Layer {
-    Layer {
-        editor: EditorLayer {
-            command: read_env("DINOCULUS_EDITOR"),
-        },
-        attention: AttentionLayer {
-            command: read_env("DINOCULUS_ATTENTION"),
-            auto: read_env("DINOCULUS_ATTENTION_AUTO").map(|value| value == "1"),
-        },
-    }
-}
-
 fn read_env(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.trim().is_empty())
-}
-
-fn build_settings(layer: Layer) -> Settings {
-    Settings {
-        editor: layer
-            .editor
-            .command
-            .filter(|command| !command.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_EDITOR.to_string()),
-        attention_command: layer
-            .attention
-            .command
-            .filter(|command| !command.trim().is_empty()),
-        attention_auto: layer.attention.auto.unwrap_or(false),
-    }
 }
 
 fn get_user_config_path() -> Option<PathBuf> {
