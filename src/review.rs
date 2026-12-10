@@ -1050,16 +1050,14 @@ impl ReviewView {
     }
 
     pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let body = self
-            .submit_modal
-            .take()
-            .map(|modal| modal.input.read(cx).value().trim().to_string())
-            .filter(|body| !body.is_empty());
         if self.sending || self.pending_count() == 0 {
-            self.save_drafts(cx);
-            cx.notify();
             return;
         }
+        let body = self
+            .submit_modal
+            .as_ref()
+            .map(|modal| modal.input.read(cx).value().trim().to_string())
+            .filter(|body| !body.is_empty());
         let comments = self.comments.iter().map(|(anchor, comment)| DraftComment {
             path: &self.review.files[anchor.file].path,
             lines: self.slice_lines(comment.start, *anchor),
@@ -1314,6 +1312,7 @@ impl ReviewView {
                     .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
                 self.replies
                     .retain(|thread, body| sent_replies.get(thread) != Some(body));
+                self.submit_modal = None;
                 self.save_drafts(cx);
                 cx.quit();
             }

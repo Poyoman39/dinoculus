@@ -505,6 +505,12 @@ impl ReviewView {
                         .when(!segments.is_empty(), |card| {
                             card.child(render_segmented("event", segments, palette))
                         })
+                        .children(self.status.as_ref().map(|Status::Failed(text)| {
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(palette.removed_text))
+                                .child(text.clone())
+                        }))
                         .child(
                             div()
                                 .flex()
