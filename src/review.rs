@@ -1133,11 +1133,15 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let id = self.threads[thread].thread.id.clone();
-        let body = self.replies.remove(&id).unwrap_or_default();
+        let Some(placed) = self.threads.get(thread) else {
+            return;
+        };
+        let body = self.replies.remove(&placed.thread.id).unwrap_or_default();
         let input = create_comment_input("Reply", &body, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
-        let placed = &mut self.threads[thread];
+        let Some(placed) = self.threads.get_mut(thread) else {
+            return;
+        };
         let slot = if inline {
             &mut placed.inline_reply
         } else {
@@ -1150,7 +1154,10 @@ impl ReviewView {
     }
 
     pub fn delete_reply(&mut self, thread: usize, cx: &mut Context<Self>) {
-        self.replies.remove(&self.threads[thread].thread.id);
+        let Some(placed) = self.threads.get(thread) else {
+            return;
+        };
+        self.replies.remove(&placed.thread.id);
         self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
@@ -1163,7 +1170,9 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let placed = &self.threads[thread];
+        let Some(placed) = self.threads.get(thread) else {
+            return;
+        };
         let input = placed.get_reply(inline).clone();
         let body = input.read(cx).value().trim().to_string();
         if body.is_empty() {
@@ -1183,7 +1192,10 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = self.threads[thread].get_reply(inline).clone();
+        let Some(placed) = self.threads.get(thread) else {
+            return;
+        };
+        let input = placed.get_reply(inline).clone();
         input.update(cx, |input, cx| input.set_value("", window, cx));
         self.save_drafts(cx);
     }
