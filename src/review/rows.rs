@@ -18,7 +18,7 @@ const FILE_HEADER_TOP_PADDING: f32 = 16.;
 const STICKY_HEADER_TOP_PADDING: f32 = 4.;
 
 impl ReviewView {
-    pub fn render_row(
+    pub(super) fn render_row(
         &self,
         row: usize,
         window: &mut Window,
@@ -52,7 +52,7 @@ impl ReviewView {
         self.wrap_dimmed_row(row, kind, element, cx)
     }
 
-    pub fn render_sticky_header(
+    pub(super) fn render_sticky_header(
         &self,
         palette: &Palette,
         cx: &mut Context<Self>,

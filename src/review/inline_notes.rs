@@ -14,7 +14,7 @@ use crate::theme::{self, Palette};
 const NOTE_WIDTH: f32 = 720.;
 
 impl ReviewView {
-    pub fn render_inline_comment(
+    pub(super) fn render_inline_comment(
         &self,
         row: usize,
         anchor: LineRef,
@@ -55,7 +55,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    pub fn render_inline_thread(
+    pub(super) fn render_inline_thread(
         &self,
         row: usize,
         thread: usize,
@@ -100,7 +100,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    pub fn render_editor(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_editor(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let Some(editor) = self.editor.as_ref() else {
             return div().into_any_element();
         };

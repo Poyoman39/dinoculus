@@ -18,11 +18,11 @@ use crate::theme::{self, Palette};
 const MARKER_WIDTH: f32 = 20.;
 const NUMBER_WIDTH: f32 = 52.;
 const SIGN_WIDTH: f32 = 20.;
-pub const GUTTER_WIDTH: f32 = MARKER_WIDTH + 2. * NUMBER_WIDTH + SIGN_WIDTH;
+pub(super) const GUTTER_WIDTH: f32 = MARKER_WIDTH + 2. * NUMBER_WIDTH + SIGN_WIDTH;
 const LINE_HEIGHT: f32 = 20.;
 
 impl ReviewView {
-    pub fn render_hunk_header(
+    pub(super) fn render_hunk_header(
         &self,
         row: usize,
         file: usize,
@@ -43,7 +43,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    pub fn render_gap_row(
+    pub(super) fn render_gap_row(
         &self,
         row: usize,
         file: usize,
@@ -100,7 +100,7 @@ impl ReviewView {
             })
     }
 
-    pub fn render_expanded_line(
+    pub(super) fn render_expanded_line(
         &self,
         file: usize,
         gap: usize,
@@ -143,7 +143,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    pub fn render_line(
+    pub(super) fn render_line(
         &self,
         row: usize,
         anchor: LineRef,

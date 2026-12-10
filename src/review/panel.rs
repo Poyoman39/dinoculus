@@ -15,7 +15,7 @@ use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum PanelItem {
+pub(super) enum PanelItem {
     CommentsHeader,
     CommentsEmpty,
     CommentGroup { file: usize },
@@ -27,7 +27,7 @@ pub enum PanelItem {
 }
 
 impl ReviewView {
-    pub fn reveal_card(&mut self, target: PanelItem, cx: &mut Context<Self>) {
+    pub(super) fn reveal_card(&mut self, target: PanelItem, cx: &mut Context<Self>) {
         if let Some(index) = self
             .build_panel_items()
             .iter()
@@ -38,7 +38,11 @@ impl ReviewView {
         }
     }
 
-    pub fn render_panel(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_panel(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let items = self.build_panel_items();
         div()
             .flex_none()
@@ -276,7 +280,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    pub fn render_reply_box(
+    pub(super) fn render_reply_box(
         &self,
         thread: usize,
         placed: &PlacedThread,
@@ -485,7 +489,7 @@ fn render_message_header(author: SharedString, detail: SharedString, palette: &P
         .child(div().text_color(rgb(palette.text_faint)).child(detail))
 }
 
-pub fn render_comment_actions(
+pub(super) fn render_comment_actions(
     anchor: LineRef,
     palette: &Palette,
     cx: &mut Context<ReviewView>,

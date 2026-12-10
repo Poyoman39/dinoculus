@@ -15,7 +15,7 @@ static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
 });
 
 impl ReviewView {
-    pub fn render_title_strip(
+    pub(super) fn render_title_strip(
         &self,
         palette: &Palette,
         cx: &mut Context<Self>,
@@ -111,7 +111,7 @@ impl ReviewView {
     }
 }
 
-pub fn format_window_title(title: &str) -> String {
+pub(super) fn format_window_title(title: &str) -> String {
     format!("dinoculus — {title}")
 }
 

@@ -23,7 +23,7 @@ const KNOB_COLOR: u32 = 0xffffff;
 const DIM_OPACITY: f32 = 0.2;
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Dimming {
+pub(super) struct Dimming {
     mode: DimMode,
     hovered_row: Option<usize>,
 }
@@ -38,7 +38,7 @@ impl Default for Dimming {
 }
 
 impl ReviewView {
-    pub fn cycle_dim(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cycle_dim(&mut self, cx: &mut Context<Self>) {
         self.dimming = Dimming {
             mode: DIM_MODES[(self.dimming.mode as usize + 1) % DIM_MODES.len()].0,
             ..self.dimming
@@ -46,7 +46,7 @@ impl ReviewView {
         cx.notify()
     }
 
-    pub fn wrap_dimmed_row(
+    pub(super) fn wrap_dimmed_row(
         &self,
         row: usize,
         kind: Option<Row>,
@@ -102,7 +102,11 @@ impl ReviewView {
             || self.threads.iter().any(|placed| placed.file == Some(file))
     }
 
-    pub fn render_dim_switch(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_dim_switch(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let accent = self.review.mode.get_mode_colors(palette).accent;
         let (_, name, knob_left) = DIM_MODES[self.dimming.mode as usize];
         let track = match self.dimming.mode {

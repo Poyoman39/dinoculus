@@ -25,7 +25,7 @@ actions!(
     ]
 );
 
-const KEY_CONTEXT: &str = "SearchBar";
+pub(super) const KEY_CONTEXT: &str = "SearchBar";
 const INPUT_WIDTH: f32 = 320.;
 const OPTION_LABELS: [(SearchOption, &str); 3] = [
     (SearchOption::CaseSensitive, "Aa"),
@@ -46,13 +46,13 @@ pub fn bind_search_keys(cx: &mut App) {
     ]);
 }
 
-pub struct SearchBar {
+pub(super) struct SearchBar {
     input: Entity<InputState>,
-    pub visible: bool,
+    pub(super) visible: bool,
     options: HashSet<SearchOption>,
-    pub matches: Vec<SearchMatch>,
+    pub(super) matches: Vec<SearchMatch>,
     invalid: bool,
-    pub current: usize,
+    pub(super) current: usize,
     _subscription: Subscription,
 }
 
@@ -78,7 +78,7 @@ impl SearchBar {
 }
 
 impl ReviewView {
-    pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.visible = true;
         if let Some(query) = self
             .find_selected_text()
@@ -92,22 +92,22 @@ impl ReviewView {
         self.refresh_search(cx);
     }
 
-    pub fn select_next_match(&mut self, cx: &mut Context<Self>) {
+    fn select_next_match(&mut self, cx: &mut Context<Self>) {
         self.step_match(true, cx);
     }
 
-    pub fn select_previous_match(&mut self, cx: &mut Context<Self>) {
+    fn select_previous_match(&mut self, cx: &mut Context<Self>) {
         self.step_match(false, cx);
     }
 
-    pub fn toggle_search_option(&mut self, option: SearchOption, cx: &mut Context<Self>) {
+    fn toggle_search_option(&mut self, option: SearchOption, cx: &mut Context<Self>) {
         if !self.search.options.remove(&option) {
             self.search.options.insert(option);
         }
         self.refresh_search(cx);
     }
 
-    pub fn update_search_matches(&mut self, cx: &App) {
+    pub(super) fn update_search_matches(&mut self, cx: &App) {
         if !self.search.visible {
             return;
         }
@@ -167,7 +167,11 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn render_search_bar(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_search_bar(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let count = self.search.matches.len();
         let counter: Option<(SharedString, u32)> = if self.search.invalid {
             Some(("Invalid regex".into(), palette.removed_text))
@@ -221,7 +225,7 @@ impl ReviewView {
             }))
     }
 
-    pub fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
+    pub(super) fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
         if self.search.matches.is_empty() {
             return Vec::new();
         }
@@ -270,7 +274,7 @@ impl ReviewView {
             .collect()
     }
 
-    pub fn bind_search_actions(root: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn bind_search_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|view, _: &OpenSearch, window, cx| view.open_search(window, cx)))
             .on_action(cx.listener(|view, _: &SelectNextMatch, _, cx| view.select_next_match(cx)))
             .on_action(

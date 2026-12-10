@@ -51,7 +51,7 @@ const TREE_MIN_WIDTH: f32 = 160.;
 const PANEL_MIN_WIDTH: f32 = 260.;
 const DIFF_MIN_WIDTH: f32 = 320.;
 const REVEAL_CONTEXT_ROWS: usize = 4;
-pub const EXPAND_STEP: u32 = 20;
+const EXPAND_STEP: u32 = 20;
 const COMMENT_MAX_ROWS: usize = 12;
 #[derive(Clone, Copy)]
 enum ResizedCard {
@@ -83,7 +83,7 @@ pub enum Row {
     Editor,
 }
 
-pub fn get_line_anchor(row: &Row) -> Option<LineRef> {
+fn get_line_anchor(row: &Row) -> Option<LineRef> {
     match row {
         Row::Line(anchor) => Some(*anchor),
         _ => None,
@@ -99,44 +99,44 @@ pub fn get_hunk_key(row: Row) -> Option<(usize, usize)> {
 }
 
 #[derive(Default)]
-pub struct GapLines {
-    pub top: Range<u32>,
-    pub hidden: Range<u32>,
-    pub bottom: Range<u32>,
+struct GapLines {
+    top: Range<u32>,
+    hidden: Range<u32>,
+    bottom: Range<u32>,
 }
 
 impl GapLines {
-    pub fn count_hidden(&self) -> u32 {
+    fn count_hidden(&self) -> u32 {
         self.hidden.end - self.hidden.start
     }
 }
 
 #[derive(Clone, Copy)]
-pub enum Direction {
+enum Direction {
     Down,
     Up,
 }
 
-pub const PULSE_DURATION: Duration = Duration::from_millis(600);
+const PULSE_DURATION: Duration = Duration::from_millis(600);
 
 pub struct ReviewView {
     pub commands: Commands,
     pub review: Review,
     pub rows: Vec<Row>,
-    pub list_state: ListState,
+    list_state: ListState,
     pub comments: BTreeMap<LineRef, Comment>,
     pub editor: Option<CommentEditor>,
-    pub selection: Option<Selection>,
-    pub text_selection: Option<TextSelection>,
+    selection: Option<Selection>,
+    text_selection: Option<TextSelection>,
     pub submit_modal: Option<Entity<InputState>>,
-    pub flash: Option<LineRef>,
-    pub flash_count: usize,
+    flash: Option<LineRef>,
+    flash_count: usize,
     flash_task: Option<Task<()>>,
-    pub cursor: Option<LineRef>,
-    pub pending_reveal: Option<usize>,
-    pub panel_scroll: ScrollHandle,
+    cursor: Option<LineRef>,
+    pending_reveal: Option<usize>,
+    panel_scroll: ScrollHandle,
     pub sending: bool,
-    pub loading: bool,
+    loading: bool,
     pub attention_scores: HashMap<(usize, usize), HunkScore>,
     pub attention_hovered: Option<usize>,
     pub attention_started: Option<Instant>,
@@ -144,30 +144,30 @@ pub struct ReviewView {
     pub error: Option<SharedString>,
     pub threads: Vec<PlacedThread>,
     pub replies: BTreeMap<String, String>,
-    pub tree: Vec<TreeNode>,
-    pub collapsed_folders: HashSet<String>,
-    pub collapsed_files: HashSet<SharedString>,
+    tree: Vec<TreeNode>,
+    collapsed_folders: HashSet<String>,
+    collapsed_files: HashSet<SharedString>,
     pub viewed_files: HashSet<SharedString>,
-    pub tree_visible: bool,
-    pub tree_scroll: ScrollHandle,
+    tree_visible: bool,
+    tree_scroll: ScrollHandle,
     pub scroll_drag: Option<ScrollDrag>,
-    pub tree_width: f32,
-    pub panel_width: f32,
+    tree_width: f32,
+    panel_width: f32,
     card_resize: Option<CardResize>,
     viewport_width: Pixels,
-    pub trace: Option<Rc<FrameTrace>>,
+    trace: Option<Rc<FrameTrace>>,
     pub highlights: Vec<Option<FileSpans>>,
     pub full_sources: Vec<Option<FullSource>>,
     expanded_gaps: HashMap<(usize, usize), (u32, u32)>,
     highlighting: Task<()>,
     _appearance: Subscription,
     _bounds: Subscription,
-    pub search: SearchBar,
+    search: SearchBar,
     focus_handle: FocusHandle,
     _focus_lost: Subscription,
     pub drafts_path: Option<PathBuf>,
     pub viewed_path: Option<PathBuf>,
-    pub dimming: Dimming,
+    dimming: Dimming,
 }
 
 impl ReviewView {
@@ -295,7 +295,7 @@ impl ReviewView {
         }
     }
 
-    pub fn get_diff_line(&self, anchor: LineRef) -> &DiffLine {
+    fn get_diff_line(&self, anchor: LineRef) -> &DiffLine {
         &self.review.files[anchor.file].hunks[anchor.hunk].lines[anchor.line]
     }
 
@@ -307,13 +307,13 @@ impl ReviewView {
         self.comments.len() + self.replies.len()
     }
 
-    pub fn toggle_file_collapsed(&mut self, file: usize, cx: &mut Context<Self>) {
+    fn toggle_file_collapsed(&mut self, file: usize, cx: &mut Context<Self>) {
         let collapsed = !self.collapsed_files.contains(&self.review.files[file].path);
         self.set_file_collapsed(file, collapsed, cx);
         cx.notify();
     }
 
-    pub fn toggle_file_viewed(&mut self, file: usize, cx: &mut Context<Self>) {
+    fn toggle_file_viewed(&mut self, file: usize, cx: &mut Context<Self>) {
         let path = self.review.files[file].path.clone();
         let viewed = !self.viewed_files.remove(&path);
         if viewed {
@@ -356,7 +356,7 @@ impl ReviewView {
         }
     }
 
-    pub fn find_top_header(&self) -> Option<(usize, usize)> {
+    fn find_top_header(&self) -> Option<(usize, usize)> {
         let top = self.list_state.logical_scroll_top().item_ix;
         self.rows
             .get(..=top)?
@@ -369,11 +369,11 @@ impl ReviewView {
             })
     }
 
-    pub fn get_top_file(&self) -> Option<usize> {
+    fn get_top_file(&self) -> Option<usize> {
         self.find_top_header().map(|(_, file)| file)
     }
 
-    pub fn get_gap_lines(&self, file: usize, gap: usize) -> Option<GapLines> {
+    fn get_gap_lines(&self, file: usize, gap: usize) -> Option<GapLines> {
         split_gap(
             &self.review.files[file].hunks,
             self.full_sources.get(file).and_then(Option::as_ref),
@@ -382,7 +382,7 @@ impl ReviewView {
         )
     }
 
-    pub fn expand_gap(
+    fn expand_gap(
         &mut self,
         file: usize,
         gap: usize,
@@ -448,7 +448,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         let (_, line) = get_line_position(self.get_diff_line(anchor));
         let location = format!(
             "{}:{}",
@@ -475,13 +475,13 @@ impl ReviewView {
         self.rows.iter().position(|row| *row == Row::Line(anchor))
     }
 
-    pub fn scroll_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    fn scroll_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         if let Some(row) = self.expand_to_line(anchor, cx) {
             self.pending_reveal = Some(row);
         }
     }
 
-    pub fn pulse_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    fn pulse_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         let Some(row) = self.expand_to_line(anchor, cx) else {
             return;
         };
@@ -502,7 +502,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.loading {
             return;
         }
@@ -547,7 +547,7 @@ impl ReviewView {
         self.list_state.scroll_to(top);
     }
 
-    pub fn remeasure_rows(&self) {
+    fn remeasure_rows(&self) {
         let top = self.list_state.logical_scroll_top();
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(top);
@@ -562,7 +562,7 @@ impl ReviewView {
         self.highlighting = spawn_highlighting(files.clone(), self.review.sources.clone(), cx);
     }
 
-    pub fn find_next_header(&self, header: usize) -> Option<usize> {
+    fn find_next_header(&self, header: usize) -> Option<usize> {
         self.rows[header + 1..]
             .iter()
             .position(|row| matches!(row, Row::File(_)))
@@ -776,7 +776,7 @@ fn shift_scroll_top(top: ListOffset, replaced: Range<usize>, inserted: usize) ->
     }
 }
 
-pub fn render_input(input: &Entity<InputState>) -> Input {
+fn render_input(input: &Entity<InputState>) -> Input {
     Input::new(input)
         .h_auto()
         .px_2()

@@ -21,7 +21,7 @@ actions!(
     ]
 );
 
-pub const KEY_CONTEXT: &str = "Review";
+pub(super) const KEY_CONTEXT: &str = "Review";
 const BINDING_CONTEXT: &str = "Review && !Input";
 
 pub fn bind_review_keys(cx: &mut App) {
@@ -45,7 +45,7 @@ pub fn bind_review_keys(cx: &mut App) {
 }
 
 #[derive(Clone, Copy)]
-pub enum Step {
+enum Step {
     Line,
     Hunk,
     File,
@@ -62,7 +62,7 @@ impl Step {
 }
 
 impl ReviewView {
-    pub fn select_next(&mut self, step: Step, cx: &mut Context<Self>) {
+    fn select_next(&mut self, step: Step, cx: &mut Context<Self>) {
         let start = self.find_cursor_row().map_or_else(
             || self.list_state.logical_scroll_top().item_ix,
             |row| row + 1,
@@ -75,7 +75,7 @@ impl ReviewView {
         self.move_cursor(found, cx);
     }
 
-    pub fn select_previous(&mut self, step: Step, cx: &mut Context<Self>) {
+    fn select_previous(&mut self, step: Step, cx: &mut Context<Self>) {
         let end = self
             .find_cursor_row()
             .unwrap_or_else(|| self.list_state.logical_scroll_top().item_ix);
@@ -88,13 +88,18 @@ impl ReviewView {
         self.move_cursor(found, cx);
     }
 
-    pub fn comment_line(&mut self, anchor: LineRef, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn comment_line(
+        &mut self,
+        anchor: LineRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.cursor = Some(anchor);
         self.open_comment_editor(anchor, window, cx);
         cx.notify();
     }
 
-    pub fn comment_cursor_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn comment_cursor_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.find_cursor_row().is_none() {
             return;
         }
@@ -103,7 +108,7 @@ impl ReviewView {
         }
     }
 
-    pub fn toggle_cursor_file_viewed(&mut self, cx: &mut Context<Self>) {
+    fn toggle_cursor_file_viewed(&mut self, cx: &mut Context<Self>) {
         let Some(file) = self
             .cursor
             .map(|cursor| cursor.file)
@@ -135,7 +140,7 @@ impl ReviewView {
         }
     }
 
-    pub fn bind_review_actions(root: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn bind_review_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(
             cx.listener(|view, _: &SelectNextLine, _, cx| view.select_next(Step::Line, cx)),
         )

@@ -19,7 +19,7 @@ pub struct CommentEditor {
 }
 
 impl ReviewView {
-    pub fn open_comment_editor(
+    pub(super) fn open_comment_editor(
         &mut self,
         anchor: LineRef,
         window: &mut Window,
@@ -63,14 +63,14 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn delete_comment(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    pub(super) fn delete_comment(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         self.comments.remove(&anchor);
         self.sync_rows();
         self.save_drafts(cx);
         cx.notify();
     }
 
-    pub fn toggle_badge_label(&mut self, label: Tag, cx: &mut Context<Self>) {
+    pub(super) fn toggle_badge_label(&mut self, label: Tag, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor.as_mut() {
             editor.badge = match editor.badge {
                 Some(badge) if badge.label.name == label.name => None,
@@ -84,7 +84,7 @@ impl ReviewView {
         }
     }
 
-    pub fn toggle_badge_decoration(&mut self, decoration: Tag, cx: &mut Context<Self>) {
+    pub(super) fn toggle_badge_decoration(&mut self, decoration: Tag, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor.as_mut() {
             editor.badge = editor.badge.map(|badge| Badge {
                 decoration: (badge.decoration.map(|tag| tag.name) != Some(decoration.name))
@@ -96,14 +96,14 @@ impl ReviewView {
         }
     }
 
-    pub fn close_editor(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_editor(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self.sync_rows();
         self.save_drafts(cx);
         cx.notify();
     }
 
-    pub fn save_editor(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_editor(&mut self, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor.as_ref() {
             let value = editor.input.read(cx).value();
             let text = value.trim();

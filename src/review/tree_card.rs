@@ -14,7 +14,11 @@ const FILE_ROW_HEIGHT: f32 = 28.;
 const INDENT: f32 = 14.;
 
 impl ReviewView {
-    pub fn render_tree(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_tree(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let rows = flatten_tree(&self.tree, &self.collapsed_folders);
         let current = self.get_top_file();
         div()
@@ -130,7 +134,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    pub fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
+    fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
         if let Some(row) = self.rows.iter().position(|row| *row == Row::File(file)) {
             self.list_state.scroll_to(ListOffset {
                 item_ix: row,
@@ -140,14 +144,14 @@ impl ReviewView {
         }
     }
 
-    pub fn toggle_folder(&mut self, path: &str, cx: &mut Context<Self>) {
+    fn toggle_folder(&mut self, path: &str, cx: &mut Context<Self>) {
         if !self.collapsed_folders.remove(path) {
             self.collapsed_folders.insert(path.to_string());
         }
         cx.notify();
     }
 
-    pub fn toggle_tree(&mut self, cx: &mut Context<Self>) {
+    fn toggle_tree(&mut self, cx: &mut Context<Self>) {
         self.tree_visible = !self.tree_visible;
         self.remeasure_rows();
         cx.notify();
@@ -189,7 +193,7 @@ fn render_folder_row(
         .into_any_element()
 }
 
-pub fn render_tree_toggle(
+pub(super) fn render_tree_toggle(
     visible: bool,
     palette: &Palette,
     cx: &mut Context<ReviewView>,
@@ -266,7 +270,7 @@ fn render_boxed_mark(mark: gpui::Div, sign: &'static str, color: u32) -> gpui::D
         .child(sign)
 }
 
-pub fn render_diff_stat(added: usize, removed: usize, palette: &Palette) -> [Div; 2] {
+pub(super) fn render_diff_stat(added: usize, removed: usize, palette: &Palette) -> [Div; 2] {
     [
         div()
             .text_color(rgb(palette.added_text))
@@ -277,7 +281,7 @@ pub fn render_diff_stat(added: usize, removed: usize, palette: &Palette) -> [Div
     ]
 }
 
-pub fn build_file_tree(files: &[FileDiff]) -> Vec<TreeNode> {
+pub(super) fn build_file_tree(files: &[FileDiff]) -> Vec<TreeNode> {
     let paths: Vec<&str> = files.iter().map(|file| file.path.as_ref()).collect();
     build_tree(&paths)
 }

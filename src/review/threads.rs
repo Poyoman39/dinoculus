@@ -9,14 +9,14 @@ use crate::review::{ReviewView, create_comment_input};
 
 pub struct PlacedThread {
     pub thread: Thread,
-    pub file: Option<usize>,
-    pub anchor: Option<LineRef>,
+    pub(super) file: Option<usize>,
+    pub(super) anchor: Option<LineRef>,
     pub reply: Entity<InputState>,
     pub inline_reply: Entity<InputState>,
 }
 
 impl PlacedThread {
-    pub fn get_reply(&self, inline: bool) -> &Entity<InputState> {
+    pub(super) fn get_reply(&self, inline: bool) -> &Entity<InputState> {
         if inline {
             &self.inline_reply
         } else {
@@ -26,7 +26,7 @@ impl PlacedThread {
 }
 
 impl ReviewView {
-    pub fn edit_reply(
+    pub(super) fn edit_reply(
         &mut self,
         thread: usize,
         inline: bool,
@@ -53,7 +53,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn delete_reply(&mut self, thread: usize, cx: &mut Context<Self>) {
+    pub(super) fn delete_reply(&mut self, thread: usize, cx: &mut Context<Self>) {
         let Some(placed) = self.threads.get(thread) else {
             return;
         };
@@ -63,7 +63,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn save_reply(
+    pub(super) fn save_reply(
         &mut self,
         thread: usize,
         inline: bool,
@@ -85,7 +85,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn cancel_reply(
+    pub(super) fn cancel_reply(
         &mut self,
         thread: usize,
         inline: bool,
@@ -101,7 +101,7 @@ impl ReviewView {
     }
 }
 
-pub fn place_threads(
+pub(super) fn place_threads(
     files: &[FileDiff],
     threads: Vec<Thread>,
     mut previous_replies: HashMap<String, (Entity<InputState>, Entity<InputState>)>,

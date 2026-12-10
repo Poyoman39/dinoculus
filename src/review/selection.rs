@@ -6,7 +6,7 @@ use crate::diff::LineRef;
 use crate::review::{ReviewView, get_line_anchor};
 
 #[derive(Clone, Copy)]
-pub struct Selection {
+pub(super) struct Selection {
     origin: LineRef,
     end: LineRef,
 }
@@ -18,7 +18,7 @@ impl Selection {
 }
 
 #[derive(Clone, Copy)]
-pub struct TextSelection {
+pub(super) struct TextSelection {
     origin: (LineRef, usize),
     head: (LineRef, usize),
     dragging: bool,
@@ -31,7 +31,7 @@ impl TextSelection {
 }
 
 impl ReviewView {
-    pub fn start_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    pub(super) fn start_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         self.selection = Some(Selection {
             origin: anchor,
             end: anchor,
@@ -40,7 +40,12 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn start_text_selection(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn start_text_selection(
+        &mut self,
+        anchor: LineRef,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) {
         self.text_selection = Some(TextSelection {
             origin: (anchor, index),
             head: (anchor, index),
@@ -49,7 +54,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn drag_over_line(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn drag_over_line(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
         if self.selection.is_some() {
             self.extend_selection(anchor, cx);
         } else if let Some(selection) = self
@@ -62,13 +67,13 @@ impl ReviewView {
         }
     }
 
-    pub fn release_text_selection(&mut self) {
+    pub(super) fn release_text_selection(&mut self) {
         if let Some(selection) = self.text_selection.as_mut() {
             selection.dragging = false;
         }
     }
 
-    pub fn find_selected_range(&self, anchor: LineRef) -> Option<Range<usize>> {
+    pub(super) fn find_selected_range(&self, anchor: LineRef) -> Option<Range<usize>> {
         let ((start, from), (end, to)) = self.text_selection?.order();
         (start..=end).contains(&anchor).then(|| {
             let first = if anchor == start { from } else { 0 };
@@ -81,7 +86,7 @@ impl ReviewView {
         })
     }
 
-    pub fn find_selected_text(&self) -> Option<String> {
+    pub(super) fn find_selected_text(&self) -> Option<String> {
         let text = self
             .rows
             .iter()
@@ -99,7 +104,7 @@ impl ReviewView {
         Some(text).filter(|text| !text.is_empty())
     }
 
-    pub fn copy_selected_text(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy_selected_text(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.find_selected_text() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
@@ -116,7 +121,7 @@ impl ReviewView {
         }
     }
 
-    pub fn finish_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection.take() else {
             self.comment_clicked_line(window, cx);
             return;
@@ -145,13 +150,13 @@ impl ReviewView {
         }
     }
 
-    pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cancel_selection(&mut self, cx: &mut Context<Self>) {
         if self.selection.take().is_some() {
             cx.notify();
         }
     }
 
-    pub fn find_selected_lines(&self) -> Option<RangeInclusive<LineRef>> {
+    pub(super) fn find_selected_lines(&self) -> Option<RangeInclusive<LineRef>> {
         self.selection.map(Selection::order).or_else(|| {
             self.editor
                 .as_ref()
