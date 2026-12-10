@@ -20,14 +20,14 @@ use crate::attention::{
 };
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, find_gap};
+use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, Side, find_gap, get_line_position};
 use crate::dim::Dimming;
 use crate::drafts::{
     DraftLine, DraftPosition, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed,
     write_drafts, write_viewed,
 };
 use crate::highlight::{FileSpans, Highlighter, LineSpans};
-use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
+use crate::load::{Loaded, Preview, Review, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
     self, CommentLine, Copy, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
@@ -889,11 +889,11 @@ impl ReviewView {
     }
 
     pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        let line = self.diff_line(anchor);
+        let (_, line) = get_line_position(self.diff_line(anchor));
         let location = format!(
             "{}:{}",
             self.review.files[anchor.file].path,
-            line.new.or(line.old).unwrap_or(1)
+            line.unwrap_or(1)
         );
         self.error = None;
         match std::process::Command::new(&get_settings().editor)
@@ -1751,16 +1751,8 @@ fn remap_comments(
 }
 
 fn describe_position(line: &DiffLine) -> Option<DraftPosition> {
-    match line.kind {
-        LineKind::Removed => Some(DraftPosition {
-            side: Side::Left,
-            line: line.old?,
-        }),
-        LineKind::Added | LineKind::Context => Some(DraftPosition {
-            side: Side::Right,
-            line: line.new?,
-        }),
-    }
+    let (side, line) = get_line_position(line);
+    Some(DraftPosition { side, line: line? })
 }
 
 fn describe_line(

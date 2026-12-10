@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::badge::render_comment_body;
 use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
-use crate::diff::{DiffLine, LineKind};
+use crate::diff::{DiffLine, Side, get_line_position};
 use crate::load::ThreadComment;
 use crate::mode::describe_event;
 use crate::review::{LineRef, PlacedThread, ReviewView, render_comment_input};
@@ -531,11 +531,11 @@ impl ReviewView {
 }
 
 fn format_location(path: &str, line: &DiffLine) -> String {
-    match line.kind {
-        LineKind::Removed => format!("{path}:{} (removed)", line.old.unwrap_or_default()),
-        LineKind::Added | LineKind::Context => {
-            format!("{path}:{}", line.new.unwrap_or_default())
-        }
+    let (side, number) = get_line_position(line);
+    let number = number.unwrap_or_default();
+    match side {
+        Side::Left => format!("{path}:{number} (removed)"),
+        Side::Right => format!("{path}:{number}"),
     }
 }
 

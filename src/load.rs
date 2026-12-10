@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::attention::Attention;
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{FileDiff, parse_diff};
+use crate::diff::{FileDiff, Side, parse_diff};
 use crate::mode::Mode;
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -19,13 +19,6 @@ pub struct Refs {
 pub struct Link {
     pub label: String,
     pub url: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum Side {
-    Left,
-    Right,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::load::Side;
+use crate::diff::Side;
 
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 pub struct Drafts {

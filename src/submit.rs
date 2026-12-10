@@ -1,6 +1,7 @@
+use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::diff::{DiffLine, LineKind};
+use crate::diff::{DiffLine, Side, get_line_position};
 
 pub struct DraftComment<'a> {
     pub path: &'a str,
@@ -8,9 +9,23 @@ pub struct DraftComment<'a> {
     pub body: &'a str,
 }
 
+#[derive(Serialize)]
 pub struct DraftReply<'a> {
     pub thread: &'a str,
     pub body: &'a str,
+}
+
+#[derive(Serialize)]
+struct SubmittedComment<'a> {
+    path: &'a str,
+    line: Option<u32>,
+    side: Side,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_side: Option<Side>,
+    quote: String,
+    body: &'a str,
 }
 
 pub fn build_submission<'a>(
@@ -22,56 +37,41 @@ pub fn build_submission<'a>(
     json!({
         "event": event,
         "body": body,
-        "comments": comments.into_iter().map(build_comment).collect::<Vec<Value>>(),
-        "replies": replies
-            .into_iter()
-            .map(|reply| json!({ "thread": reply.thread, "body": reply.body }))
-            .collect::<Vec<Value>>(),
+        "comments": comments.into_iter().filter_map(build_comment).collect::<Vec<_>>(),
+        "replies": replies.into_iter().collect::<Vec<_>>(),
     })
 }
 
-fn describe_side(line: &DiffLine) -> (&'static str, Option<u32>) {
-    match line.kind {
-        LineKind::Removed => ("LEFT", line.old),
-        LineKind::Added | LineKind::Context => ("RIGHT", line.new),
-    }
-}
-
-fn build_comment(comment: DraftComment) -> Value {
-    let (side, line) = describe_side(&comment.lines[comment.lines.len() - 1]);
+fn build_comment(comment: DraftComment) -> Option<SubmittedComment> {
+    let first = comment.lines.first()?;
+    let (side, line) = get_line_position(comment.lines.last()?);
+    let (start_side, start_line) = if comment.lines.len() > 1 {
+        let (start_side, start_line) = get_line_position(first);
+        (Some(start_side), start_line)
+    } else {
+        (None, None)
+    };
     let quote = comment
         .lines
         .iter()
         .map(|line| line.text.as_ref())
         .collect::<Vec<&str>>()
         .join("\n");
-    let start = (comment.lines.len() > 1)
-        .then(|| describe_side(&comment.lines[0]))
-        .map(|(start_side, start_line)| {
-            [
-                ("start_line", json!(start_line)),
-                ("start_side", json!(start_side)),
-            ]
-        });
-    let fields = [
-        ("path", json!(comment.path)),
-        ("line", json!(line)),
-        ("side", json!(side)),
-        ("quote", json!(quote)),
-        ("body", json!(comment.body)),
-    ];
-    Value::Object(
-        fields
-            .into_iter()
-            .chain(start.into_iter().flatten())
-            .map(|(key, value)| (key.to_string(), value))
-            .collect(),
-    )
+    Some(SubmittedComment {
+        path: comment.path,
+        line,
+        side,
+        start_line,
+        start_side,
+        quote,
+        body: comment.body,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diff::LineKind;
 
     #[test]
     fn builds_sided_comments_and_replies() {

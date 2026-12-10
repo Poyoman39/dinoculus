@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use gpui::SharedString;
+use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -10,6 +11,13 @@ pub enum LineKind {
     Context,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Side {
+    Left,
+    Right,
+}
+
 #[derive(Debug, PartialEq, Hash)]
 pub struct DiffLine {
     pub kind: LineKind,
@@ -17,6 +25,13 @@ pub struct DiffLine {
     pub new: Option<u32>,
     pub text: SharedString,
     pub changes: Vec<Range<usize>>,
+}
+
+pub fn get_line_position(line: &DiffLine) -> (Side, Option<u32>) {
+    match line.kind {
+        LineKind::Removed => (Side::Left, line.old),
+        LineKind::Added | LineKind::Context => (Side::Right, line.new),
+    }
 }
 
 #[derive(Debug, PartialEq, Hash)]
