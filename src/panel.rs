@@ -1,13 +1,14 @@
 use std::iter::once;
 
 use gpui::{
-    AnyElement, Context, ElementId, FontWeight, IntoElement, ParentElement, SharedString, Styled,
-    div, prelude::*, px, rgb, rgba,
+    AnyElement, Context, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
+    Styled, div, prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::render_comment_body;
 use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
 use crate::diff::{DiffLine, LineKind};
+use crate::load::ThreadComment;
 use crate::mode::describe_event;
 use crate::review::{LineRef, PlacedThread, ReviewView, Status, render_comment_input};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
@@ -294,35 +295,15 @@ impl ReviewView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_1p5()
+                    .gap_2()
                     .when(placed.thread.resolved, |comments| comments.opacity(0.55))
-                    .children(placed.thread.comments.iter().map(|comment| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_2()
-                                    .text_size(px(11.))
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(comment.author.clone()),
-                                    )
-                                    .child(
-                                        div().text_color(rgb(palette.text_faint)).child(
-                                            comment
-                                                .created_at
-                                                .get(..10)
-                                                .unwrap_or_default()
-                                                .to_string(),
-                                        ),
-                                    ),
-                            )
-                            .child(render_comment_body(&comment.body, div()))
-                    })),
+                    .children(placed.thread.comments.iter().enumerate().map(
+                        |(position, comment)| {
+                            render_thread_message(comment, palette).when(position > 0, |reply| {
+                                reply.px_2().py_1p5().rounded_md().bg(rgb(palette.inset))
+                            })
+                        },
+                    )),
             )
             .child(self.render_reply_box(thread, placed, false, palette, cx))
             .into_any_element()
@@ -607,6 +588,30 @@ fn render_location(location: String, palette: &Palette) -> impl IntoElement {
         .text_color(rgb(palette.text_muted))
         .truncate()
         .child(location)
+}
+
+fn render_thread_message(comment: &ThreadComment, palette: &Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .text_size(px(11.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(comment.author.clone()),
+                )
+                .child(
+                    div()
+                        .text_color(rgb(palette.text_faint))
+                        .child(comment.created_at.get(..10).unwrap_or_default().to_string()),
+                ),
+        )
+        .child(render_comment_body(&comment.body, div()))
 }
 
 fn render_note(note: SharedString, palette: &Palette) -> AnyElement {
