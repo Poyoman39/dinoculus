@@ -14,6 +14,7 @@ actions!(
         CommentLine,
         ToggleViewed,
         OpenSubmit,
+        CycleDim,
     ]
 );
 
@@ -33,6 +34,7 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("c", CommentLine, Some(BINDING_CONTEXT)),
         KeyBinding::new("enter", CommentLine, Some(BINDING_CONTEXT)),
         KeyBinding::new("v", ToggleViewed, Some(BINDING_CONTEXT)),
+        KeyBinding::new("d", CycleDim, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-enter", OpenSubmit, Some(BINDING_CONTEXT)),
     ]);
 }

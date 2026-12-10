@@ -18,6 +18,7 @@ use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{first_line, run_shell};
 use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, find_gap};
+use crate::dim::Dimming;
 use crate::drafts::{
     DraftLine, DraftPosition, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed,
     write_drafts, write_viewed,
@@ -26,7 +27,7 @@ use crate::highlight::{FileSpans, Highlighter, LineSpans};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
-    self, CommentLine, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
+    self, CommentLine, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
     SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, Step, ToggleViewed,
 };
 use crate::rows::PULSE_DURATION;
@@ -217,6 +218,7 @@ pub struct ReviewView {
     _focus_lost: Subscription,
     drafts_path: Option<PathBuf>,
     viewed_path: Option<PathBuf>,
+    pub dimming: Dimming,
 }
 
 impl ReviewView {
@@ -329,6 +331,7 @@ impl ReviewView {
             search: SearchBar::new(window, cx),
             focus_handle,
             _focus_lost: focus_lost,
+            dimming: Dimming::default(),
             drafts_path,
             viewed_path,
         };
@@ -1696,6 +1699,7 @@ impl Render for ReviewView {
                 .on_action(cx.listener(|view, _: &OpenSubmit, window, cx| {
                     view.open_submit_modal(window, cx)
                 }))
+                .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
             })
             .on_mouse_up(
                 MouseButton::Left,
@@ -1757,6 +1761,7 @@ impl Render for ReviewView {
                         self.render_panel(palette, cx),
                     )),
             )
+            .child(self.render_dim_switch(palette, cx))
             .children(self.trace.clone().map(render_trace_probe))
             .children(self.render_submit_modal(palette, cx))
     }

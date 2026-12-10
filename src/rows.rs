@@ -43,7 +43,7 @@ impl ReviewView {
             trace.count_row(describe_row(self.rows.get(row).copied()));
         }
         let palette = theme::active(cx);
-        match self.rows.get(row).copied() {
+        let element = match self.rows.get(row).copied() {
             Some(Row::File(file)) => self.render_file_header(file, palette, cx),
             Some(Row::Preview(file)) => self.render_preview(file, palette, window, cx),
             Some(Row::Hunk(file, hunk)) => self.render_hunk_header(row, file, hunk, palette, cx),
@@ -60,7 +60,8 @@ impl ReviewView {
             Some(Row::Comment(anchor)) => self.render_inline_comment(row, anchor, palette, cx),
             Some(Row::Editor) => self.render_editor(palette, cx),
             None => div().into_any_element(),
-        }
+        };
+        self.wrap_dimmed_row(row, element, cx)
     }
 
     fn render_file_header(
