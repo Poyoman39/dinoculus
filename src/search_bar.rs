@@ -78,6 +78,14 @@ impl SearchBar {
 impl ReviewView {
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.visible = true;
+        if let Some(query) = self
+            .find_selected_text()
+            .filter(|text| !text.contains('\n'))
+        {
+            self.search
+                .input
+                .update(cx, |input, cx| input.set_value(query, window, cx));
+        }
         window.focus(&self.search.input.read(cx).focus_handle(cx));
         self.refresh_search(cx);
     }

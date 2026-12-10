@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, Corner, Div, FontWeight, HighlightStyle,
-    ImgResourceLoader, IntoElement, MouseButton, MouseMoveEvent, ObjectFit, ParentElement,
-    Resource, Stateful, Styled, StyledImage, StyledText, Window, anchored, bounce,
-    combine_highlights, deferred, div, ease_in_out, img, point, prelude::*, px, rgb, rgba,
+    ImgResourceLoader, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit,
+    ParentElement, Pixels, Point, Resource, Stateful, Styled, StyledImage, StyledText, TextLayout,
+    Window, anchored, bounce, combine_highlights, deferred, div, ease_in_out, img, point,
+    prelude::*, px, rgb, rgba,
 };
 
 use crate::attention::HunkScore;
@@ -409,11 +410,25 @@ impl ReviewView {
                     },
                 )
             });
+        let selection = self
+            .find_selected_range(anchor)
+            .filter(|range| !range.is_empty())
+            .map(|range| {
+                (
+                    range,
+                    HighlightStyle {
+                        background_color: Some(rgba(palette.accent_subtle).into()),
+                        ..HighlightStyle::default()
+                    },
+                )
+            });
         let text = StyledText::new(line.text.clone());
-        let highlighted = if line_matches.is_empty() {
+        let layout = text.layout().clone();
+        let press_layout = layout.clone();
+        let highlighted = if line_matches.is_empty() && selection.is_none() {
             text.with_highlights(spans)
         } else {
-            text.with_highlights(combine_highlights(spans, marks))
+            text.with_highlights(combine_highlights(spans, marks.chain(selection)))
         };
         let selected = self
             .find_selected_lines()
@@ -436,14 +451,9 @@ impl ReviewView {
             .font_family(theme::MONO_FONT)
             .text_size(px(12.))
             .line_height(px(LINE_HEIGHT))
-            .cursor_pointer()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |view, _, _, cx| view.start_selection(anchor, cx)),
-            )
             .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button == Some(MouseButton::Left) {
-                    view.extend_selection(anchor, cx)
+                    view.drag_over_line(anchor, find_text_index(&layout, event.position), cx)
                 }
             }))
             .on_mouse_up(
@@ -460,18 +470,45 @@ impl ReviewView {
                 ))
             }))
             .children(self.render_attention_bar(row, anchor.file, anchor.hunk, palette, cx))
-            .child(self.render_markers(anchor, palette, cx))
-            .child(render_number(line.old, gutter_background, palette))
-            .child(render_number(line.new, gutter_background, palette))
             .child(
                 div()
+                    .flex()
                     .flex_none()
-                    .w(px(SIGN_WIDTH))
-                    .text_center()
-                    .text_color(rgb(palette.text_faint))
-                    .child(sign),
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _, _, cx| view.start_selection(anchor, cx)),
+                    )
+                    .child(self.render_markers(anchor, palette, cx))
+                    .child(render_number(line.old, gutter_background, palette))
+                    .child(render_number(line.new, gutter_background, palette))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(SIGN_WIDTH))
+                            .text_center()
+                            .text_color(rgb(palette.text_faint))
+                            .child(sign),
+                    ),
             )
-            .child(div().flex_1().min_w_0().pr_4().child(highlighted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pr_4()
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                            view.start_text_selection(
+                                anchor,
+                                find_text_index(&press_layout, event.position),
+                                cx,
+                            )
+                        }),
+                    )
+                    .child(highlighted),
+            )
             .child(
                 div()
                     .absolute()
@@ -488,6 +525,7 @@ impl ReviewView {
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 view.cancel_selection(cx);
+                                view.release_text_selection();
                                 view.open_in_editor(anchor, cx);
                             }))
                             .child(format!("Open in {}", get_settings().editor)),
@@ -1014,6 +1052,12 @@ fn style_tokens(
             },
         )
     })
+}
+
+fn find_text_index(layout: &TextLayout, position: Point<Pixels>) -> usize {
+    layout
+        .index_for_position(position)
+        .unwrap_or_else(|index| index)
 }
 
 fn describe_row(row: Option<Row>) -> &'static str {

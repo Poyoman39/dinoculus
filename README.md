@@ -55,7 +55,7 @@ Building from a clone: [Development](docs/development.md).
 
 1. Install dinoculus (see above).
 2. Open a review through rexomp: `rexomp review [slug | worktree path | https://github.com/<owner>/<repo>/pull/<n>]`.
-3. Click a line (or drag over lines) to comment: Enter adds a line, Cmd+Enter saves, Esc cancels.
+3. Click a line (or drag in the line-number margin) to comment: Enter adds a line, Cmd+Enter saves, Esc cancels.
 4. Press the submit button to send your drafts.
 
 All the details: [Usage](docs/usage.md).
@@ -68,7 +68,7 @@ All the details: [Usage](docs/usage.md).
 
 - **Syntax highlighting and image previews.** Changed files are highlighted in the background; images get a Before/After preview. → [Highlighting and previews](docs/usage.md#syntax-highlighting-and-image-previews)
 
-- **Line comments as drafts.** Click a line, or drag over a range of lines, to comment; drafts stay in memory until you submit them. → [Commenting](docs/usage.md#commenting)
+- **Line comments as drafts.** Click a line, or drag in the line-number margin over a range of lines, to comment; drafts stay in memory until you submit them. → [Commenting](docs/usage.md#commenting)
 
 - **Conventional comment badges.** Pick a label and decoration; badges show as colored pills. → [Badges](docs/usage.md#conventional-comment-badges)
 
