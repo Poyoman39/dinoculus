@@ -42,7 +42,7 @@ use crate::search_bar::{
     OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
     ToggleWholeWord,
 };
-use crate::settings::{get_repo_root, get_settings};
+use crate::settings::get_settings;
 use crate::sidebar::{TREE_WIDTH, render_diff_stat, render_sidebar_toggle};
 use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
@@ -869,14 +869,13 @@ impl ReviewView {
 
     pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         let (_, line) = get_line_position(self.diff_line(anchor));
-        let path: &str = &self.review.files[anchor.file].path;
-        let path = get_repo_root().map_or_else(|| PathBuf::from(path), |root| root.join(path));
-        let location = format!("{}:{}", path.display(), line.unwrap_or(1));
+        let location = format!(
+            "{}:{}",
+            self.review.files[anchor.file].path,
+            line.unwrap_or(1)
+        );
         self.error = None;
-        match std::process::Command::new("sh")
-            .arg("-c")
-            .arg(format!("{} \"$1\"", get_settings().editor))
-            .arg("sh")
+        match std::process::Command::new(&get_settings().editor)
             .arg(location)
             .spawn()
         {

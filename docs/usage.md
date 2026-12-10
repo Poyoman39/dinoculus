@@ -37,7 +37,7 @@ When the adapter sends full files (`sources`), the arrows in a hunk header revea
 
 Click a line to comment, or drag in the line-number margin over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept until you submit them; they are restored when you relaunch the same review. Dragging over code selects text: Cmd+C copies it, Cmd+F searches it.
 
-The "Open in" button on a hovered diff line opens that file and line in your editor, run through `sh -c` as `<editor command> <path>:<line>`, so the editor setting can hold arguments (`code -g`); the path is absolute when dinoculus runs inside a git repository.
+The "Open in" button on a hovered diff line opens that file and line in your editor, run as `<editor command> <path>:<line>`.
 
 ## Keyboard shortcuts
 
