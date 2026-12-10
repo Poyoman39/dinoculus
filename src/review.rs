@@ -1289,27 +1289,27 @@ impl ReviewView {
                 rows.entry(anchor).or_insert_with(Vec::new).push(index);
                 rows
             });
-        let mut rows = Vec::new();
         (0..self.review.files.len())
-            .for_each(|file| self.push_file_rows(file, &thread_rows, &mut rows));
-        rows
+            .flat_map(|file| self.build_file_rows(file, &thread_rows))
+            .collect()
     }
 
-    fn push_file_rows(
+    fn build_file_rows(
         &self,
         file: usize,
         thread_rows: &BTreeMap<LineRef, Vec<usize>>,
-        rows: &mut Vec<Row>,
-    ) {
+    ) -> Vec<Row> {
         let diff = &self.review.files[file];
-        rows.push(Row::File(file));
+        let mut rows = vec![Row::File(file)];
         if self.collapsed_files.contains(&diff.path) {
-            return;
+            return rows;
         }
         if self.review.previews.get(file).is_some_and(Option::is_some) {
             rows.push(Row::Preview(file));
         }
-        (0..diff.hunks.len()).for_each(|hunk| self.push_hunk_rows(file, hunk, thread_rows, rows));
+        rows.extend(
+            (0..diff.hunks.len()).flat_map(|hunk| self.build_hunk_rows(file, hunk, thread_rows)),
+        );
         let tail = diff.hunks.len();
         if tail > 0 {
             let GapLines { top, hidden, .. } = self.gap_lines(file, tail).unwrap_or_default();
@@ -1318,38 +1318,40 @@ impl ReviewView {
                 rows.push(Row::Tail(file));
             }
         }
+        rows
     }
 
-    fn push_hunk_rows(
+    fn build_hunk_rows(
         &self,
         file: usize,
         hunk: usize,
         thread_rows: &BTreeMap<LineRef, Vec<usize>>,
-        rows: &mut Vec<Row>,
-    ) {
+    ) -> Vec<Row> {
         let GapLines {
             top,
             hidden,
             bottom,
         } = self.gap_lines(file, hunk).unwrap_or_default();
         let joined = hunk > 0 && hidden.is_empty() && !(top.is_empty() && bottom.is_empty());
-        rows.extend(top.map(|line| Row::Expanded(file, hunk, line)));
+        let mut rows: Vec<Row> = top.map(|line| Row::Expanded(file, hunk, line)).collect();
         if !joined {
             rows.push(Row::Hunk(file, hunk));
         }
         rows.extend(bottom.map(|line| Row::Expanded(file, hunk, line)));
         let line_count = self.review.files[file].hunks[hunk].lines.len();
-        (0..line_count)
-            .for_each(|line| self.push_line_rows(LineRef { file, hunk, line }, thread_rows, rows));
+        rows.extend(
+            (0..line_count)
+                .flat_map(|line| self.build_line_rows(LineRef { file, hunk, line }, thread_rows)),
+        );
+        rows
     }
 
-    fn push_line_rows(
+    fn build_line_rows(
         &self,
         anchor: LineRef,
         thread_rows: &BTreeMap<LineRef, Vec<usize>>,
-        rows: &mut Vec<Row>,
-    ) {
-        rows.push(Row::Line(anchor));
+    ) -> Vec<Row> {
+        let mut rows = vec![Row::Line(anchor)];
         rows.extend(
             thread_rows
                 .get(&anchor)
@@ -1367,6 +1369,7 @@ impl ReviewView {
         } else if self.comments.contains_key(&anchor) {
             rows.push(Row::Comment(anchor));
         }
+        rows
     }
 
     fn finish_submit(
