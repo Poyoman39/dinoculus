@@ -20,7 +20,7 @@ use crate::attention::{
     Attention, AttentionLevel, HunkScore, build_attention_scores, run_attention,
 };
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
-use crate::command::{TIMEOUT, first_line, run_shell};
+use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, find_gap};
 use crate::dim::Dimming;
 use crate::drafts::{
@@ -165,7 +165,6 @@ pub struct Editor {
 }
 
 pub enum Status {
-    Sent(SharedString),
     Failed(SharedString),
 }
 
@@ -1092,10 +1091,7 @@ impl ReviewView {
                 .background_executor()
                 .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
                 .await;
-            view.update_in(cx, |view, window, cx| {
-                view.finish_submit(result, sent, window, cx)
-            })
-            .ok();
+            view.update(cx, |view, cx| view.finish_submit(result, sent, cx)).ok();
         })
         .detach();
         cx.notify();
@@ -1305,22 +1301,17 @@ impl ReviewView {
         &mut self,
         result: Result<String, String>,
         (sent_comments, sent_replies): (BTreeMap<LineRef, Comment>, BTreeMap<String, String>),
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.sending = false;
         match result {
-            Ok(output) => {
+            Ok(_) => {
                 self.comments
                     .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
                 self.replies
                     .retain(|thread, body| sent_replies.get(thread) != Some(body));
-                self.status = Some(Status::Sent(
-                    first_line(&output).unwrap_or("Sent").to_string().into(),
-                ));
-                self.sync_rows();
                 self.save_drafts(cx);
-                self.reload(window, cx);
+                cx.quit();
             }
             Err(error) => self.status = Some(Status::Failed(error.into())),
         }
