@@ -9,6 +9,7 @@ use crate::review::{ReviewView, get_line_anchor};
 pub(super) struct Selection {
     origin: LineRef,
     end: LineRef,
+    from_plus: bool,
 }
 
 impl Selection {
@@ -31,10 +32,16 @@ impl TextSelection {
 }
 
 impl ReviewView {
-    pub(super) fn start_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    pub(super) fn start_selection(
+        &mut self,
+        anchor: LineRef,
+        from_plus: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.selection = Some(Selection {
             origin: anchor,
             end: anchor,
+            from_plus,
         });
         self.text_selection = None;
         cx.notify();
@@ -50,6 +57,26 @@ impl ReviewView {
             origin: (anchor, index),
             head: (anchor, index),
             dragging: true,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn select_word(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
+        let is_word = |character: char| character.is_alphanumeric() || character == '_';
+        let text = &self.get_diff_line(anchor).text;
+        let start = text[..index]
+            .char_indices()
+            .rev()
+            .take_while(|(_, character)| is_word(*character))
+            .last()
+            .map_or(index, |(position, _)| position);
+        let end = text[index..]
+            .find(|character: char| !is_word(character))
+            .map_or(text.len(), |offset| index + offset);
+        self.text_selection = Some(TextSelection {
+            origin: (anchor, start),
+            head: (anchor, end),
+            dragging: false,
         });
         cx.notify();
     }
@@ -123,12 +150,13 @@ impl ReviewView {
 
     pub(super) fn finish_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection.take() else {
-            self.comment_clicked_line(window, cx);
             return;
         };
         let (start, anchor) = selection.order().into_inner();
         if start == anchor {
-            self.comment_line(anchor, window, cx);
+            if selection.from_plus {
+                self.comment_line(anchor, window, cx);
+            }
         } else {
             let existing = self
                 .comments
@@ -137,16 +165,6 @@ impl ReviewView {
                 .unwrap_or_default();
             self.cursor = Some(anchor);
             self.show_comment_editor(start, anchor, &existing, window, cx);
-        }
-    }
-
-    fn comment_clicked_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(selection) = self
-            .text_selection
-            .filter(|selection| selection.dragging && selection.origin == selection.head)
-        {
-            self.text_selection = None;
-            self.comment_line(selection.origin.0, window, cx);
         }
     }
 

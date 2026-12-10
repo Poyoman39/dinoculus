@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -21,9 +21,11 @@ use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Review, Thread, load_review};
 use crate::review::comments::{Comment, CommentEditor};
 use crate::review::dim::Dimming;
+use crate::review::review_keys::CloseSettings;
 use crate::review::search_bar::SearchBar;
 use crate::review::selection::{Selection, TextSelection};
-use crate::review::threads::{PlacedThread, place_threads};
+use crate::review::settings_modal::SettingsModal;
+use crate::review::threads::{PlacedThread, create_reply_input, place_threads};
 use crate::review::title_strip::format_window_title;
 use crate::review::tree_card::build_file_tree;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
@@ -41,6 +43,7 @@ pub(crate) mod review_keys;
 mod rows;
 pub(crate) mod search_bar;
 mod selection;
+mod settings_modal;
 mod threads;
 pub(crate) mod title_strip;
 mod tree_card;
@@ -129,6 +132,7 @@ pub struct ReviewView {
     selection: Option<Selection>,
     text_selection: Option<TextSelection>,
     pub submit_modal: Option<Entity<InputState>>,
+    settings_modal: Option<SettingsModal>,
     flash: Option<LineRef>,
     flash_count: usize,
     flash_task: Option<Task<()>>,
@@ -144,6 +148,7 @@ pub struct ReviewView {
     pub error: Option<SharedString>,
     pub threads: Vec<PlacedThread>,
     pub replies: BTreeMap<String, String>,
+    pub resolves: BTreeSet<String>,
     tree: Vec<TreeNode>,
     collapsed_folders: HashSet<String>,
     collapsed_files: HashSet<SharedString>,
@@ -187,8 +192,8 @@ impl ReviewView {
                 (
                     id.clone(),
                     (
-                        create_comment_input("Reply", text, window, cx),
-                        create_comment_input("Reply", "", window, cx),
+                        create_reply_input(text, window, cx),
+                        create_reply_input("", window, cx),
                     ),
                 )
             })
@@ -234,6 +239,7 @@ impl ReviewView {
             selection: None,
             text_selection: None,
             submit_modal: None,
+            settings_modal: None,
             flash: None,
             flash_count: 0,
             flash_task: None,
@@ -247,6 +253,7 @@ impl ReviewView {
             error: None,
             threads,
             replies: BTreeMap::new(),
+            resolves: BTreeSet::new(),
             collapsed_folders: HashSet::new(),
             collapsed_files: viewed_files.clone(),
             viewed_files,
@@ -304,7 +311,7 @@ impl ReviewView {
     }
 
     pub fn count_pending(&self) -> usize {
-        self.comments.len() + self.replies.len()
+        self.comments.len() + self.replies.len() + self.resolves.len()
     }
 
     fn toggle_file_collapsed(&mut self, file: usize, cx: &mut Context<Self>) {
@@ -727,6 +734,11 @@ impl ReviewView {
         self.threads = place_threads(&review.files, threads, previous_replies, window, cx);
         self.replies
             .retain(|id, _| self.threads.iter().any(|placed| placed.thread.id == *id));
+        self.resolves.retain(|id| {
+            self.threads
+                .iter()
+                .any(|placed| placed.thread.id == *id && !placed.thread.resolved)
+        });
         if self.selected_event >= review.mode.events.len() {
             self.selected_event = 0;
         }
@@ -880,6 +892,7 @@ impl Render for ReviewView {
         );
         let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
         let search_marks = render_scrollbar_marks(self.build_search_marks(palette));
+        let modals_closed = self.submit_modal.is_none() && self.settings_modal.is_none();
         div()
             .relative()
             .size_full()
@@ -895,8 +908,13 @@ impl Render for ReviewView {
             .key_context(review_keys::KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .when(self.submit_modal.is_none(), |root| {
+            .when(modals_closed, |root| {
                 Self::bind_review_actions(Self::bind_search_actions(root, cx), cx)
+            })
+            .when(self.settings_modal.is_some(), |root| {
+                root.on_action(
+                    cx.listener(|view, _: &CloseSettings, _, cx| view.close_settings_modal(cx)),
+                )
             })
             .on_mouse_up(
                 MouseButton::Left,
@@ -965,5 +983,6 @@ impl Render for ReviewView {
             .child(self.render_dim_switch(palette, cx))
             .children(self.trace.clone().map(render_trace_probe))
             .children(self.render_submit_modal(palette, cx))
+            .children(self.render_settings_modal(palette, cx))
     }
 }

@@ -35,7 +35,7 @@ When the adapter sends full files (`sources`), the arrows in a hunk header revea
 
 ## Commenting
 
-Click a line to comment, or drag in the line-number margin over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept until you submit them; they are restored when you relaunch the same review. Dragging over code selects text: Cmd+C copies it, Cmd+F searches it.
+Click the + next to a line number to comment, or drag in the line-number margin over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept until you submit them; they are restored when you relaunch the same review. Dragging over code selects text, double-clicking selects a word: Cmd+C copies it, Cmd+F searches it.
 
 The "Open in" button on a hovered diff line opens that file and line in your editor, run as `<editor command> <path>:<line>`.
 
@@ -52,6 +52,8 @@ Outside a text box:
 - `a`: run the attention command
 - Cmd+Enter: open the submit modal
 - Cmd+C: copy the selected text
+- Cmd+,: open the settings
+- Esc: close the settings
 
 Anywhere:
 
@@ -65,7 +67,7 @@ The comment editor offers [conventional comment](https://conventionalcomments.or
 
 ## Threads and replies
 
-Review threads appear under their lines and in the panel's Threads section. Cmd+Enter in a thread's Reply box saves a draft reply; drafts and replies go out together with the submit button.
+Review threads appear under their lines and in the panel's Threads section. Cmd+Enter in a thread's Reply box, or its Submit button, saves a draft reply; Resolve marks the thread, resolved when you submit; drafts and replies go out together with the submit button.
 
 ## Refresh
 
@@ -75,7 +77,7 @@ Refresh reloads everything; drafts stay on their lines, and a draft whose line l
 
 An install from the installer updates itself: a launch checks at most once a day in the background, and the new version runs from the next launch. `dinoculus update` updates now. `DINOCULUS_NO_UPDATE=1` turns it off. The log is `~/.local/state/dinoculus/updates/update.log` (under `$XDG_STATE_HOME` when set). A Homebrew or `cargo install` install does not update itself.
 
-An "Attention" pill in the title strip, or `a`, runs the attention command: it scores each hunk by how much a reviewer's attention it deserves. Its stdin holds the hunks and the expected format; its stdout is `{"attention": [{ "path": "src/a.rs", "hunk": 0, "score": 0.8 }]}` (same shape as the load `attention` field). It runs without a timeout; the pill shows a spinner and the elapsed seconds meanwhile. Scores below 0.4 show nothing, 0.4 to below 0.7 a faint grey band at the left of the hunk and a faint mark in the diff scrollbar, 0.7 and up a stronger one. Hovering the band highlights it and shows its level and score. Its result replaces the current scores; a failure shows the first stderr line in the footer. A load or refresh resets the scores to the load ones. Without an attention command there is no pill.
+An "Attention" pill in the title strip, or `a`, runs the attention command: it scores each hunk by how much a reviewer's attention it deserves. Its stdin holds the hunks and the expected format; its stdout is `{"attention": [{ "path": "src/a.rs", "hunk": 0, "score": 0.8 }]}` (same shape as the load `attention` field). It runs without a timeout; the pill shows a spinner and the elapsed seconds meanwhile. Scores below 0.4 show nothing, 0.4 to below 0.7 a faint grey band at the left of the hunk and a faint mark in the diff scrollbar, 0.7 and up a stronger one; each file in the tree shows its highest level as a band too. Hovering the band highlights it and shows its level and score. Its result replaces the current scores; a failure shows the first stderr line in the footer. A load or refresh resets the scores to the load ones. Without an attention command there is no pill.
 
 ## Settings
 
@@ -93,6 +95,8 @@ command = "zed"
 command = 'omp -p --no-session "$(cat)"'
 auto = false
 ```
+
+`Cmd+,`, dinoculus > Settings… in the menu bar, or the "Settings" pill at the right of the title strip opens a settings window to change editor command, attention command, and run attention after each load. Save writes the user file (created if missing, other keys preserved, comments dropped) and applies at once without restart; it never writes the repo file. A field set by an environment variable shows "Overridden by <VAR>", since that variable wins over the file.
 
 `attention.auto = true` runs the attention command after each load. A missing file is skipped and unknown keys are ignored. An invalid file prints `dinoculus: <path>: <error>` on stderr and exits 1 before any window opens.
 

@@ -108,6 +108,16 @@ impl ReviewView {
                     .child(format!("{} / {file_count} viewed", self.viewed_files.len())),
             )
             .children(render_diff_stat(added, removed, palette))
+            .child(
+                render_pill(palette)
+                    .id("settings")
+                    .cursor_pointer()
+                    .hover(|style| style.border_color(rgb(palette.accent)))
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.open_settings_modal(window, cx)),
+                    )
+                    .child("Settings"),
+            )
     }
 }
 

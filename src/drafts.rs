@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::env;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -19,6 +19,8 @@ pub struct Drafts {
     pub comments: Vec<DraftLine>,
     pub replies: BTreeMap<String, String>,
     pub reply_boxes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub resolves: BTreeSet<String>,
     pub editor: Option<DraftLine>,
     pub message: Option<String>,
 }
@@ -97,6 +99,15 @@ impl ReviewView {
             .into_iter()
             .filter(|(id, _)| self.threads.iter().any(|placed| placed.thread.id == *id))
             .collect();
+        self.resolves = drafts
+            .resolves
+            .into_iter()
+            .filter(|id| {
+                self.threads
+                    .iter()
+                    .any(|placed| placed.thread.id == *id && !placed.thread.resolved)
+            })
+            .collect();
         let editor = drafts.editor.and_then(|draft| locate_comment(files, draft));
         self.sync_rows();
         if let Some((anchor, comment)) = editor {
@@ -121,6 +132,7 @@ impl ReviewView {
                 })
                 .collect(),
             replies: self.replies.clone(),
+            resolves: self.resolves.clone(),
             reply_boxes: self
                 .threads
                 .iter()

@@ -18,6 +18,8 @@ actions!(
         CycleDim,
         StartAttention,
         CopySelection,
+        OpenSettings,
+        CloseSettings,
     ]
 );
 
@@ -41,6 +43,8 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("cmd-enter", OpenSubmit, Some(BINDING_CONTEXT)),
         KeyBinding::new("a", StartAttention, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-c", CopySelection, Some(BINDING_CONTEXT)),
+        KeyBinding::new("cmd-,", OpenSettings, Some(BINDING_CONTEXT)),
+        KeyBinding::new("escape", CloseSettings, Some(BINDING_CONTEXT)),
     ]);
 }
 
@@ -165,5 +169,8 @@ impl ReviewView {
         .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
         .on_action(cx.listener(|view, _: &StartAttention, _, cx| view.start_attention(cx)))
         .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selected_text(cx)))
+        .on_action(
+            cx.listener(|view, _: &OpenSettings, window, cx| view.open_settings_modal(window, cx)),
+        )
     }
 }

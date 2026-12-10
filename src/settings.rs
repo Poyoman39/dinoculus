@@ -3,13 +3,17 @@ use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use serde::Deserialize;
+use toml::{Table, Value};
 
 use crate::command::{TIMEOUT, run_shell};
 
-const DEFAULT_EDITOR: &str = "zed";
+pub const DEFAULT_EDITOR: &str = "zed";
+pub const EDITOR_ENV: &str = "DINOCULUS_EDITOR";
+pub const ATTENTION_ENV: &str = "DINOCULUS_ATTENTION";
+pub const ATTENTION_AUTO_ENV: &str = "DINOCULUS_ATTENTION_AUTO";
 const NO_REPO_CONFIG: &str = "no .dinoculus/config.toml in this repo";
 
 #[derive(Default, Deserialize)]
@@ -38,19 +42,88 @@ pub struct Settings {
     pub attention_auto: bool,
 }
 
-static SETTINGS: LazyLock<Result<Settings, String>> = LazyLock::new(read_settings);
-static DEFAULT_SETTINGS: LazyLock<Settings> = LazyLock::new(|| Settings {
-    editor: DEFAULT_EDITOR.to_string(),
-    attention_command: None,
-    attention_auto: false,
+static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| {
+    RwLock::new(Arc::new(Settings {
+        editor: DEFAULT_EDITOR.to_string(),
+        attention_command: None,
+        attention_auto: false,
+    }))
 });
 
-pub fn get_settings() -> &'static Settings {
-    SETTINGS.as_ref().unwrap_or(&DEFAULT_SETTINGS)
+pub fn get_settings() -> Arc<Settings> {
+    SETTINGS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
 }
 
-pub fn check_settings() -> Result<(), String> {
-    SETTINGS.as_ref().map(|_| ()).map_err(Clone::clone)
+pub fn load_settings() -> Result<(), String> {
+    let settings = Arc::new(read_settings()?);
+    *SETTINGS.write().unwrap_or_else(PoisonError::into_inner) = settings;
+    Ok(())
+}
+
+pub fn write_user_settings(
+    editor: &str,
+    attention_command: &str,
+    attention_auto: bool,
+) -> Result<(), String> {
+    let path = get_user_config_path().ok_or("no config directory: set HOME or XDG_CONFIG_HOME")?;
+    let table = read_config(&path)?.map_or_else(
+        || Ok(Table::new()),
+        |content| {
+            toml::from_str::<Table>(&content)
+                .map_err(|error| format!("{}: {error}", path.display()))
+        },
+    )?;
+    let editor_section = build_section(&table, "editor", [("command", build_text_value(editor))]);
+    let attention_section = build_section(
+        &table,
+        "attention",
+        [
+            ("command", build_text_value(attention_command)),
+            ("auto", Some(Value::Boolean(attention_auto))),
+        ],
+    );
+    let updated = replace_entry(
+        replace_entry(table, "editor", Some(editor_section)),
+        "attention",
+        Some(attention_section),
+    );
+    let content = toml::to_string(&updated).map_err(|error| error.to_string())?;
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(&path, content))
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+fn build_section<const N: usize>(
+    table: &Table,
+    name: &str,
+    entries: [(&str, Option<Value>); N],
+) -> Value {
+    let section = table
+        .get(name)
+        .and_then(Value::as_table)
+        .cloned()
+        .unwrap_or_default();
+    Value::Table(entries.into_iter().fold(section, |section, (key, value)| {
+        replace_entry(section, key, value)
+    }))
+}
+
+fn replace_entry(table: Table, key: &str, value: Option<Value>) -> Table {
+    table
+        .into_iter()
+        .filter(|(name, _)| name != key)
+        .chain(value.map(|value| (key.to_string(), value)))
+        .collect()
+}
+
+fn build_text_value(text: &str) -> Option<Value> {
+    Some(text.trim())
+        .filter(|text| !text.is_empty())
+        .map(|text| Value::String(text.to_string()))
 }
 
 fn read_settings() -> Result<Settings, String> {
@@ -59,16 +132,16 @@ fn read_settings() -> Result<Settings, String> {
         .unwrap_or_default();
     let repo = read_repo_layer()?;
     Ok(Settings {
-        editor: read_env("DINOCULUS_EDITOR")
+        editor: read_env(EDITOR_ENV)
             .or(user.editor.command)
             .or(repo.editor.command)
             .filter(|command| !command.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_EDITOR.to_string()),
-        attention_command: read_env("DINOCULUS_ATTENTION")
+        attention_command: read_env(ATTENTION_ENV)
             .or(user.attention.command)
             .or(repo.attention.command)
             .filter(|command| !command.trim().is_empty()),
-        attention_auto: read_env_flag("DINOCULUS_ATTENTION_AUTO")
+        attention_auto: read_env_flag(ATTENTION_AUTO_ENV)
             .or(user.attention.auto)
             .or(repo.attention.auto)
             .unwrap_or(false),
@@ -114,7 +187,7 @@ fn trust_repo_config() -> Result<bool, String> {
         .map_err(|error| format!("cannot record trust: {error}"))
 }
 
-fn read_env(name: &str) -> Option<String> {
+pub fn read_env(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.trim().is_empty())
 }
 

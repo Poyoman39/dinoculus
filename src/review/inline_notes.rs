@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::badge::{DECORATIONS, LABELS, render_badge_chip, render_comment_body};
-use crate::button::render_divider;
+use crate::button::{ButtonSize, render_button, render_divider};
 use crate::diff::LineRef;
 use crate::review::diff_lines::GUTTER_WIDTH;
 use crate::review::panel::{PanelItem, render_comment_actions};
@@ -68,29 +68,39 @@ impl ReviewView {
                 render_note_card(("inline-thread", row), palette.github_mark, palette)
                     .flex_col()
                     .gap_1()
-                    .when(placed.thread.resolved, |block| {
-                        block.opacity(theme::RESOLVED_OPACITY)
-                    })
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.reveal_card(PanelItem::Thread(thread), cx)
                     }))
                     .children(self.render_pulse(placed.anchor, palette))
-                    .children(placed.thread.comments.iter().map(|comment| {
+                    .child(
                         div()
                             .flex()
-                            .gap_2()
-                            .text_size(px(12.))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(comment.author.clone()),
+                            .flex_col()
+                            .gap_1()
+                            .when(
+                                placed.thread.resolved || self.resolves.contains(&placed.thread.id),
+                                |comments| comments.opacity(theme::RESOLVED_OPACITY),
                             )
-                            .child(render_comment_body(
-                                &comment.body,
-                                div().flex_1().min_w_0().text_color(rgb(palette.text_muted)),
-                            ))
-                    }))
+                            .children(placed.thread.comments.iter().map(|comment| {
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .text_size(px(12.))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(comment.author.clone()),
+                                    )
+                                    .child(render_comment_body(
+                                        &comment.body,
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_color(rgb(palette.text_muted)),
+                                    ))
+                            })),
+                    )
                     .child(
                         div()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -124,34 +134,52 @@ impl ReviewView {
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1()
-                            .children(LABELS.iter().map(|&label| {
-                                render_badge_chip(
-                                    label,
-                                    selected_label == Some(label.name),
-                                    true,
-                                    palette,
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| view.toggle_badge_label(label, cx),
-                                ))
-                            }))
-                            .child(render_divider(palette).mx_1())
-                            .children(DECORATIONS.iter().map(|&decoration| {
-                                render_badge_chip(
-                                    decoration,
-                                    selected_decoration == Some(decoration.name),
-                                    badge.is_some(),
-                                    palette,
-                                )
-                                .when(badge.is_some(), |chip| {
-                                    chip.on_click(cx.listener(move |view, _, _, cx| {
-                                        view.toggle_badge_decoration(decoration, cx)
+                            .items_start()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .children(LABELS.iter().map(|&label| {
+                                        render_badge_chip(
+                                            label,
+                                            selected_label == Some(label.name),
+                                            true,
+                                            palette,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |view, _, _, cx| {
+                                                view.toggle_badge_label(label, cx)
+                                            }),
+                                        )
                                     }))
-                                })
-                            })),
+                                    .child(render_divider(palette).mx_1())
+                                    .children(DECORATIONS.iter().map(|&decoration| {
+                                        render_badge_chip(
+                                            decoration,
+                                            selected_decoration == Some(decoration.name),
+                                            badge.is_some(),
+                                            palette,
+                                        )
+                                        .when(
+                                            badge.is_some(),
+                                            |chip| {
+                                                chip.on_click(cx.listener(move |view, _, _, cx| {
+                                                    view.toggle_badge_decoration(decoration, cx)
+                                                }))
+                                            },
+                                        )
+                                    })),
+                            )
+                            .child(
+                                render_button("close-editor", ButtonSize::Small, true, palette)
+                                    .on_click(cx.listener(|view, _, _, cx| view.close_editor(cx)))
+                                    .child("×"),
+                            ),
                     )
                     .child(render_comment_input(
                         &editor.input,

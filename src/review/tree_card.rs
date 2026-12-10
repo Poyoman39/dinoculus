@@ -3,6 +3,7 @@ use gpui::{
     Stateful, Styled, div, prelude::*, px, rgb, rgba,
 };
 
+use crate::attention::ATTENTION_BAR_WIDTH;
 use crate::diff::{FileDiff, FileStatus};
 use crate::review::{ReviewView, Row};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
@@ -88,7 +89,14 @@ impl ReviewView {
     ) -> AnyElement {
         let diff = &self.review.files[file];
         let viewed = self.viewed_files.contains(&diff.path);
-        base.h(px(FILE_ROW_HEIGHT))
+        let level = self
+            .attention_scores
+            .iter()
+            .filter(|((scored_file, _), _)| *scored_file == file)
+            .map(|(_, scored)| scored.level)
+            .max();
+        base.relative()
+            .h(px(FILE_ROW_HEIGHT))
             .text_size(px(13.))
             .text_color(rgb(palette.text))
             .map(|row| {
@@ -101,6 +109,19 @@ impl ReviewView {
             })
             .on_click(cx.listener(move |view, _, _, cx| view.reveal_file(file, cx)))
             .when(viewed, |row| row.opacity(VIEWED_OPACITY))
+            .when_some(level, |row, level| {
+                row.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .w(px(14.))
+                        .rounded_l(px(7.))
+                        .border_l(px(ATTENTION_BAR_WIDTH))
+                        .border_color(rgba(level.to_rgba(palette.text_muted))),
+                )
+            })
             .child(render_status_mark(diff.status, palette))
             .child(
                 div()
@@ -255,19 +276,40 @@ fn render_status_mark(status: FileStatus, palette: &Palette) -> impl IntoElement
         FileStatus::Modified => {
             mark.child(div().size(px(6.)).rounded_full().bg(rgb(palette.accent)))
         }
-        FileStatus::Added => render_boxed_mark(mark, "+", palette.added_text),
-        FileStatus::Deleted => render_boxed_mark(mark, "−", palette.removed_text),
+        FileStatus::Added => render_boxed_mark(mark, true, palette.added_text),
+        FileStatus::Deleted => render_boxed_mark(mark, false, palette.removed_text),
     }
 }
 
-fn render_boxed_mark(mark: gpui::Div, sign: &'static str, color: u32) -> gpui::Div {
+fn render_boxed_mark(mark: gpui::Div, with_vertical_bar: bool, color: u32) -> gpui::Div {
     mark.rounded(px(3.))
         .border_1()
         .border_color(rgb(color))
-        .text_color(rgb(color))
-        .text_size(px(10.))
-        .line_height(px(10.))
-        .child(sign)
+        .child(
+            div()
+                .relative()
+                .size(px(6.))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(2.5))
+                        .w(px(6.))
+                        .h(px(1.))
+                        .bg(rgb(color)),
+                )
+                .when(with_vertical_bar, |sign| {
+                    sign.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(2.5))
+                            .w(px(1.))
+                            .h(px(6.))
+                            .bg(rgb(color)),
+                    )
+                }),
+        )
 }
 
 pub(super) fn render_diff_stat(added: usize, removed: usize, palette: &Palette) -> [Div; 2] {

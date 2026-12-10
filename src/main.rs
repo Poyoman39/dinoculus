@@ -30,15 +30,15 @@ use std::rc::Rc;
 
 use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
 use gpui::{
-    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowOptions, actions, point, px, size,
+    App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    WindowBounds, WindowHandle, WindowOptions, actions, point, px, size,
 };
 use gpui_component::Root;
 
 use crate::command::{TIMEOUT, run_shell};
 use crate::load::{Loaded, build_local_changes_load, load_raw, load_review};
 use crate::loading::LoadingView;
-use crate::review::review_keys::bind_review_keys;
+use crate::review::review_keys::{OpenSettings, bind_review_keys};
 use crate::review::search_bar::bind_search_keys;
 use crate::review::{Commands, ReviewView};
 use crate::settings::get_repo_root;
@@ -64,6 +64,11 @@ struct Cli {
         help = "Shell command receiving the submission JSON on stdin"
     )]
     submit: Option<String>,
+    #[arg(
+        long,
+        help = "Print the submission JSON to stdout instead of running --submit"
+    )]
+    stdout: bool,
     #[arg(help = "Unified diff or load JSON file")]
     file: Option<PathBuf>,
 }
@@ -94,7 +99,7 @@ fn main() -> ExitCode {
         Some(Command::Update { background: false }) => update::run_foreground(),
         Some(Command::GitDiff) => print_git_diff_load(),
         Some(Command::Trust) => settings::run_trust(),
-        None => open_review(cli.load, cli.submit, cli.file),
+        None => open_review(cli.load, cli.submit.filter(|_| !cli.stdout), cli.file),
     }
 }
 
@@ -112,7 +117,7 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
                 )
                 .exit()
         });
-    if let Err(error) = settings::check_settings() {
+    if let Err(error) = settings::load_settings() {
         eprintln!("dinoculus: {error}");
         return ExitCode::FAILURE;
     }
@@ -201,6 +206,14 @@ fn open_review_window(
     bind_review_keys(cx);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.set_menus(vec![Menu {
+        name: "dinoculus".into(),
+        items: vec![
+            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
+            MenuItem::action("Quit dinoculus", Quit),
+        ],
+    }]);
     cx.on_window_closed(|cx| cx.quit()).detach();
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {

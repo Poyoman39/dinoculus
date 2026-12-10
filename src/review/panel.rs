@@ -233,6 +233,7 @@ impl ReviewView {
             |line| format!("{}:{line}", placed.thread.path),
         );
         let anchor = placed.anchor;
+        let marked = self.resolves.contains(&placed.thread.id);
         render_card(("thread-card", index), palette)
             .child(
                 div()
@@ -241,7 +242,7 @@ impl ReviewView {
                     .items_center()
                     .gap_2()
                     .child(render_location(location, palette))
-                    .when(placed.thread.resolved, |row| {
+                    .when(placed.thread.resolved || marked, |row| {
                         row.child(
                             div()
                                 .px_1p5()
@@ -249,7 +250,7 @@ impl ReviewView {
                                 .bg(rgb(palette.button))
                                 .text_size(px(10.))
                                 .text_color(rgb(palette.text_muted))
-                                .child("Resolved"),
+                                .child(if marked { "To resolve" } else { "Resolved" }),
                         )
                     })
                     .when_some(anchor, |row, anchor| {
@@ -265,7 +266,7 @@ impl ReviewView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .when(placed.thread.resolved, |comments| {
+                    .when(placed.thread.resolved || marked, |comments| {
                         comments.opacity(theme::RESOLVED_OPACITY)
                     })
                     .children(placed.thread.comments.iter().enumerate().map(
@@ -289,20 +290,42 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let Some(body) = self.replies.get(&placed.thread.id) {
-            return self.render_draft_reply(thread, body, inline, palette, cx);
+            return self.render_draft_reply(thread, placed, body, inline, palette, cx);
         }
-        render_comment_input(
-            placed.get_reply(inline),
-            move |view, window, cx| view.save_reply(thread, inline, window, cx),
-            move |view, window, cx| view.cancel_reply(thread, inline, window, cx),
-            cx,
-        )
-        .into_any_element()
+        let reply = placed.get_reply(inline);
+        let filled = !reply.read(cx).value().trim().is_empty();
+        div()
+            .flex()
+            .items_start()
+            .gap_1()
+            .child(
+                render_comment_input(
+                    reply,
+                    move |view, window, cx| view.save_reply(thread, inline, window, cx),
+                    move |view, window, cx| view.cancel_reply(thread, inline, window, cx),
+                    cx,
+                )
+                .flex_1()
+                .min_w_0(),
+            )
+            .when(filled, |row| {
+                row.child(render_small_button(
+                    "submit-reply",
+                    "Submit",
+                    palette,
+                    cx.listener(move |view, _, window, cx| {
+                        view.save_reply(thread, inline, window, cx)
+                    }),
+                ))
+            })
+            .children(self.render_resolve_button(placed, palette, cx))
+            .into_any_element()
     }
 
     fn render_draft_reply(
         &self,
         thread: usize,
+        placed: &PlacedThread,
         body: &str,
         inline: bool,
         palette: &Palette,
@@ -345,9 +368,36 @@ impl ReviewView {
                         "Delete",
                         palette,
                         cx.listener(move |view, _, _, cx| view.delete_reply(thread, cx)),
-                    )),
+                    ))
+                    .children(self.render_resolve_button(placed, palette, cx)),
             )
             .into_any_element()
+    }
+
+    fn render_resolve_button(
+        &self,
+        placed: &PlacedThread,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        (!placed.thread.resolved).then(|| {
+            let thread_id = placed.thread.id.clone();
+            let label = if self.resolves.contains(&thread_id) {
+                "Unresolve"
+            } else {
+                "Resolve"
+            };
+            render_small_button(
+                "resolve-thread",
+                label,
+                palette,
+                cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.toggle_resolve(&thread_id, cx)
+                }),
+            )
+            .into_any_element()
+        })
     }
 
     fn render_footer(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -357,7 +407,7 @@ impl ReviewView {
         let label = if self.sending {
             "Sending…".to_string()
         } else {
-            self.review.mode.submit_label.clone()
+            self.get_submit_label()
         };
         div()
             .flex_none()

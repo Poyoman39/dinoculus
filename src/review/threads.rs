@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gpui::{Entity, Focusable, Window, prelude::*};
-use gpui_component::input::InputState;
+use gpui_component::input::{InputEvent, InputState};
 
 use crate::diff::{FileDiff, LineRef, find_file_index, find_line};
 use crate::load::Thread;
@@ -37,7 +37,7 @@ impl ReviewView {
             return;
         };
         let body = self.replies.remove(&placed.thread.id).unwrap_or_default();
-        let input = create_comment_input("Reply", &body, window, cx);
+        let input = create_reply_input(&body, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
         let Some(placed) = self.threads.get_mut(thread) else {
             return;
@@ -58,6 +58,15 @@ impl ReviewView {
             return;
         };
         self.replies.remove(&placed.thread.id);
+        self.remeasure_rows();
+        self.save_drafts(cx);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_resolve(&mut self, thread_id: &str, cx: &mut Context<Self>) {
+        if !self.resolves.remove(thread_id) {
+            self.resolves.insert(thread_id.to_string());
+        }
         self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
@@ -101,6 +110,21 @@ impl ReviewView {
     }
 }
 
+pub(super) fn create_reply_input(
+    content: &str,
+    window: &mut Window,
+    cx: &mut Context<ReviewView>,
+) -> Entity<InputState> {
+    let input = create_comment_input("Reply", content, window, cx);
+    cx.subscribe(&input, |_, _, event, cx| {
+        if matches!(event, InputEvent::Change) {
+            cx.notify();
+        }
+    })
+    .detach();
+    input
+}
+
 pub(super) fn place_threads(
     files: &[FileDiff],
     threads: Vec<Thread>,
@@ -117,8 +141,8 @@ pub(super) fn place_threads(
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
             let (reply, inline_reply) = previous_replies.remove(&thread.id).unwrap_or_else(|| {
                 (
-                    create_comment_input("Reply", "", window, cx),
-                    create_comment_input("Reply", "", window, cx),
+                    create_reply_input("", window, cx),
+                    create_reply_input("", window, cx),
                 )
             });
             PlacedThread {

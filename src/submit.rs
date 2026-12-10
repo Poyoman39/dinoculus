@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Write, stdout};
 
 use gpui::{Context, Div, Focusable, FontWeight, Stateful, Window, div, prelude::*, px, rgb, rgba};
@@ -43,12 +43,14 @@ pub fn build_submission<'a>(
     body: Option<&str>,
     comments: impl IntoIterator<Item = SentComment<'a>>,
     replies: impl IntoIterator<Item = SentReply<'a>>,
+    resolve: impl IntoIterator<Item = &'a str>,
 ) -> Value {
     json!({
         "event": event,
         "body": body,
         "comments": comments.into_iter().filter_map(build_comment).collect::<Vec<_>>(),
         "replies": replies.into_iter().collect::<Vec<_>>(),
+        "resolve": resolve.into_iter().collect::<Vec<&str>>(),
     })
 }
 
@@ -134,9 +136,17 @@ impl ReviewView {
             .events
             .get(self.selected_event)
             .map(String::as_str);
-        let payload = build_submission(event, body.as_deref(), comments, replies).to_string();
+        let payload = build_submission(
+            event,
+            body.as_deref(),
+            comments,
+            replies,
+            self.resolves.iter().map(String::as_str),
+        )
+        .to_string();
         let sent_comments = self.comments.clone();
         let sent_replies = self.replies.clone();
+        let sent_resolves = self.resolves.clone();
         let Some(command) = self.commands.submit.clone() else {
             println!("{payload}");
             stdout().flush().ok();
@@ -155,7 +165,7 @@ impl ReviewView {
                 .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
                 .await;
             view.update(cx, |view, cx| {
-                view.finish_submit(result, sent_comments, sent_replies, cx)
+                view.finish_submit(result, sent_comments, sent_replies, sent_resolves, cx)
             })
             .ok();
         })
@@ -168,6 +178,7 @@ impl ReviewView {
         result: Result<String, String>,
         sent_comments: BTreeMap<LineRef, Comment>,
         sent_replies: BTreeMap<String, String>,
+        sent_resolves: BTreeSet<String>,
         cx: &mut Context<Self>,
     ) {
         self.sending = false;
@@ -177,6 +188,8 @@ impl ReviewView {
                     .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
                 self.replies
                     .retain(|thread, body| sent_replies.get(thread) != Some(body));
+                self.resolves
+                    .retain(|thread| !sent_resolves.contains(thread));
                 self.submit_modal = None;
                 self.save_drafts(cx);
                 cx.quit();
@@ -184,6 +197,13 @@ impl ReviewView {
             Err(error) => self.error = Some(error.into()),
         }
         cx.notify();
+    }
+
+    pub fn get_submit_label(&self) -> String {
+        self.commands.submit.as_ref().map_or_else(
+            || "Print to stdout".to_string(),
+            |_| self.review.mode.submit_label.clone(),
+        )
     }
 
     pub fn render_submit_modal(
@@ -231,7 +251,7 @@ impl ReviewView {
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.review.mode.submit_label.clone()),
+                                .child(self.get_submit_label()),
                         )
                         .child(
                             div()
@@ -355,6 +375,7 @@ mod tests {
                 thread: "PRRT_xxx",
                 body: "Fixed in abc123",
             }],
+            ["PRRT_yyy"],
         );
         assert_eq!(
             submission,
@@ -369,6 +390,7 @@ mod tests {
                 "replies": [
                     { "thread": "PRRT_xxx", "body": "Fixed in abc123" },
                 ],
+                "resolve": ["PRRT_yyy"],
             })
         );
     }
