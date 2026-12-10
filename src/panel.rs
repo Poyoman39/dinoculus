@@ -2,14 +2,13 @@ use std::iter::once;
 
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
-    Stateful, Styled, div, prelude::*, px, rgb, rgba,
+    Styled, div, prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::render_comment_body;
-use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
+use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::load::ThreadComment;
-use crate::mode::describe_event;
 use crate::review::{PlacedThread, ReviewView, render_comment_input, render_scrollbar_for};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::{self, Palette};
@@ -391,97 +390,6 @@ impl ReviewView {
                             .child(count.to_string()),
                     ),
             )
-    }
-
-    pub fn render_submit_modal(
-        &self,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let modal = self.submit_modal.as_ref()?;
-        let segments: Vec<Segment> = self
-            .review
-            .mode
-            .events
-            .iter()
-            .enumerate()
-            .map(|(index, event)| Segment {
-                label: describe_event(event).to_string().into(),
-                selected: index == self.selected_event,
-                on_click: Box::new(cx.listener(move |view, _, _, cx| view.choose_event(index, cx))),
-            })
-            .collect();
-        Some(
-            div()
-                .id("submit-modal")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgba(0x00000066))
-                .on_click(cx.listener(|view, _, _, cx| view.close_submit_modal(cx)))
-                .child(
-                    div()
-                        .id("submit-modal-card")
-                        .occlude()
-                        .w(px(420.))
-                        .p_4()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .rounded(px(theme::CARD_RADIUS))
-                        .border_1()
-                        .border_color(rgb(palette.border))
-                        .bg(rgb(palette.card))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.review.mode.submit_label.clone()),
-                        )
-                        .child(
-                            div()
-                                .px_2p5()
-                                .py_2()
-                                .rounded_lg()
-                                .bg(rgb(palette.surface))
-                                .child(render_comment_input(
-                                    modal,
-                                    |view, _, cx| view.submit(cx),
-                                    |view, _, cx| view.close_submit_modal(cx),
-                                    cx,
-                                )),
-                        )
-                        .when(!segments.is_empty(), |card| {
-                            card.child(render_segmented("event", segments, palette))
-                        })
-                        .children(self.error.clone().map(|text| {
-                            div()
-                                .text_size(px(12.))
-                                .text_color(rgb(palette.removed_text))
-                                .child(text)
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap_2()
-                                .child(render_small_button(
-                                    "submit-modal-cancel",
-                                    "Cancel",
-                                    palette,
-                                    cx.listener(|view, _, _, cx| view.close_submit_modal(cx)),
-                                ))
-                                .child(render_small_button(
-                                    "submit-modal-submit",
-                                    "Submit",
-                                    palette,
-                                    cx.listener(|view, _, _, cx| view.submit(cx)),
-                                )),
-                        ),
-                ),
-        )
     }
 }
 

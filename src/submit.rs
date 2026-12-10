@@ -1,7 +1,17 @@
+use std::collections::BTreeMap;
+use std::io::{Write, stdout};
+
+use gpui::{Context, Div, Focusable, FontWeight, Stateful, Window, div, prelude::*, px, rgb, rgba};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::diff::{DiffLine, Side, get_line_position};
+use crate::button::{Segment, render_segmented, render_small_button};
+use crate::command::{TIMEOUT, run_shell};
+use crate::diff::{DiffLine, LineRef, Side, get_line_position};
+use crate::drafts::{Drafts, write_drafts};
+use crate::mode::describe_event;
+use crate::review::{Comment, ReviewView, create_comment_input, render_comment_input};
+use crate::theme::{self, Palette};
 
 pub struct DraftComment<'a> {
     pub path: &'a str,
@@ -66,6 +76,206 @@ fn build_comment(comment: DraftComment) -> Option<SubmittedComment> {
         quote,
         body: comment.body,
     })
+}
+
+impl ReviewView {
+    pub fn choose_event(&mut self, event: usize, cx: &mut Context<Self>) {
+        self.selected_event = event;
+        cx.notify();
+    }
+
+    pub fn open_submit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_submit_modal("", window, cx);
+    }
+
+    pub fn show_submit_modal(
+        &mut self,
+        message: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sending || self.pending_count() == 0 {
+            return;
+        }
+        let input = create_comment_input("Leave a comment (optional)", message, window, cx);
+        window.focus(&input.read(cx).focus_handle(cx));
+        self.submit_modal = Some(input);
+        self.save_drafts(cx);
+        cx.notify();
+    }
+
+    pub fn close_submit_modal(&mut self, cx: &mut Context<Self>) {
+        self.submit_modal = None;
+        self.save_drafts(cx);
+        cx.notify();
+    }
+
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
+        if self.sending || self.pending_count() == 0 {
+            return;
+        }
+        let body = self
+            .submit_modal
+            .as_ref()
+            .map(|modal| modal.read(cx).value().trim().to_string())
+            .filter(|body| !body.is_empty());
+        let comments = self.comments.iter().map(|(anchor, comment)| DraftComment {
+            path: &self.review.files[anchor.file].path,
+            lines: self.slice_lines(comment.start, *anchor),
+            body: &comment.body,
+        });
+        let replies = self
+            .replies
+            .iter()
+            .map(|(thread, body)| DraftReply { thread, body });
+        let event = self
+            .review
+            .mode
+            .events
+            .get(self.selected_event)
+            .map(String::as_str);
+        let payload = build_submission(event, body.as_deref(), comments, replies).to_string();
+        let sent_comments = self.comments.clone();
+        let sent_replies = self.replies.clone();
+        let Some(command) = self.commands.submit.clone() else {
+            println!("{payload}");
+            stdout().flush().ok();
+            if let Some(path) = self.drafts_path.as_deref() {
+                write_drafts(path, &Drafts::default());
+            }
+            cx.quit();
+            return;
+        };
+        self.sending = true;
+        self.save_drafts(cx);
+        self.error = None;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
+                .await;
+            view.update(cx, |view, cx| {
+                view.finish_submit(result, sent_comments, sent_replies, cx)
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_submit(
+        &mut self,
+        result: Result<String, String>,
+        sent_comments: BTreeMap<LineRef, Comment>,
+        sent_replies: BTreeMap<String, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.sending = false;
+        match result {
+            Ok(_) => {
+                self.comments
+                    .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
+                self.replies
+                    .retain(|thread, body| sent_replies.get(thread) != Some(body));
+                self.submit_modal = None;
+                self.save_drafts(cx);
+                cx.quit();
+            }
+            Err(error) => self.error = Some(error.into()),
+        }
+        cx.notify();
+    }
+
+    pub fn render_submit_modal(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let modal = self.submit_modal.as_ref()?;
+        let segments: Vec<Segment> = self
+            .review
+            .mode
+            .events
+            .iter()
+            .enumerate()
+            .map(|(index, event)| Segment {
+                label: describe_event(event).to_string().into(),
+                selected: index == self.selected_event,
+                on_click: Box::new(cx.listener(move |view, _, _, cx| view.choose_event(index, cx))),
+            })
+            .collect();
+        Some(
+            div()
+                .id("submit-modal")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000066))
+                .on_click(cx.listener(|view, _, _, cx| view.close_submit_modal(cx)))
+                .child(
+                    div()
+                        .id("submit-modal-card")
+                        .occlude()
+                        .w(px(420.))
+                        .p_4()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .rounded(px(theme::CARD_RADIUS))
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .bg(rgb(palette.card))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.review.mode.submit_label.clone()),
+                        )
+                        .child(
+                            div()
+                                .px_2p5()
+                                .py_2()
+                                .rounded_lg()
+                                .bg(rgb(palette.surface))
+                                .child(render_comment_input(
+                                    modal,
+                                    |view, _, cx| view.submit(cx),
+                                    |view, _, cx| view.close_submit_modal(cx),
+                                    cx,
+                                )),
+                        )
+                        .when(!segments.is_empty(), |card| {
+                            card.child(render_segmented("event", segments, palette))
+                        })
+                        .children(self.error.clone().map(|text| {
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(palette.removed_text))
+                                .child(text)
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(render_small_button(
+                                    "submit-modal-cancel",
+                                    "Cancel",
+                                    palette,
+                                    cx.listener(|view, _, _, cx| view.close_submit_modal(cx)),
+                                ))
+                                .child(render_small_button(
+                                    "submit-modal-submit",
+                                    "Submit",
+                                    palette,
+                                    cx.listener(|view, _, _, cx| view.submit(cx)),
+                                )),
+                        ),
+                ),
+        )
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::{Write, stdout};
 use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -18,15 +17,14 @@ use crate::attention::{
     Attention, AttentionLevel, HunkScore, build_attention_scores, run_attention,
 };
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
-use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{
     DiffLine, FileDiff, Hunk, LineRef, expand_tabs, find_file_index, find_gap, find_line,
     get_line_position,
 };
 use crate::dim::Dimming;
 use crate::drafts::{
-    Drafts, describe_line, drop_changed_viewed, find_drafts_path, find_viewed_path, locate_comment,
-    read_drafts, read_viewed_files, remap_comments, write_drafts,
+    describe_line, drop_changed_viewed, find_drafts_path, find_viewed_path, locate_comment,
+    read_drafts, read_viewed_files, remap_comments,
 };
 use crate::highlight::{FileSpans, Highlighter, LineSpans};
 use crate::load::{Loaded, Preview, Review, Thread, load_review};
@@ -44,7 +42,6 @@ use crate::search_bar::{
 };
 use crate::settings::get_settings;
 use crate::sidebar::{TREE_WIDTH, render_diff_stat, render_sidebar_toggle};
-use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::{TreeNode, build_tree};
@@ -883,90 +880,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn choose_event(&mut self, event: usize, cx: &mut Context<Self>) {
-        self.selected_event = event;
-        cx.notify();
-    }
-
-    pub fn open_submit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_submit_modal("", window, cx);
-    }
-
-    pub fn show_submit_modal(
-        &mut self,
-        message: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.sending || self.pending_count() == 0 {
-            return;
-        }
-        let input = create_comment_input("Leave a comment (optional)", message, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx));
-        self.submit_modal = Some(input);
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn close_submit_modal(&mut self, cx: &mut Context<Self>) {
-        self.submit_modal = None;
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.sending || self.pending_count() == 0 {
-            return;
-        }
-        let body = self
-            .submit_modal
-            .as_ref()
-            .map(|modal| modal.read(cx).value().trim().to_string())
-            .filter(|body| !body.is_empty());
-        let comments = self.comments.iter().map(|(anchor, comment)| DraftComment {
-            path: &self.review.files[anchor.file].path,
-            lines: self.slice_lines(comment.start, *anchor),
-            body: &comment.body,
-        });
-        let replies = self
-            .replies
-            .iter()
-            .map(|(thread, body)| DraftReply { thread, body });
-        let event = self
-            .review
-            .mode
-            .events
-            .get(self.selected_event)
-            .map(String::as_str);
-        let payload = build_submission(event, body.as_deref(), comments, replies).to_string();
-        let sent_comments = self.comments.clone();
-        let sent_replies = self.replies.clone();
-        let Some(command) = self.commands.submit.clone() else {
-            println!("{payload}");
-            stdout().flush().ok();
-            if let Some(path) = self.drafts_path.as_deref() {
-                write_drafts(path, &Drafts::default());
-            }
-            cx.quit();
-            return;
-        };
-        self.sending = true;
-        self.save_drafts(cx);
-        self.error = None;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
-                .await;
-            view.update(cx, |view, cx| {
-                view.finish_submit(result, sent_comments, sent_replies, cx)
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
     fn start_attention(&mut self, cx: &mut Context<Self>) {
         if self.attention_started.is_some() {
             return;
@@ -1276,29 +1189,6 @@ impl ReviewView {
         rows
     }
 
-    fn finish_submit(
-        &mut self,
-        result: Result<String, String>,
-        sent_comments: BTreeMap<LineRef, Comment>,
-        sent_replies: BTreeMap<String, String>,
-        cx: &mut Context<Self>,
-    ) {
-        self.sending = false;
-        match result {
-            Ok(_) => {
-                self.comments
-                    .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
-                self.replies
-                    .retain(|thread, body| sent_replies.get(thread) != Some(body));
-                self.submit_modal = None;
-                self.save_drafts(cx);
-                cx.quit();
-            }
-            Err(error) => self.error = Some(error.into()),
-        }
-        cx.notify();
-    }
-
     fn apply_load(
         &mut self,
         result: Result<Loaded, String>,
@@ -1465,7 +1355,7 @@ pub fn render_comment_input(
         .child(render_input(input))
 }
 
-fn create_comment_input(
+pub fn create_comment_input(
     placeholder: &'static str,
     content: &str,
     window: &mut Window,
