@@ -23,7 +23,7 @@ Reply with raw JSON only: no markdown code fence, no prose, nothing else, in exa
 `path` and `hunk` identify a hunk as given below; `hunk` is its 0-based index within its file.
 ";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AttentionLevel {
     Medium,
     High,

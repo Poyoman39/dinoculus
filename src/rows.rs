@@ -29,7 +29,7 @@ const SIGN_WIDTH: f32 = 20.;
 const GUTTER_WIDTH: f32 = MARKER_WIDTH + 2. * NUMBER_WIDTH + SIGN_WIDTH;
 const LINE_HEIGHT: f32 = 20.;
 const NOTE_WIDTH: f32 = 720.;
-const ATTENTION_BAR_WIDTH: f32 = 4.;
+pub const ATTENTION_BAR_WIDTH: f32 = 4.;
 const ATTENTION_SEGMENTS: usize = 3;
 const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
 const PREVIEW_HEIGHT: f32 = 360.;
