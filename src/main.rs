@@ -3,11 +3,13 @@ mod badge;
 mod button;
 mod command;
 mod diff;
+mod diff_lines;
 mod dim;
 #[cfg(target_os = "macos")]
 mod dock_icon;
 mod drafts;
 mod highlight;
+mod inline_notes;
 mod load;
 mod loading;
 mod markdown;
@@ -35,8 +37,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use clap::error::ErrorKind;
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
 use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowHandle,
     WindowOptions, actions, point, px, size,
