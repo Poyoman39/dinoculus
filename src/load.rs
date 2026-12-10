@@ -118,7 +118,7 @@ pub fn build_local_changes_load(title: &str, diff: &str) -> Value {
         "mode": {
             "label": "Local changes",
             "accent": "violet",
-            "empty_hint": "Click a line to comment. Feedback prints to stdout.",
+            "empty_hint": "Click + next to a line to comment. Feedback prints to stdout.",
             "submit_label": "Send feedback",
             "events": []
         },
@@ -228,7 +228,7 @@ mod tests {
   "mode": {
     "label": "GitHub · #21815 by oziks",
     "accent": "green",
-    "empty_hint": "Click a line to comment. Comments become a GitHub review on #21815.",
+    "empty_hint": "Click + next to a line to comment. Comments become a GitHub review on #21815.",
     "submit_label": "Submit review",
     "events": ["COMMENT", "REQUEST_CHANGES"]
   },
@@ -260,7 +260,7 @@ mod tests {
             Mode {
                 label: "GitHub · #21815 by oziks".to_string(),
                 accent: "green".to_string(),
-                empty_hint: "Click a line to comment. Comments become a GitHub review on #21815."
+                empty_hint: "Click + next to a line to comment. Comments become a GitHub review on #21815."
                     .to_string(),
                 submit_label: "Submit review".to_string(),
                 events: vec!["COMMENT".to_string(), "REQUEST_CHANGES".to_string()],
