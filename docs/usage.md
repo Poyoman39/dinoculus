@@ -43,7 +43,7 @@ The comment editor offers [conventional comment](https://conventionalcomments.or
 
 ## Threads and replies
 
-Review threads appear under their lines and in the panel's Threads section. Cmd+Enter in a thread's Reply box saves a draft reply; drafts and replies go out together with the submit button.
+Review threads appear under their lines and in the panel's Threads section. Cmd+Enter in a thread's Reply box, or its Submit button, saves a draft reply; Resolve marks the thread, resolved when you submit; drafts and replies go out together with the submit button.
 
 ## Refresh
 
@@ -55,7 +55,7 @@ An install from the installer updates itself: a launch checks at most once a day
 
 The "Open in" button on a hovered diff line opens that file and line in your editor, run as `<editor command> <path>:<line>`.
 
-An "Attention" pill in the title strip, or `a`, runs the attention command: it scores each hunk by how much a reviewer's attention it deserves. Its stdin holds the hunks and the expected format; its stdout is `{"attention": [{ "path": "src/a.rs", "hunk": 0, "score": 0.8 }]}` (same shape as the load `attention` field). It runs without a timeout; the pill shows a spinner and the elapsed seconds meanwhile. Scores below 0.4 show nothing, 0.4 to below 0.7 a faint grey band at the left of the hunk and a faint mark in the diff scrollbar, 0.7 and up a stronger one. Hovering the band highlights it and shows its level and score. Its result replaces the current scores; a failure shows the first stderr line in the footer. A load or refresh resets the scores to the load ones. Without an attention command there is no pill.
+An "Attention" pill in the title strip, or `a`, runs the attention command: it scores each hunk by how much a reviewer's attention it deserves. Its stdin holds the hunks and the expected format; its stdout is `{"attention": [{ "path": "src/a.rs", "hunk": 0, "score": 0.8 }]}` (same shape as the load `attention` field). It runs without a timeout; the pill shows a spinner and the elapsed seconds meanwhile. Scores below 0.4 show nothing, 0.4 to below 0.7 a faint grey band at the left of the hunk and a faint mark in the diff scrollbar, 0.7 and up a stronger one; each file in the tree shows its highest level as a band too. Hovering the band highlights it and shows its level and score. Its result replaces the current scores; a failure shows the first stderr line in the footer. A load or refresh resets the scores to the load ones. Without an attention command there is no pill.
 
 ## Settings
 
