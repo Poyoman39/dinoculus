@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Write, stdout};
 use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
@@ -8,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ClipboardItem, Context, Div, Entity, FocusHandle,
+    Animation, AnimationExt, AnyElement, ClipboardItem, Context, Div, Entity, FocusHandle,
     Focusable, FontWeight, Image, ImageFormat, IntoElement, ListAlignment, ListOffset, ListState,
     MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle,
     SharedString, Styled, Subscription, Task, Window, div, img, list, prelude::*, px, rgb, rgba,
@@ -21,13 +20,13 @@ use crate::attention::{
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{
-    DiffLine, FileDiff, Hunk, LineRef, expand_tabs, find_file, find_file_index, find_gap,
-    find_line, get_line_position,
+    DiffLine, FileDiff, Hunk, LineRef, expand_tabs, find_file_index, find_gap, find_line,
+    get_line_position,
 };
 use crate::dim::Dimming;
 use crate::drafts::{
-    DraftLine, DraftPosition, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed,
-    write_drafts, write_viewed,
+    Drafts, describe_line, drop_changed_viewed, find_drafts_path, find_viewed_path, locate_comment,
+    read_drafts, read_viewed_files, remap_comments, write_drafts,
 };
 use crate::highlight::{FileSpans, Highlighter, LineSpans};
 use crate::load::{Loaded, Preview, Review, Thread, load_review};
@@ -236,8 +235,8 @@ pub struct ReviewView {
     pub search: SearchBar,
     focus_handle: FocusHandle,
     _focus_lost: Subscription,
-    drafts_path: Option<PathBuf>,
-    viewed_path: Option<PathBuf>,
+    pub drafts_path: Option<PathBuf>,
+    pub viewed_path: Option<PathBuf>,
     pub dimming: Dimming,
 }
 
@@ -267,18 +266,7 @@ impl ReviewView {
         let threads = place_threads(&review.files, threads, previous_replies, window, cx);
         let comments = BTreeMap::new();
         let viewed_path = find_viewed_path(commands.load.as_deref());
-        let viewed_files: HashSet<SharedString> = viewed_path
-            .as_deref()
-            .map(read_viewed)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(path, fingerprint)| (SharedString::from(path), fingerprint))
-            .filter(|(path, fingerprint)| {
-                find_file(&review.files, path)
-                    .is_some_and(|file| fingerprint_file(file) == *fingerprint)
-            })
-            .map(|(path, _)| path)
-            .collect();
+        let viewed_files = read_viewed_files(viewed_path.as_deref(), &review.files);
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
@@ -357,83 +345,6 @@ impl ReviewView {
             view.start_attention(cx);
         }
         view
-    }
-
-    fn restore_drafts(&mut self, drafts: Drafts, window: &mut Window, cx: &mut Context<Self>) {
-        let files = &self.review.files;
-        self.comments = drafts
-            .comments
-            .into_iter()
-            .filter_map(|draft| locate_comment(files, draft))
-            .collect();
-        self.replies = drafts
-            .replies
-            .into_iter()
-            .filter(|(id, _)| self.threads.iter().any(|placed| placed.thread.id == *id))
-            .collect();
-        let editor = drafts.editor.and_then(|draft| locate_comment(files, draft));
-        self.sync_rows();
-        if let Some((anchor, comment)) = editor {
-            self.show_editor(comment.start, anchor, &comment.body, window, cx);
-        }
-        if let Some(message) = drafts.message {
-            self.show_submit_modal(&message, window, cx);
-        }
-    }
-
-    fn save_drafts(&self, cx: &App) {
-        let Some(path) = self.drafts_path.as_deref() else {
-            return;
-        };
-        let files = &self.review.files;
-        let drafts = Drafts {
-            comments: self
-                .comments
-                .iter()
-                .filter_map(|(anchor, comment)| {
-                    describe_line(files, comment.start, *anchor, comment.body.clone())
-                })
-                .collect(),
-            replies: self.replies.clone(),
-            reply_boxes: self
-                .threads
-                .iter()
-                .map(|placed| {
-                    let panel = placed.reply.read(cx).text();
-                    let text = if panel.len() == 0 {
-                        placed.inline_reply.read(cx).text()
-                    } else {
-                        panel
-                    };
-                    (placed.thread.id.clone(), text.to_string())
-                })
-                .filter(|(_, text)| !text.is_empty())
-                .collect(),
-            editor: self.editor.as_ref().and_then(|editor| {
-                let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
-                let text = editor.input.read(cx).text();
-                describe_line(files, editor.start, editor.anchor, format!("{badge}{text}"))
-            }),
-            message: self
-                .submit_modal
-                .as_ref()
-                .map(|modal| modal.read(cx).text().to_string()),
-        };
-        write_drafts(path, &drafts);
-    }
-
-    fn save_viewed(&self) {
-        let Some(path) = self.viewed_path.as_deref() else {
-            return;
-        };
-        let viewed = self
-            .review
-            .files
-            .iter()
-            .filter(|file| self.viewed_files.contains(&file.path))
-            .map(|file| (file.path.to_string(), fingerprint_file(file)))
-            .collect();
-        write_viewed(path, &viewed);
     }
 
     /// Rounds the scroll to whole pixels so the first scroll does not redraw every glyph.
@@ -883,7 +794,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn show_editor(
+    pub fn show_editor(
         &mut self,
         start: LineRef,
         anchor: LineRef,
@@ -981,7 +892,12 @@ impl ReviewView {
         self.show_submit_modal("", window, cx);
     }
 
-    fn show_submit_modal(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show_submit_modal(
+        &mut self,
+        message: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.sending || self.pending_count() == 0 {
             return;
         }
@@ -1221,7 +1137,7 @@ impl ReviewView {
         self.close_editor(cx);
     }
 
-    fn sync_rows(&mut self) {
+    pub fn sync_rows(&mut self) {
         let rows = self.build_rows();
         let prefix = self
             .rows
@@ -1687,89 +1603,6 @@ fn thread_order(placed: &PlacedThread) -> (usize, &str, Option<LineRef>) {
     )
 }
 
-fn drop_changed_viewed(
-    viewed: &mut HashSet<SharedString>,
-    collapsed: &mut HashSet<SharedString>,
-    old_files: &[FileDiff],
-    new_files: &[FileDiff],
-) {
-    viewed.retain(|path| {
-        let unchanged = find_file(old_files, path)
-            .zip(find_file(new_files, path))
-            .is_some_and(|(old, new)| old == new);
-        if !unchanged {
-            collapsed.remove(path);
-        }
-        unchanged
-    });
-}
-
-fn fingerprint_file(file: &FileDiff) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    file.hash(&mut hasher);
-    hasher.finish()
-}
-
-fn remap_comments(
-    old_files: &[FileDiff],
-    new_files: &[FileDiff],
-    comments: BTreeMap<LineRef, Comment>,
-) -> BTreeMap<LineRef, Comment> {
-    comments
-        .into_iter()
-        .filter_map(|(anchor, comment)| {
-            describe_line(old_files, comment.start, anchor, comment.body)
-                .and_then(|draft| locate_comment(new_files, draft))
-        })
-        .collect()
-}
-
-fn describe_position(line: &DiffLine) -> Option<DraftPosition> {
-    let (side, line) = get_line_position(line);
-    Some(DraftPosition { side, line: line? })
-}
-
-fn describe_line(
-    files: &[FileDiff],
-    start: LineRef,
-    anchor: LineRef,
-    body: String,
-) -> Option<DraftLine> {
-    let file = &files[anchor.file];
-    let lines = &file.hunks[anchor.hunk].lines;
-    let DraftPosition { side, line } = describe_position(&lines[anchor.line])?;
-    let start = if start == anchor {
-        None
-    } else {
-        Some(describe_position(&lines[start.line])?)
-    };
-    Some(DraftLine {
-        path: file.path.to_string(),
-        side,
-        line,
-        start,
-        body,
-    })
-}
-
-fn locate_comment(files: &[FileDiff], draft: DraftLine) -> Option<(LineRef, Comment)> {
-    let file = find_file_index(files, &draft.path)?;
-    let anchor = find_line(files, file, draft.side, draft.line)?;
-    let start = draft
-        .start
-        .map_or(Some(anchor), |start| {
-            find_line(files, file, start.side, start.line)
-        })
-        .filter(|start| start.hunk == anchor.hunk && start.line <= anchor.line)?;
-    Some((
-        anchor,
-        Comment {
-            start,
-            body: draft.body,
-        },
-    ))
-}
-
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(trace) = &self.trace {
@@ -2071,47 +1904,4 @@ fn render_pill(palette: &Palette) -> gpui::Div {
         .border_color(rgb(palette.border))
         .text_color(rgb(palette.text))
         .text_size(px(11.))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::diff::parse_diff;
-
-    fn format_file_diff(path: &str, added: &str) -> String {
-        format!(
-            "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+{added}\n"
-        )
-    }
-
-    #[test]
-    fn drops_viewed_marks_of_changed_files_only() {
-        let old_files = parse_diff(
-            &[
-                format_file_diff("a.rs", "new"),
-                format_file_diff("b.rs", "new"),
-            ]
-            .concat(),
-        );
-        let new_files = parse_diff(
-            &[
-                format_file_diff("0.rs", "new"),
-                format_file_diff("a.rs", "new"),
-                format_file_diff("b.rs", "newer"),
-            ]
-            .concat(),
-        );
-        let mut viewed = HashSet::from([SharedString::from("a.rs"), SharedString::from("b.rs")]);
-        let mut collapsed = HashSet::from([
-            SharedString::from("0.rs"),
-            SharedString::from("a.rs"),
-            SharedString::from("b.rs"),
-        ]);
-        drop_changed_viewed(&mut viewed, &mut collapsed, &old_files, &new_files);
-        assert_eq!(viewed, HashSet::from([SharedString::from("a.rs")]));
-        assert_eq!(
-            collapsed,
-            HashSet::from([SharedString::from("0.rs"), SharedString::from("a.rs")])
-        );
-    }
 }
