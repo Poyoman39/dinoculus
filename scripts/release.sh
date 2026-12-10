@@ -22,7 +22,12 @@ git fetch -q origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "main is not in sync with origin/main" >&2; exit 1; }
 ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "tag $tag already exists" >&2; exit 1; }
 
-cargo clippy --quiet -- -D warnings
+toolchain=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+docker_rust=$(sed -n 's/^FROM rust:\([^-]*\)-.*$/\1/p' scripts/linux-build.Dockerfile)
+[ "$toolchain" = "$docker_rust" ] || { echo "scripts/linux-build.Dockerfile uses Rust $docker_rust but rust-toolchain.toml uses $toolchain" >&2; exit 1; }
+
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
 
 rm -rf target/distrib
 for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
