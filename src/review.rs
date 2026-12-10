@@ -5,16 +5,14 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, Div, Entity, FocusHandle, Focusable, IntoElement, ListAlignment, ListOffset,
-    ListState, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render,
-    ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, list, prelude::*, px, rgb,
+    Context, Div, Entity, FocusHandle, IntoElement, ListAlignment, ListOffset, ListState,
+    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle,
+    SharedString, Styled, Subscription, Task, Window, div, list, prelude::*, px, rgb,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
 use crate::attention::{HunkScore, build_attention_scores};
-use crate::diff::{
-    DiffLine, FileDiff, Hunk, LineRef, find_file_index, find_gap, find_line, get_line_position,
-};
+use crate::diff::{DiffLine, Hunk, LineRef, find_gap, get_line_position};
 use crate::dim::Dimming;
 use crate::drafts::{
     describe_line, drop_changed_viewed, find_drafts_path, find_viewed_path, locate_comment,
@@ -31,6 +29,7 @@ use crate::tree::TreeNode;
 use crate::{
     comments::{Comment, Editor},
     review_keys,
+    threads::{PlacedThread, place_threads},
     title_strip::format_window_title,
 };
 use crate::{
@@ -108,24 +107,6 @@ impl GapLines {
 pub enum Direction {
     Down,
     Up,
-}
-
-pub struct PlacedThread {
-    pub thread: Thread,
-    pub file: Option<usize>,
-    pub anchor: Option<LineRef>,
-    pub reply: Entity<InputState>,
-    pub inline_reply: Entity<InputState>,
-}
-
-impl PlacedThread {
-    pub fn get_reply(&self, inline: bool) -> &Entity<InputState> {
-        if inline {
-            &self.inline_reply
-        } else {
-            &self.reply
-        }
-    }
 }
 
 pub const PULSE_DURATION: Duration = Duration::from_millis(600);
@@ -534,80 +515,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn edit_reply(
-        &mut self,
-        thread: usize,
-        inline: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(placed) = self.threads.get(thread) else {
-            return;
-        };
-        let body = self.replies.remove(&placed.thread.id).unwrap_or_default();
-        let input = create_comment_input("Reply", &body, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx));
-        let Some(placed) = self.threads.get_mut(thread) else {
-            return;
-        };
-        let slot = if inline {
-            &mut placed.inline_reply
-        } else {
-            &mut placed.reply
-        };
-        *slot = input;
-        self.remeasure_rows();
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn delete_reply(&mut self, thread: usize, cx: &mut Context<Self>) {
-        let Some(placed) = self.threads.get(thread) else {
-            return;
-        };
-        self.replies.remove(&placed.thread.id);
-        self.remeasure_rows();
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn save_reply(
-        &mut self,
-        thread: usize,
-        inline: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(placed) = self.threads.get(thread) else {
-            return;
-        };
-        let input = placed.get_reply(inline).clone();
-        let body = input.read(cx).value().trim().to_string();
-        if body.is_empty() {
-            return;
-        }
-        self.replies.insert(placed.thread.id.clone(), body);
-        input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.remeasure_rows();
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn cancel_reply(
-        &mut self,
-        thread: usize,
-        inline: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(placed) = self.threads.get(thread) else {
-            return;
-        };
-        let input = placed.get_reply(inline).clone();
-        input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.save_drafts(cx);
-    }
-
     pub fn sync_rows(&mut self) {
         let rows = self.build_rows();
         let prefix = self
@@ -909,39 +816,6 @@ pub fn create_comment_input(
     input
 }
 
-fn place_threads(
-    files: &[FileDiff],
-    threads: Vec<Thread>,
-    mut previous_replies: HashMap<String, (Entity<InputState>, Entity<InputState>)>,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
-) -> Vec<PlacedThread> {
-    let mut placed: Vec<PlacedThread> = threads
-        .into_iter()
-        .map(|thread| {
-            let file = find_file_index(files, &thread.path);
-            let anchor = file
-                .zip(thread.line)
-                .and_then(|(file, line)| find_line(files, file, thread.side, line));
-            let (reply, inline_reply) = previous_replies.remove(&thread.id).unwrap_or_else(|| {
-                (
-                    create_comment_input("Reply", "", window, cx),
-                    create_comment_input("Reply", "", window, cx),
-                )
-            });
-            PlacedThread {
-                thread,
-                file,
-                anchor,
-                reply,
-                inline_reply,
-            }
-        })
-        .collect();
-    placed.sort_by(|a, b| thread_order(a).cmp(&thread_order(b)));
-    placed
-}
-
 fn split_gap(
     hunks: &[Hunk],
     source: Option<&FullSource>,
@@ -958,14 +832,6 @@ fn split_gap(
         hidden: top_end..bottom_start,
         bottom: bottom_start..range.end,
     })
-}
-
-fn thread_order(placed: &PlacedThread) -> (usize, &str, Option<LineRef>) {
-    (
-        placed.file.unwrap_or(usize::MAX),
-        &placed.thread.path,
-        placed.anchor,
-    )
 }
 
 impl Render for ReviewView {

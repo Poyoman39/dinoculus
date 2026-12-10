@@ -26,6 +26,7 @@ mod settings;
 mod sidebar;
 mod submit;
 mod theme;
+mod threads;
 mod title_strip;
 mod trace;
 mod tree;
