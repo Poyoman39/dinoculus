@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -21,18 +22,16 @@ pub fn run_shell(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .process_group(0)
         .spawn()
         .map_err(|error| format!("cannot run sh: {error}"))?;
     let pid = child.id();
-    let stdin = child.stdin.take();
-    let input = input.map(str::to_owned);
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        let input = input.to_owned();
+        thread::spawn(move || stdin.write_all(input.as_bytes()).ok());
+    }
     let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        if let (Some(mut stdin), Some(input)) = (stdin, input) {
-            stdin.write_all(input.as_bytes()).ok();
-        }
-        sender.send(child.wait_with_output()).ok()
-    });
+    thread::spawn(move || sender.send(child.wait_with_output()).ok());
     let received = match timeout {
         Some(limit) => receiver.recv_timeout(limit).ok(),
         None => receiver.recv().ok(),
@@ -49,11 +48,7 @@ pub fn run_shell(
         ),
         Some(Err(error)) => Err(format!("command failed: {error}")),
         None => {
-            Command::new("kill")
-                .arg("-9")
-                .arg(pid.to_string())
-                .status()
-                .ok();
+            unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
             Err(format!(
                 "command timed out after {}s",
                 timeout.unwrap_or_default().as_secs()
