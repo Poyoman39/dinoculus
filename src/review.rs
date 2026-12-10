@@ -23,9 +23,9 @@ use crate::load::{Loaded, Review, Thread, load_review};
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
 use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
-use crate::sidebar::build_file_tree;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
+use crate::tree_card::build_file_tree;
 use crate::{
     comments::{Comment, CommentEditor},
     review_keys,

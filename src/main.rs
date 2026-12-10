@@ -23,13 +23,13 @@ mod search;
 mod search_bar;
 mod selection;
 mod settings;
-mod sidebar;
 mod submit;
 mod theme;
 mod threads;
 mod title_strip;
 mod trace;
 mod tree;
+mod tree_card;
 mod update;
 
 use std::cell::Cell;
