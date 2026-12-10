@@ -17,7 +17,9 @@ use crate::button::{ButtonSize, render_button, render_divider};
 use crate::diff::{LineKind, find_old_line};
 use crate::highlight::Token;
 use crate::panel::{PanelItem, render_comment_actions};
-use crate::review::{Direction, EXPAND_STEP, LineRef, ReviewView, Row, render_comment_input};
+use crate::review::{
+    Direction, EXPAND_STEP, LineRef, ReviewView, Row, get_hunk_key, render_comment_input,
+};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;
 use crate::settings::get_settings;
@@ -303,7 +305,7 @@ impl ReviewView {
         file: usize,
         gap: usize,
         line: u32,
-        palette: &'static Palette,
+        palette: &Palette,
     ) -> AnyElement {
         let index = (line as usize).checked_sub(1);
         let source = self.full_sources.get(file).and_then(Option::as_ref);
@@ -345,7 +347,7 @@ impl ReviewView {
         &self,
         row: usize,
         anchor: LineRef,
-        palette: &'static Palette,
+        palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let line = self.diff_line(anchor);
@@ -722,7 +724,11 @@ impl ReviewView {
     ) -> Option<Stateful<Div>> {
         let key = (file, hunk);
         self.attention_scores.get(&key).map(|&scored| {
-            let hovered = self.attention_hovered.map(|(_, hunk)| hunk) == Some(key);
+            let hovered = self
+                .attention_hovered
+                .and_then(|hovered_row| self.rows.get(hovered_row).copied())
+                .and_then(get_hunk_key)
+                == Some(key);
             div()
                 .id(("attention-band", row))
                 .absolute()
@@ -736,12 +742,11 @@ impl ReviewView {
                     rgba(scored.level.to_rgba(palette.text_muted))
                 })
                 .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
-                    view.hover_attention(row, key, *hovered, cx)
+                    view.hover_attention(row, *hovered, cx)
                 }))
-                .when(
-                    self.attention_hovered.map(|(hovered_row, _)| hovered_row) == Some(row),
-                    |band| band.child(render_attention_tooltip(scored, palette)),
-                )
+                .when(self.attention_hovered == Some(row), |band| {
+                    band.child(render_attention_tooltip(scored, palette))
+                })
         })
     }
 

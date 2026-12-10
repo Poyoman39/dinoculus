@@ -57,6 +57,6 @@ pub fn run_shell(
     }
 }
 
-pub fn first_line(text: &str) -> Option<&str> {
+fn first_line(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find(|line| !line.is_empty())
 }

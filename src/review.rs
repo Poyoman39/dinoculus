@@ -108,6 +108,14 @@ pub fn line_anchor(row: &Row) -> Option<LineRef> {
     }
 }
 
+pub fn get_hunk_key(row: Row) -> Option<(usize, usize)> {
+    match row {
+        Row::Hunk(file, hunk) => Some((file, hunk)),
+        Row::Line(anchor) | Row::Comment(anchor) => Some((anchor.file, anchor.hunk)),
+        _ => None,
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Comment {
     pub start: LineRef,
@@ -178,6 +186,16 @@ pub struct PlacedThread {
     pub inline_reply: Entity<InputState>,
 }
 
+impl PlacedThread {
+    pub fn get_reply(&self, inline: bool) -> &Entity<InputState> {
+        if inline {
+            &self.inline_reply
+        } else {
+            &self.reply
+        }
+    }
+}
+
 pub struct ReviewView {
     pub commands: Commands,
     pub review: Review,
@@ -197,7 +215,7 @@ pub struct ReviewView {
     pub sending: bool,
     pub loading: bool,
     pub attention_scores: HashMap<(usize, usize), HunkScore>,
-    pub attention_hovered: Option<(usize, (usize, usize))>,
+    pub attention_hovered: Option<usize>,
     attention_started: Option<Instant>,
     pub selected_event: usize,
     pub error: Option<SharedString>,
@@ -207,7 +225,7 @@ pub struct ReviewView {
     pub collapsed_folders: HashSet<String>,
     pub collapsed_files: HashSet<SharedString>,
     pub viewed_files: HashSet<SharedString>,
-    pub tree_visible: bool,
+    tree_visible: bool,
     pub tree_scroll: ScrollHandle,
     scroll_drag: Option<ScrollDrag>,
     pub tree_width: f32,
@@ -342,7 +360,7 @@ impl ReviewView {
         view.remeasure_rows();
         view.restore_drafts(drafts, window, cx);
         if get_settings().attention_auto {
-            view.start_attention(window, cx);
+            view.start_attention(cx);
         }
         view
     }
@@ -607,11 +625,7 @@ impl ReviewView {
             .iter()
             .enumerate()
             .filter_map(|(index, row)| {
-                let key = match row {
-                    Row::Hunk(file, hunk) => Some((*file, *hunk)),
-                    Row::Line(anchor) | Row::Comment(anchor) => Some((anchor.file, anchor.hunk)),
-                    _ => None,
-                }?;
+                let key = get_hunk_key(*row)?;
                 self.attention_scores
                     .get(&key)
                     .map(|scored| (index, key, scored.level))
@@ -830,7 +844,7 @@ impl ReviewView {
         }
     }
 
-    pub fn extend_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    fn extend_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         if let Some(selection) = self.selection.as_mut().filter(|selection| {
             selection.end != anchor
                 && selection.origin.file == anchor.file
@@ -1021,7 +1035,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
         if self.sending || self.pending_count() == 0 {
             return;
         }
@@ -1046,7 +1060,8 @@ impl ReviewView {
             .get(self.selected_event)
             .map(String::as_str);
         let payload = build_submission(event, body.as_deref(), comments, replies).to_string();
-        let sent = (self.comments.clone(), self.replies.clone());
+        let sent_comments = self.comments.clone();
+        let sent_replies = self.replies.clone();
         let Some(command) = self.commands.submit.clone() else {
             println!("{payload}");
             stdout().flush().ok();
@@ -1059,19 +1074,21 @@ impl ReviewView {
         self.sending = true;
         self.save_drafts(cx);
         self.error = None;
-        cx.spawn_in(window, async move |view, cx| {
+        cx.spawn(async move |view, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
                 .await;
-            view.update(cx, |view, cx| view.finish_submit(result, sent, cx))
-                .ok();
+            view.update(cx, |view, cx| {
+                view.finish_submit(result, sent_comments, sent_replies, cx)
+            })
+            .ok();
         })
         .detach();
         cx.notify();
     }
 
-    pub fn start_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn start_attention(&mut self, cx: &mut Context<Self>) {
         if self.attention_started.is_some() {
             return;
         }
@@ -1081,7 +1098,7 @@ impl ReviewView {
         self.attention_started = Some(Instant::now());
         self.error = None;
         let files = self.review.files.clone();
-        cx.spawn_in(window, async move |view, cx| {
+        cx.spawn(async move |view, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { run_attention(command, &files) })
@@ -1105,17 +1122,13 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn hover_attention(
-        &mut self,
-        row: usize,
-        hunk: (usize, usize),
-        hovered: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn hover_attention(&mut self, row: usize, hovered: bool, cx: &mut Context<Self>) {
         let next = if hovered {
-            Some((row, hunk))
+            Some(row)
+        } else if self.attention_hovered == Some(row) {
+            None
         } else {
-            self.attention_hovered.filter(|current| current.0 != row)
+            self.attention_hovered
         };
         if next != self.attention_hovered {
             self.attention_hovered = next;
@@ -1167,8 +1180,8 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn delete_reply(&mut self, thread_id: &str, cx: &mut Context<Self>) {
-        self.replies.remove(thread_id);
+    pub fn delete_reply(&mut self, thread: usize, cx: &mut Context<Self>) {
+        self.replies.remove(&self.threads[thread].thread.id);
         self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
@@ -1176,16 +1189,18 @@ impl ReviewView {
 
     pub fn save_reply(
         &mut self,
-        thread_id: String,
-        input: &Entity<InputState>,
+        thread: usize,
+        inline: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let placed = &self.threads[thread];
+        let input = placed.get_reply(inline).clone();
         let body = input.read(cx).value().trim().to_string();
         if body.is_empty() {
             return;
         }
-        self.replies.insert(thread_id, body);
+        self.replies.insert(placed.thread.id.clone(), body);
         input.update(cx, |input, cx| input.set_value("", window, cx));
         self.remeasure_rows();
         self.save_drafts(cx);
@@ -1194,10 +1209,12 @@ impl ReviewView {
 
     pub fn cancel_reply(
         &mut self,
-        input: &Entity<InputState>,
+        thread: usize,
+        inline: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let input = self.threads[thread].get_reply(inline).clone();
         input.update(cx, |input, cx| input.set_value("", window, cx));
         self.save_drafts(cx);
     }
@@ -1371,7 +1388,8 @@ impl ReviewView {
     fn finish_submit(
         &mut self,
         result: Result<String, String>,
-        (sent_comments, sent_replies): (BTreeMap<LineRef, Comment>, BTreeMap<String, String>),
+        sent_comments: BTreeMap<LineRef, Comment>,
+        sent_replies: BTreeMap<String, String>,
         cx: &mut Context<Self>,
     ) {
         self.sending = false;
@@ -1401,7 +1419,7 @@ impl ReviewView {
             Ok(Loaded { review, threads }) => {
                 self.apply_review(review, threads, window, cx);
                 if get_settings().attention_auto {
-                    self.start_attention(window, cx);
+                    self.start_attention(cx);
                 }
             }
             Err(error) => self.error = Some(error.into()),
@@ -1869,9 +1887,7 @@ impl Render for ReviewView {
                     view.open_submit_modal(window, cx)
                 }))
                 .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
-                .on_action(cx.listener(|view, _: &StartAttention, window, cx| {
-                    view.start_attention(window, cx)
-                }))
+                .on_action(cx.listener(|view, _: &StartAttention, _, cx| view.start_attention(cx)))
                 .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selected_text(cx)))
             })
             .on_mouse_up(
@@ -2044,7 +2060,7 @@ impl ReviewView {
             .gap_1()
             .cursor_pointer()
             .hover(|style| style.border_color(rgb(palette.accent)))
-            .on_click(cx.listener(|view, _, window, cx| view.start_attention(window, cx)))
+            .on_click(cx.listener(|view, _, _, cx| view.start_attention(cx)))
             .child("Attention")
             .when_some(self.attention_started, |pill, started| {
                 pill.child(div().text_color(rgb(palette.accent)).with_animation(

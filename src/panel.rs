@@ -2,7 +2,7 @@ use std::iter::once;
 
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
-    Styled, div, prelude::*, px, rgb, rgba,
+    Stateful, Styled, div, prelude::*, px, rgb, rgba,
 };
 
 use crate::badge::render_comment_body;
@@ -40,11 +40,7 @@ impl ReviewView {
         }
     }
 
-    pub fn render_panel(
-        &self,
-        palette: &'static Palette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    pub fn render_panel(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let items = self.build_panel_items();
         div()
             .flex_none()
@@ -114,7 +110,7 @@ impl ReviewView {
         &self,
         index: usize,
         item: PanelItem,
-        palette: &'static Palette,
+        palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match item {
@@ -286,21 +282,13 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let thread_id = placed.thread.id.clone();
         if let Some(body) = self.replies.get(&placed.thread.id) {
-            return self.render_draft_reply(thread, thread_id, body, inline, palette, cx);
+            return self.render_draft_reply(thread, body, inline, palette, cx);
         }
-        let reply = if inline {
-            &placed.inline_reply
-        } else {
-            &placed.reply
-        };
-        let saved = reply.clone();
-        let cancelled = reply.clone();
         render_comment_input(
-            reply,
-            move |view, window, cx| view.save_reply(thread_id.clone(), &saved, window, cx),
-            move |view, window, cx| view.cancel_reply(&cancelled, window, cx),
+            placed.get_reply(inline),
+            move |view, window, cx| view.save_reply(thread, inline, window, cx),
+            move |view, window, cx| view.cancel_reply(thread, inline, window, cx),
             cx,
         )
         .into_any_element()
@@ -309,7 +297,6 @@ impl ReviewView {
     fn render_draft_reply(
         &self,
         thread: usize,
-        thread_id: String,
         body: &str,
         inline: bool,
         palette: &Palette,
@@ -351,13 +338,13 @@ impl ReviewView {
                         "delete-reply",
                         "Delete",
                         palette,
-                        cx.listener(move |view, _, _, cx| view.delete_reply(&thread_id, cx)),
+                        cx.listener(move |view, _, _, cx| view.delete_reply(thread, cx)),
                     )),
             )
             .into_any_element()
     }
 
-    fn render_footer(&self, palette: &'static Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_footer(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.review.mode.colors(palette);
         let count = self.pending_count();
         let enabled = !self.sending && count > 0;
@@ -409,9 +396,9 @@ impl ReviewView {
 
     pub fn render_submit_modal(
         &self,
-        palette: &'static Palette,
+        palette: &Palette,
         cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
+    ) -> Option<Stateful<Div>> {
         let modal = self.submit_modal.as_ref()?;
         let segments: Vec<Segment> = self
             .review
@@ -462,7 +449,7 @@ impl ReviewView {
                                 .bg(rgb(palette.surface))
                                 .child(render_comment_input(
                                     modal,
-                                    |view, window, cx| view.submit(window, cx),
+                                    |view, _, cx| view.submit(cx),
                                     |view, _, cx| view.close_submit_modal(cx),
                                     cx,
                                 )),
@@ -491,7 +478,7 @@ impl ReviewView {
                                     "submit-modal-submit",
                                     "Submit",
                                     palette,
-                                    cx.listener(|view, _, window, cx| view.submit(window, cx)),
+                                    cx.listener(|view, _, _, cx| view.submit(cx)),
                                 )),
                         ),
                 ),

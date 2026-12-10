@@ -53,7 +53,7 @@ pub struct Palette {
     pub syntax_operator: u32,
 }
 
-pub const DARK: Palette = Palette {
+const DARK: Palette = Palette {
     window: 0x1f1f22,
     card: 0x151517,
     surface: 0x1c1c1e,
@@ -103,7 +103,7 @@ pub const DARK: Palette = Palette {
     syntax_operator: 0x86cccc,
 };
 
-pub const LIGHT: Palette = Palette {
+const LIGHT: Palette = Palette {
     window: 0xececee,
     card: 0xffffff,
     surface: 0xf5f5f7,

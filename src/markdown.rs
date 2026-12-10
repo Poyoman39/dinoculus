@@ -11,7 +11,7 @@ use crate::theme::{self, MONO_FONT, Palette};
 type Events<'a> = Peekable<TextMergeStream<'a, Parser<'a>>>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct SpanStyle {
+struct SpanStyle {
     pub strong: bool,
     pub emphasis: bool,
     pub code: bool,
@@ -19,13 +19,13 @@ pub struct SpanStyle {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Span {
+struct Span {
     pub text: String,
     pub style: SpanStyle,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Block {
+enum Block {
     Paragraph(Vec<Span>),
     Code(String),
     List {
@@ -53,7 +53,7 @@ impl RenderOnce for Markdown {
     }
 }
 
-pub fn parse_markdown(text: &str) -> Vec<Block> {
+fn parse_markdown(text: &str) -> Vec<Block> {
     parse_blocks(&mut TextMergeStream::new(Parser::new(text)).peekable())
 }
 

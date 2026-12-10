@@ -64,11 +64,7 @@ pub struct Segment {
     pub on_click: ClickHandler,
 }
 
-pub fn render_segmented(
-    id: &'static str,
-    segments: Vec<Segment>,
-    palette: &Palette,
-) -> impl IntoElement {
+pub fn render_segmented(id: &'static str, segments: Vec<Segment>, palette: &Palette) -> Div {
     let count = segments.len();
     div()
         .flex_none()
