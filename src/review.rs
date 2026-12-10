@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::{Range, RangeInclusive};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
@@ -16,16 +16,15 @@ use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 use crate::attention::{HunkScore, build_attention_scores};
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::diff::{
-    DiffLine, FileDiff, Hunk, LineRef, expand_tabs, find_file_index, find_gap, find_line,
-    get_line_position,
+    DiffLine, FileDiff, Hunk, LineRef, find_file_index, find_gap, find_line, get_line_position,
 };
 use crate::dim::Dimming;
 use crate::drafts::{
     describe_line, drop_changed_viewed, find_drafts_path, find_viewed_path, locate_comment,
     read_drafts, read_viewed_files, remap_comments,
 };
-use crate::highlight::{FileSpans, Highlighter, LineSpans};
-use crate::load::{Loaded, Preview, Review, Thread, load_review};
+use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
+use crate::load::{Loaded, Review, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
     self, CommentLine, Copy, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
@@ -131,11 +130,6 @@ impl TextSelection {
     fn order(self) -> ((LineRef, usize), (LineRef, usize)) {
         (self.origin.min(self.head), self.origin.max(self.head))
     }
-}
-
-pub struct FullSource {
-    pub lines: Vec<SharedString>,
-    pub spans: Option<Vec<LineSpans>>,
 }
 
 #[derive(Default)]
@@ -1331,63 +1325,6 @@ fn place_threads(
         .collect();
     placed.sort_by(|a, b| thread_order(a).cmp(&thread_order(b)));
     placed
-}
-
-fn spawn_highlighting(
-    files: Arc<[FileDiff]>,
-    sources: Arc<[Option<Preview>]>,
-    cx: &mut Context<ReviewView>,
-) -> Task<()> {
-    cx.spawn(async move |view, cx| {
-        let background = cx.background_executor().clone();
-        let highlighter = Arc::new(background.spawn(async { Highlighter::load() }).await);
-        for file in 0..files.len() {
-            let highlighter = highlighter.clone();
-            let diffs = files.clone();
-            let sources = sources.clone();
-            let (spans, full_source) = background
-                .spawn(async move {
-                    let diff = &diffs[file];
-                    let source = sources[file].as_ref().filter(|_| !diff.hunks.is_empty());
-                    let old = source.and_then(|source| read_source(source.old.as_deref()));
-                    let new = source.and_then(|source| read_source(source.new.as_deref()));
-                    let (spans, source_spans) = highlighter
-                        .highlight_file(diff, old.as_deref(), new.as_deref())
-                        .map_or((None, None), |highlighted| {
-                            (Some(highlighted.hunks), highlighted.source)
-                        });
-                    let full_source = new.map(|content| FullSource {
-                        lines: content
-                            .lines()
-                            .map(|line| SharedString::from(line.to_string()))
-                            .collect(),
-                        spans: source_spans,
-                    });
-                    (spans, full_source)
-                })
-                .await;
-            let stored = view.update(cx, |view, cx| {
-                if spans.is_some() {
-                    view.highlights[file] = spans;
-                    cx.notify();
-                }
-                if full_source.is_some() {
-                    view.full_sources[file] = full_source;
-                    view.sync_rows();
-                    cx.notify();
-                }
-            });
-            if stored.is_err() {
-                return;
-            }
-        }
-    })
-}
-
-fn read_source(path: Option<&Path>) -> Option<String> {
-    std::fs::read_to_string(path?)
-        .ok()
-        .map(|content| expand_tabs(&content))
 }
 
 fn split_gap(
