@@ -370,54 +370,11 @@ impl ReviewView {
             ),
         };
         let on_cursor = self.cursor == Some(anchor);
-        let words = line.changes.iter().map(|range| {
-            (
-                range.clone(),
-                HighlightStyle {
-                    background_color: Some(rgba(word_background).into()),
-                    ..HighlightStyle::default()
-                },
-            )
-        });
-        let spans = combine_highlights(style_tokens(self.line_spans(anchor), palette), words);
         let line_matches = find_line_matches(&self.search.matches, anchor);
-        let marks = self.search.matches[line_matches.clone()]
-            .iter()
-            .zip(line_matches.clone())
-            .map(|(occurrence, index)| {
-                let color = if index == self.search.current {
-                    palette.search_current
-                } else {
-                    palette.search_match
-                };
-                (
-                    occurrence.range.clone(),
-                    HighlightStyle {
-                        background_color: Some(rgba(color).into()),
-                        ..HighlightStyle::default()
-                    },
-                )
-            });
-        let selection = self
-            .find_selected_range(anchor)
-            .filter(|range| !range.is_empty())
-            .map(|range| {
-                (
-                    range,
-                    HighlightStyle {
-                        background_color: Some(rgba(palette.accent_subtle).into()),
-                        ..HighlightStyle::default()
-                    },
-                )
-            });
-        let text = StyledText::new(line.text.clone());
-        let layout = text.layout().clone();
+        let highlighted =
+            self.build_line_text(anchor, word_background, line_matches.clone(), palette);
+        let layout = highlighted.layout().clone();
         let press_layout = layout.clone();
-        let highlighted = if line_matches.is_empty() && selection.is_none() {
-            text.with_highlights(spans)
-        } else {
-            text.with_highlights(combine_highlights(spans, marks.chain(selection)))
-        };
         let selected = self
             .find_selected_lines()
             .is_some_and(|lines| lines.contains(&anchor));
@@ -497,29 +454,43 @@ impl ReviewView {
                     )
                     .child(highlighted),
             )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right(px(SCROLLBAR_GUTTER))
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .invisible()
-                    .group_hover("line", |style| style.visible())
-                    .child(
-                        render_button(("open-line", row), ButtonSize::Small, true, palette)
-                            .h(px(16.))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                cx.stop_propagation();
-                                view.cancel_selection(cx);
-                                view.release_text_selection();
-                                view.open_in_editor(anchor, cx);
-                            }))
-                            .child(format!("Open in {}", get_settings().editor)),
-                    ),
-            )
+            .child(render_open_button(row, anchor, palette, cx))
             .into_any_element()
+    }
+
+    fn build_line_text(
+        &self,
+        anchor: LineRef,
+        word_background: u32,
+        line_matches: Range<usize>,
+        palette: &Palette,
+    ) -> StyledText {
+        let line = self.diff_line(anchor);
+        let words = line
+            .changes
+            .iter()
+            .map(|range| to_background_highlight(range.clone(), word_background));
+        let spans = combine_highlights(style_tokens(self.line_spans(anchor), palette), words);
+        let selection = self
+            .find_selected_range(anchor)
+            .filter(|range| !range.is_empty())
+            .map(|range| to_background_highlight(range, palette.accent_subtle));
+        let text = StyledText::new(line.text.clone());
+        if line_matches.is_empty() && selection.is_none() {
+            return text.with_highlights(spans);
+        }
+        let marks = self.search.matches[line_matches.clone()]
+            .iter()
+            .zip(line_matches)
+            .map(|(occurrence, index)| {
+                let color = if index == self.search.current {
+                    palette.search_current
+                } else {
+                    palette.search_match
+                };
+                to_background_highlight(occurrence.range.clone(), color)
+            });
+        text.with_highlights(combine_highlights(spans, marks.chain(selection)))
     }
 
     fn line_spans(&self, anchor: LineRef) -> &[(Range<usize>, Token)] {
@@ -996,6 +967,44 @@ fn render_marker(
             view.cancel_selection(cx);
             view.reveal_card(target, cx);
         }))
+}
+
+fn render_open_button(
+    row: usize,
+    anchor: LineRef,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> impl IntoElement {
+    div()
+        .absolute()
+        .top_0()
+        .right(px(SCROLLBAR_GUTTER))
+        .h_full()
+        .flex()
+        .items_center()
+        .invisible()
+        .group_hover("line", |style| style.visible())
+        .child(
+            render_button(("open-line", row), ButtonSize::Small, true, palette)
+                .h(px(16.))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.cancel_selection(cx);
+                    view.release_text_selection();
+                    view.open_in_editor(anchor, cx);
+                }))
+                .child(format!("Open in {}", get_settings().editor)),
+        )
+}
+
+fn to_background_highlight(range: Range<usize>, color: u32) -> (Range<usize>, HighlightStyle) {
+    (
+        range,
+        HighlightStyle {
+            background_color: Some(rgba(color).into()),
+            ..HighlightStyle::default()
+        },
+    )
 }
 
 fn style_tokens(

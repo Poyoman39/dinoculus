@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, div,
-    prelude::*, px, rgb, rgba,
+    AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Stateful,
+    Styled, div, prelude::*, px, rgb, rgba,
 };
 
 use crate::diff::FileStatus;
@@ -68,85 +68,104 @@ impl ReviewView {
                 name,
                 path,
                 collapsed,
-            } => {
-                let folder_path = path.to_string();
-                base.h(px(FOLDER_ROW_HEIGHT))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(palette.text_muted))
-                    .hover(|style| style.text_color(rgb(palette.text)))
-                    .on_click(
-                        cx.listener(move |view, _, _, cx| view.toggle_folder(&folder_path, cx)),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .justify_center()
-                            .w(px(INDENT))
-                            .text_color(rgb(palette.text_faint))
-                            .text_size(px(15.))
-                            .child(if collapsed { "▸" } else { "▾" }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(SharedString::from(name.to_string())),
-                    )
-                    .into_any_element()
-            }
+            } => render_folder_row(base, name, path, collapsed, palette, cx),
             TreeEntry::File { name, file } => {
-                let diff = &self.review.files[file];
-                let viewed = self.viewed_files.contains(&diff.path);
-                base.h(px(FILE_ROW_HEIGHT))
-                    .text_size(px(13.))
-                    .text_color(rgb(palette.text))
-                    .map(|row| {
-                        if current == Some(file) {
-                            row.bg(rgb(palette.pill_selected))
-                                .border_color(rgb(palette.pill_border))
-                        } else {
-                            row.hover(|style| style.bg(rgb(palette.pill_hover)))
-                        }
-                    })
-                    .on_click(cx.listener(move |view, _, _, cx| view.reveal_file(file, cx)))
-                    .when(viewed, |row| row.opacity(VIEWED_OPACITY))
-                    .child(render_status_mark(diff.status, palette))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .pl_1p5()
-                            .truncate()
-                            .child(SharedString::from(name.to_string())),
-                    )
-                    .when(viewed, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .pl_2()
-                                .text_size(px(11.))
-                                .text_color(rgb(palette.text_muted))
-                                .child("✓"),
-                        )
-                    })
-                    .when(!diff.binary, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .flex()
-                                .gap_1()
-                                .pl_2()
-                                .text_size(px(11.))
-                                .children(render_diff_stat(diff.added, diff.removed, palette)),
-                        )
-                    })
-                    .into_any_element()
+                self.render_file_row(base, name, file, current, palette, cx)
             }
         }
     }
+
+    fn render_file_row(
+        &self,
+        base: Stateful<Div>,
+        name: &str,
+        file: usize,
+        current: Option<usize>,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let diff = &self.review.files[file];
+        let viewed = self.viewed_files.contains(&diff.path);
+        base.h(px(FILE_ROW_HEIGHT))
+            .text_size(px(13.))
+            .text_color(rgb(palette.text))
+            .map(|row| {
+                if current == Some(file) {
+                    row.bg(rgb(palette.pill_selected))
+                        .border_color(rgb(palette.pill_border))
+                } else {
+                    row.hover(|style| style.bg(rgb(palette.pill_hover)))
+                }
+            })
+            .on_click(cx.listener(move |view, _, _, cx| view.reveal_file(file, cx)))
+            .when(viewed, |row| row.opacity(VIEWED_OPACITY))
+            .child(render_status_mark(diff.status, palette))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pl_1p5()
+                    .truncate()
+                    .child(SharedString::from(name.to_string())),
+            )
+            .when(viewed, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .pl_2()
+                        .text_size(px(11.))
+                        .text_color(rgb(palette.text_muted))
+                        .child("✓"),
+                )
+            })
+            .when(!diff.binary, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .gap_1()
+                        .pl_2()
+                        .text_size(px(11.))
+                        .children(render_diff_stat(diff.added, diff.removed, palette)),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+fn render_folder_row(
+    base: Stateful<Div>,
+    name: &str,
+    path: &str,
+    collapsed: bool,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> AnyElement {
+    let folder_path = path.to_string();
+    base.h(px(FOLDER_ROW_HEIGHT))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(palette.text_muted))
+        .hover(|style| style.text_color(rgb(palette.text)))
+        .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(&folder_path, cx)))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .w(px(INDENT))
+                .text_color(rgb(palette.text_faint))
+                .text_size(px(15.))
+                .child(if collapsed { "▸" } else { "▾" }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(name.to_string())),
+        )
+        .into_any_element()
 }
 
 pub fn render_sidebar_toggle(

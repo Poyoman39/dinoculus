@@ -287,64 +287,74 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let thread_id = placed.thread.id.clone();
-        match self.replies.get(&placed.thread.id) {
-            Some(body) => div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .px_2()
-                .py_1p5()
-                .rounded_md()
-                .bg(rgb(palette.inset))
-                .border_l_2()
-                .border_color(rgb(self.review.mode.colors(palette).accent))
-                .child(render_message_header(
-                    self.review
-                        .viewer
-                        .clone()
-                        .unwrap_or_else(|| "You".to_string())
-                        .into(),
-                    "Draft".into(),
-                    palette,
-                ))
-                .child(render_comment_body(body, div()))
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .child(render_small_button(
-                            "edit-reply",
-                            "Edit",
-                            palette,
-                            cx.listener(move |view, _, window, cx| {
-                                view.edit_reply(thread, inline, window, cx)
-                            }),
-                        ))
-                        .child(render_small_button(
-                            "delete-reply",
-                            "Delete",
-                            palette,
-                            cx.listener(move |view, _, _, cx| view.delete_reply(&thread_id, cx)),
-                        )),
-                )
-                .into_any_element(),
-            None => {
-                let reply = if inline {
-                    &placed.inline_reply
-                } else {
-                    &placed.reply
-                };
-                let saved = reply.clone();
-                let cancelled = reply.clone();
-                render_comment_input(
-                    reply,
-                    move |view, window, cx| view.save_reply(thread_id.clone(), &saved, window, cx),
-                    move |view, window, cx| view.cancel_reply(&cancelled, window, cx),
-                    cx,
-                )
-                .into_any_element()
-            }
+        if let Some(body) = self.replies.get(&placed.thread.id) {
+            return self.render_draft_reply(thread, thread_id, body, inline, palette, cx);
         }
+        let reply = if inline {
+            &placed.inline_reply
+        } else {
+            &placed.reply
+        };
+        let saved = reply.clone();
+        let cancelled = reply.clone();
+        render_comment_input(
+            reply,
+            move |view, window, cx| view.save_reply(thread_id.clone(), &saved, window, cx),
+            move |view, window, cx| view.cancel_reply(&cancelled, window, cx),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn render_draft_reply(
+        &self,
+        thread: usize,
+        thread_id: String,
+        body: &str,
+        inline: bool,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_2()
+            .py_1p5()
+            .rounded_md()
+            .bg(rgb(palette.inset))
+            .border_l_2()
+            .border_color(rgb(self.review.mode.colors(palette).accent))
+            .child(render_message_header(
+                self.review
+                    .viewer
+                    .clone()
+                    .unwrap_or_else(|| "You".to_string())
+                    .into(),
+                "Draft".into(),
+                palette,
+            ))
+            .child(render_comment_body(body, div()))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(render_small_button(
+                        "edit-reply",
+                        "Edit",
+                        palette,
+                        cx.listener(move |view, _, window, cx| {
+                            view.edit_reply(thread, inline, window, cx)
+                        }),
+                    ))
+                    .child(render_small_button(
+                        "delete-reply",
+                        "Delete",
+                        palette,
+                        cx.listener(move |view, _, _, cx| view.delete_reply(&thread_id, cx)),
+                    )),
+            )
+            .into_any_element()
     }
 
     fn render_footer(&self, palette: &'static Palette, cx: &mut Context<Self>) -> impl IntoElement {
