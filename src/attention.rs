@@ -18,7 +18,7 @@ struct AttentionOutput {
 }
 
 const PROMPT: &str = "You help a human review a code diff. Score each hunk below from 0 to 1 by how much of a human reviewer's attention it deserves: 1 = risky or subtle, read it carefully; 0 = trivial or mechanical.
-Reply with JSON only, nothing else, in exactly this format:
+Reply with raw JSON only: no markdown code fence, no prose, nothing else, in exactly this format:
 {\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8}]}
 `path` and `hunk` identify a hunk as given below; `hunk` is its 0-based index within its file.
 ";
@@ -93,11 +93,36 @@ pub fn build_attention_scores(
 }
 
 pub fn run_attention(command: &str, files: &[FileDiff]) -> Result<Vec<Attention>, String> {
-    run_shell(command, Some(&build_attention_prompt(files)), None).and_then(|output| {
-        serde_json::from_str::<AttentionOutput>(output.trim())
-            .map(|parsed| parsed.attention)
-            .map_err(|error| format!("unexpected attention output: {error}"))
-    })
+    run_shell(command, Some(&build_attention_prompt(files)), None)
+        .and_then(|output| parse_attention_output(&output))
+}
+
+fn parse_attention_output(output: &str) -> Result<Vec<Attention>, String> {
+    let trimmed = output.trim();
+    let parse = |text: &str| serde_json::from_str::<AttentionOutput>(text.trim());
+    parse(trimmed)
+        .or_else(|error| {
+            [extract_fenced_block(trimmed), extract_braced_span(trimmed)]
+                .into_iter()
+                .flatten()
+                .find_map(|candidate| parse(candidate).ok())
+                .ok_or(error)
+        })
+        .map(|parsed| parsed.attention)
+        .map_err(|error| format!("unexpected attention output: {error}"))
+}
+
+fn extract_fenced_block(text: &str) -> Option<&str> {
+    let opening = text.find("```")?;
+    let after_opening = &text[opening + 3..];
+    let body = &after_opening[after_opening.find('\n')? + 1..];
+    body.find("```").map(|closing| &body[..closing])
+}
+
+fn extract_braced_span(text: &str) -> Option<&str> {
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    (start < end).then(|| &text[start..=end])
 }
 
 fn build_attention_prompt(files: &[FileDiff]) -> String {
@@ -127,4 +152,30 @@ fn format_hunk(path: &str, index: usize, hunk: &Hunk) -> String {
         })
         .collect();
     format!("\npath: {path}\nhunk: {index}\n{}\n{lines}", hunk.header)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build_expected() -> Vec<Attention> {
+        vec![Attention { path: "src/a.rs".to_string(), hunk: 0, score: 0.8 }]
+    }
+
+    #[test]
+    fn parses_fenced_json_with_tag_and_prose() {
+        let output = "Here you go:\n```json\n{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8}]}\n```\nDone.";
+        assert_eq!(parse_attention_output(output), Ok(build_expected()));
+    }
+
+    #[test]
+    fn parses_fenced_json_without_tag() {
+        let output = "```\n{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8}]}\n```";
+        assert_eq!(parse_attention_output(output), Ok(build_expected()));
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(parse_attention_output("no json here").is_err());
+    }
 }
