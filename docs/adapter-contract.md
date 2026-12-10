@@ -14,7 +14,7 @@ dinoculus
 
 Commands run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
 
-- `--load` + `--submit`: the window stays open; Send feedback runs `--submit`, several times if needed.
+- `--load` + `--submit`: Send feedback runs `--submit`; dinoculus exits 0 once it succeeds, and the window stays open on failure.
 - `--load` alone: one-shot (see below).
 - `--submit` without `--load`, or `<file>` with `--load` → usage on stderr, exit 2.
 - No arguments, stdin a TTY or empty, inside a git working tree: the load command is `'<dinoculus exe>' git-diff`, one-shot. Outside a repo → usage on stderr, exit 2.
@@ -109,7 +109,7 @@ Run on Submit in the submit modal (without `--submit`, see one-shot in [Launch](
 - `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. For a comment on a range of lines, `line`/`side` are its last line. `quote` = the line's text as shown (tabs expanded to four spaces, not collapsed); for a range, the lines' texts joined with `\n`. `body` raw.
 - `comments[].start_side`/`start_line`: the first line of a range, same rules as `side`/`line` (a range may start on LEFT and end on RIGHT). Absent for a single-line comment.
 - `replies`: thread replies typed in the thread cards (Cmd+Enter in a reply box saves a draft reply, shown under the thread with Edit/Delete).
-- Exit 0 → first non-empty stdout line shown as status in the footer, all sent drafts and replies cleared, then `--load` is rerun.
+- Exit 0 → sent drafts and replies cleared, then dinoculus exits 0.
 - Exit ≠ 0 → first non-empty stderr line shown in the footer, drafts kept.
 
 [Back to the README](../README.md)

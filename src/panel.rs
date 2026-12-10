@@ -394,7 +394,6 @@ impl ReviewView {
             self.review.mode.submit_label.clone()
         };
         let status = self.status.as_ref().map(|status| match status {
-            Status::Sent(text) => (palette.text_muted, text.clone()),
             Status::Failed(text) => (palette.removed_text, text.clone()),
         });
         div()
