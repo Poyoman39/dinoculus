@@ -3,19 +3,17 @@ use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, ClipboardItem, Context, Div, Entity, FocusHandle,
-    Focusable, FontWeight, Image, ImageFormat, IntoElement, ListAlignment, ListOffset, ListState,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle,
-    SharedString, Styled, Subscription, Task, Window, div, img, list, prelude::*, px, rgb, rgba,
+    AnyElement, ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Image,
+    ImageFormat, IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled,
+    Subscription, Task, Window, div, img, list, prelude::*, px, rgb, rgba,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
-use crate::attention::{
-    Attention, AttentionLevel, HunkScore, build_attention_scores, run_attention,
-};
+use crate::attention::{HunkScore, build_attention_scores};
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::diff::{
     DiffLine, FileDiff, Hunk, LineRef, expand_tabs, find_file_index, find_gap, find_line,
@@ -52,8 +50,6 @@ const DIFF_MIN_WIDTH: f32 = 320.;
 const REVEAL_CONTEXT_ROWS: usize = 4;
 pub const EXPAND_STEP: u32 = 20;
 const COMMENT_MAX_ROWS: usize = 12;
-const SPINNER_FRAMES: [&str; 4] = ["◐", "◓", "◑", "◒"];
-
 #[derive(Clone, Copy)]
 enum ResizedCard {
     Tree,
@@ -206,7 +202,7 @@ pub struct ReviewView {
     pub loading: bool,
     pub attention_scores: HashMap<(usize, usize), HunkScore>,
     pub attention_hovered: Option<usize>,
-    attention_started: Option<Instant>,
+    pub attention_started: Option<Instant>,
     pub selected_event: usize,
     pub error: Option<SharedString>,
     pub threads: Vec<PlacedThread>,
@@ -501,31 +497,6 @@ impl ReviewView {
         } else {
             self.release_scrollbar(cx);
         }
-    }
-
-    fn build_attention_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
-        let total = self.rows.len().max(1) as f32;
-        let scored: Vec<(usize, (usize, usize), AttentionLevel)> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| {
-                let key = get_hunk_key(*row)?;
-                self.attention_scores
-                    .get(&key)
-                    .map(|scored| (index, key, scored.level))
-            })
-            .collect();
-        scored
-            .chunk_by(|previous, next| previous.1 == next.1)
-            .filter_map(|chunk| Some((chunk.first()?, chunk.last()?)))
-            .map(|((start, _, level), (end, _, _))| {
-                (
-                    *start as f32 / total..(*end + 1) as f32 / total,
-                    level.to_rgba(palette.text_muted),
-                )
-            })
-            .collect()
     }
 
     fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
@@ -878,54 +849,6 @@ impl ReviewView {
             .ok();
         }));
         cx.notify();
-    }
-
-    fn start_attention(&mut self, cx: &mut Context<Self>) {
-        if self.attention_started.is_some() {
-            return;
-        }
-        let Some(command) = get_settings().attention_command.as_deref() else {
-            return;
-        };
-        self.attention_started = Some(Instant::now());
-        self.error = None;
-        let files = self.review.files.clone();
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { run_attention(command, &files) })
-                .await;
-            view.update(cx, |view, cx| view.finish_attention(result, cx))
-                .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn finish_attention(&mut self, result: Result<Vec<Attention>, String>, cx: &mut Context<Self>) {
-        self.attention_started = None;
-        match result {
-            Ok(attention) => {
-                self.attention_scores = build_attention_scores(&self.review.files, &attention);
-                self.attention_hovered = None;
-            }
-            Err(error) => self.error = Some(error.into()),
-        }
-        cx.notify();
-    }
-
-    pub fn hover_attention(&mut self, row: usize, hovered: bool, cx: &mut Context<Self>) {
-        let next = if hovered {
-            Some(row)
-        } else if self.attention_hovered == Some(row) {
-            None
-        } else {
-            self.attention_hovered
-        };
-        if next != self.attention_hovered {
-            self.attention_hovered = next;
-            cx.notify();
-        }
     }
 
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1757,33 +1680,9 @@ impl ReviewView {
             )
             .children(render_diff_stat(added, removed, palette))
     }
-
-    fn render_attention_pill(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        render_pill(palette)
-            .id("attention")
-            .flex()
-            .items_center()
-            .gap_1()
-            .cursor_pointer()
-            .hover(|style| style.border_color(rgb(palette.accent)))
-            .on_click(cx.listener(|view, _, _, cx| view.start_attention(cx)))
-            .child("Attention")
-            .when_some(self.attention_started, |pill, started| {
-                pill.child(div().text_color(rgb(palette.accent)).with_animation(
-                    "attention-spinner",
-                    Animation::new(Duration::from_secs(1)).repeat(),
-                    |spinner, delta| spinner.child(SPINNER_FRAMES[(delta * 4.) as usize % 4]),
-                ))
-                .child(
-                    div()
-                        .text_color(rgb(palette.text_muted))
-                        .child(format!("{} s", started.elapsed().as_secs())),
-                )
-            })
-    }
 }
 
-fn render_pill(palette: &Palette) -> gpui::Div {
+pub fn render_pill(palette: &Palette) -> gpui::Div {
     div()
         .flex_none()
         .px_2()
