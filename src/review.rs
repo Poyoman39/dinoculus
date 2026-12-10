@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Write, stdout};
 use std::iter::once;
@@ -36,7 +36,7 @@ use crate::review_keys::{
 };
 use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar, render_scrollbar_marks};
-use crate::search::SearchOption;
+use crate::search::{SearchMatch, SearchOption};
 use crate::search_bar::{
     OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
     ToggleWholeWord,
@@ -626,6 +626,51 @@ impl ReviewView {
                     level.to_rgba(palette.text_muted),
                 )
             })
+            .collect()
+    }
+
+    fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
+        if self.search.matches.is_empty() {
+            return Vec::new();
+        }
+        let total = self.rows.len().max(1) as f32;
+        let line_rows: BTreeMap<LineRef, usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                Row::Line(anchor) => Some((*anchor, index)),
+                _ => None,
+            })
+            .collect();
+        let file_rows: HashMap<usize, usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                Row::File(file) => Some((*file, index)),
+                _ => None,
+            })
+            .collect();
+        let find_row = |found: &SearchMatch| {
+            line_rows
+                .get(&found.anchor)
+                .or_else(|| file_rows.get(&found.anchor.file))
+                .copied()
+        };
+        let current_row = self.search.matches.get(self.search.current).and_then(find_row);
+        let other_rows: BTreeSet<usize> = self
+            .search
+            .matches
+            .iter()
+            .filter_map(find_row)
+            .filter(|row| Some(*row) != current_row)
+            .collect();
+        other_rows
+            .into_iter()
+            .map(|row| (row, palette.search_match))
+            .chain(current_row.map(|row| (row, palette.search_current)))
+            .map(|(row, color)| (row as f32 / total..(row + 1) as f32 / total, color))
             .collect()
     }
 
@@ -1731,6 +1776,7 @@ impl Render for ReviewView {
             cx,
         );
         let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
+        let search_marks = render_scrollbar_marks(self.build_search_marks(palette));
         div()
             .relative()
             .size_full()
@@ -1849,6 +1895,7 @@ impl Render for ReviewView {
                                     .child(time_section(self.trace.as_ref(), Section::Diff, diff))
                                     .children(self.render_sticky_header(palette, cx))
                                     .child(attention_marks)
+                                    .child(search_marks)
                                     .children(diff_scrollbar),
                             ),
                     )
