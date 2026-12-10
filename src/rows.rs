@@ -478,7 +478,7 @@ impl ReviewView {
                     .cursor_pointer()
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |view, _, _, cx| view.start_selection(anchor, cx)),
+                        cx.listener(move |view, _, _, cx| view.start_selection(anchor, false, cx)),
                     )
                     .child(self.render_markers(anchor, palette, cx))
                     .child(render_number(line.old, gutter_background, palette))
@@ -501,11 +501,12 @@ impl ReviewView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, event: &MouseDownEvent, _, cx| {
-                            view.start_text_selection(
-                                anchor,
-                                find_text_index(&press_layout, event.position),
-                                cx,
-                            )
+                            let index = find_text_index(&press_layout, event.position);
+                            if event.click_count == 2 {
+                                view.select_word(anchor, index, cx)
+                            } else {
+                                view.start_text_selection(anchor, index, cx)
+                            }
                         }),
                     )
                     .child(highlighted),
@@ -592,6 +593,13 @@ impl ReviewView {
                         .text_color(rgb(palette.text_muted))
                         .invisible()
                         .group_hover("line", |style| style.visible())
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |view, _, _, cx| {
+                                cx.stop_propagation();
+                                view.start_selection(anchor, true, cx)
+                            }),
+                        )
                         .child("+"),
                 )
             })
