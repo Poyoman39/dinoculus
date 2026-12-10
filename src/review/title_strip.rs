@@ -3,14 +3,14 @@ use std::sync::{Arc, LazyLock};
 use gpui::{FontWeight, Image, ImageFormat, div, img, prelude::*, px, rgb, rgba};
 
 use crate::review::ReviewView;
+use crate::review::tree_card::{render_diff_stat, render_tree_toggle};
 use crate::settings::get_settings;
 use crate::theme::{self, Palette};
-use crate::tree_card::{render_diff_stat, render_tree_toggle};
 
 static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
         ImageFormat::Png,
-        include_bytes!("../assets/icon-32.png").to_vec(),
+        include_bytes!("../../assets/icon-32.png").to_vec(),
     ))
 });
 

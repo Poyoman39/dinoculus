@@ -8,7 +8,7 @@ use gpui::{
 use crate::button::{ButtonSize, render_button};
 use crate::diff::{LineKind, LineRef, find_old_line};
 use crate::highlight::Token;
-use crate::panel::PanelItem;
+use crate::review::panel::PanelItem;
 use crate::review::{Direction, EXPAND_STEP, ReviewView};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;

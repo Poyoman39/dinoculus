@@ -6,8 +6,8 @@ use gpui::{
 use crate::badge::{DECORATIONS, LABELS, render_badge_chip, render_comment_body};
 use crate::button::render_divider;
 use crate::diff::LineRef;
-use crate::diff_lines::GUTTER_WIDTH;
-use crate::panel::{PanelItem, render_comment_actions};
+use crate::review::diff_lines::GUTTER_WIDTH;
+use crate::review::panel::{PanelItem, render_comment_actions};
 use crate::review::{PULSE_DURATION, ReviewView, render_comment_input};
 use crate::theme::{self, Palette};
 

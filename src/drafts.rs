@@ -8,11 +8,11 @@ use gpui::{App, Context, SharedString, Window};
 use serde::{Deserialize, Serialize};
 
 use crate::badge::build_badge_markdown;
-use crate::comments::Comment;
 use crate::diff::{
     DiffLine, FileDiff, LineRef, Side, find_file, find_file_index, find_line, get_line_position,
 };
 use crate::review::ReviewView;
+use crate::review::comments::Comment;
 
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 pub struct Drafts {

@@ -13,29 +13,37 @@ use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
 use crate::attention::{HunkScore, build_attention_scores};
 use crate::diff::{DiffLine, Hunk, LineRef, find_gap, get_line_position};
-use crate::dim::Dimming;
 use crate::drafts::{
     describe_line, drop_changed_viewed, find_drafts_path, find_viewed_path, locate_comment,
     read_drafts, read_viewed_files, remap_comments,
 };
 use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Review, Thread, load_review};
+use crate::review::comments::{Comment, CommentEditor};
+use crate::review::dim::Dimming;
+use crate::review::search_bar::SearchBar;
+use crate::review::selection::{Selection, TextSelection};
+use crate::review::threads::{PlacedThread, place_threads};
+use crate::review::title_strip::format_window_title;
+use crate::review::tree_card::build_file_tree;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
-use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
+use crate::theme;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
-use crate::tree_card::build_file_tree;
-use crate::{
-    comments::{Comment, CommentEditor},
-    review_keys,
-    threads::{PlacedThread, place_threads},
-    title_strip::format_window_title,
-};
-use crate::{
-    selection::{Selection, TextSelection},
-    theme,
-};
+
+pub(crate) mod comments;
+mod diff_lines;
+mod dim;
+mod inline_notes;
+mod panel;
+pub(crate) mod review_keys;
+mod rows;
+pub(crate) mod search_bar;
+mod selection;
+mod threads;
+pub(crate) mod title_strip;
+mod tree_card;
 
 const TREE_WIDTH: f32 = 252.;
 const PANEL_WIDTH: f32 = 340.;
