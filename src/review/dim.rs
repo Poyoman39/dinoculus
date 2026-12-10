@@ -23,7 +23,7 @@ const KNOB_COLOR: u32 = 0xffffff;
 const DIM_OPACITY: f32 = 0.2;
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Dimming {
+pub(super) struct Dimming {
     mode: DimMode,
     hovered_row: Option<usize>,
 }
@@ -38,7 +38,7 @@ impl Default for Dimming {
 }
 
 impl ReviewView {
-    pub fn cycle_dim(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cycle_dim(&mut self, cx: &mut Context<Self>) {
         self.dimming = Dimming {
             mode: DIM_MODES[(self.dimming.mode as usize + 1) % DIM_MODES.len()].0,
             ..self.dimming
@@ -46,20 +46,20 @@ impl ReviewView {
         cx.notify()
     }
 
-    pub fn wrap_dimmed_row(
+    pub(super) fn wrap_dimmed_row(
         &self,
         row: usize,
+        kind: Option<Row>,
         element: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let kind = self.rows.get(row).copied();
-        let file = get_revealing_file(kind);
+        let file = get_row_file(kind);
         let is_code = matches!(
             kind,
             Some(Row::Hunk(..) | Row::Line(_) | Row::Expanded(..) | Row::Tail(_))
         );
         let dimmed = is_code
-            && file != self.get_revealed_file()
+            && file != self.get_hovered_file()
             && file.is_some_and(|file| match self.dimming.mode {
                 DimMode::Off => false,
                 DimMode::AllFiles => true,
@@ -77,7 +77,7 @@ impl ReviewView {
     }
 
     fn set_hovered_row(&mut self, row: usize, hovered: bool, cx: &mut Context<Self>) {
-        let previous_file = self.get_revealed_file();
+        let previous_file = self.get_hovered_file();
         self.dimming = Dimming {
             hovered_row: match (hovered, self.dimming.hovered_row) {
                 (true, _) => Some(row),
@@ -86,15 +86,15 @@ impl ReviewView {
             },
             ..self.dimming
         };
-        if self.get_revealed_file() != previous_file {
+        if self.get_hovered_file() != previous_file {
             cx.notify()
         }
     }
 
-    fn get_revealed_file(&self) -> Option<usize> {
+    fn get_hovered_file(&self) -> Option<usize> {
         self.dimming
             .hovered_row
-            .and_then(|row| get_revealing_file(self.rows.get(row).copied()))
+            .and_then(|row| get_row_file(self.rows.get(row).copied()))
     }
 
     fn has_comments(&self, file: usize) -> bool {
@@ -102,13 +102,17 @@ impl ReviewView {
             || self.threads.iter().any(|placed| placed.file == Some(file))
     }
 
-    pub fn render_dim_switch(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let accent = self.review.mode.colors(palette).accent;
+    pub(super) fn render_dim_switch(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let accent = self.review.mode.get_mode_colors(palette).accent;
         let (_, name, knob_left) = DIM_MODES[self.dimming.mode as usize];
         let track = match self.dimming.mode {
-            DimMode::Off => rgba(palette.button_divider << 8 | 0xff),
+            DimMode::Off => rgb(palette.button_divider),
             DimMode::CommentedFiles => rgba(accent << 8 | 0x80),
-            DimMode::AllFiles => rgba(accent << 8 | 0xff),
+            DimMode::AllFiles => rgb(accent),
         };
         div()
             .absolute()
@@ -147,7 +151,7 @@ impl ReviewView {
     }
 }
 
-fn get_revealing_file(row: Option<Row>) -> Option<usize> {
+fn get_row_file(row: Option<Row>) -> Option<usize> {
     match row? {
         Row::File(file)
         | Row::Preview(file)

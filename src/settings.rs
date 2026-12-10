@@ -9,7 +9,6 @@ use serde::Deserialize;
 use toml::{Table, Value};
 
 use crate::command::{TIMEOUT, run_shell};
-use crate::update::get_state_dir;
 
 pub const DEFAULT_EDITOR: &str = "zed";
 pub const EDITOR_ENV: &str = "DINOCULUS_EDITOR";
@@ -37,28 +36,19 @@ struct AttentionLayer {
     auto: Option<bool>,
 }
 
-impl Layer {
-    fn merge(self, lower: Layer) -> Layer {
-        Layer {
-            editor: EditorLayer {
-                command: self.editor.command.or(lower.editor.command),
-            },
-            attention: AttentionLayer {
-                command: self.attention.command.or(lower.attention.command),
-                auto: self.attention.auto.or(lower.attention.auto),
-            },
-        }
-    }
-}
-
 pub struct Settings {
     pub editor: String,
     pub attention_command: Option<String>,
     pub attention_auto: bool,
 }
 
-static SETTINGS: LazyLock<RwLock<Arc<Settings>>> =
-    LazyLock::new(|| RwLock::new(Arc::new(build_settings(Layer::default()))));
+static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| {
+    RwLock::new(Arc::new(Settings {
+        editor: DEFAULT_EDITOR.to_string(),
+        attention_command: None,
+        attention_auto: false,
+    }))
+});
 
 pub fn get_settings() -> Arc<Settings> {
     SETTINGS
@@ -82,7 +72,8 @@ pub fn write_user_settings(
     let table = read_config(&path)?.map_or_else(
         || Ok(Table::new()),
         |content| {
-            toml::from_str::<Table>(&content).map_err(|error| format!("{}: {error}", path.display()))
+            toml::from_str::<Table>(&content)
+                .map_err(|error| format!("{}: {error}", path.display()))
         },
     )?;
     let editor_section = build_section(&table, "editor", [("command", build_text_value(editor))]);
@@ -116,11 +107,9 @@ fn build_section<const N: usize>(
         .and_then(Value::as_table)
         .cloned()
         .unwrap_or_default();
-    Value::Table(
-        entries
-            .into_iter()
-            .fold(section, |section, (key, value)| replace_entry(section, key, value)),
-    )
+    Value::Table(entries.into_iter().fold(section, |section, (key, value)| {
+        replace_entry(section, key, value)
+    }))
 }
 
 fn replace_entry(table: Table, key: &str, value: Option<Value>) -> Table {
@@ -142,7 +131,21 @@ fn read_settings() -> Result<Settings, String> {
         .map_or_else(|| Ok(None), |path| read_layer(&path))?
         .unwrap_or_default();
     let repo = read_repo_layer()?;
-    Ok(build_settings(read_env_layer().merge(user).merge(repo)))
+    Ok(Settings {
+        editor: read_env(EDITOR_ENV)
+            .or(user.editor.command)
+            .or(repo.editor.command)
+            .filter(|command| !command.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_EDITOR.to_string()),
+        attention_command: read_env(ATTENTION_ENV)
+            .or(user.attention.command)
+            .or(repo.attention.command)
+            .filter(|command| !command.trim().is_empty()),
+        attention_auto: read_env_flag(ATTENTION_AUTO_ENV)
+            .or(user.attention.auto)
+            .or(repo.attention.auto)
+            .unwrap_or(false),
+    })
 }
 
 pub fn run_trust() -> ExitCode {
@@ -157,10 +160,9 @@ pub fn run_trust() -> ExitCode {
 }
 
 fn trust_repo_config() -> Result<bool, String> {
-    io::stdin()
-        .is_terminal()
-        .then_some(())
-        .ok_or("trust needs a terminal")?;
+    if !io::stdin().is_terminal() {
+        return Err("trust needs a terminal".to_string());
+    }
     let (toplevel, path) = find_repo_config().ok_or(NO_REPO_CONFIG)?;
     let content = read_config(&path)?.ok_or(NO_REPO_CONFIG)?;
     print!(
@@ -185,35 +187,12 @@ fn trust_repo_config() -> Result<bool, String> {
         .map_err(|error| format!("cannot record trust: {error}"))
 }
 
-fn read_env_layer() -> Layer {
-    Layer {
-        editor: EditorLayer {
-            command: read_env(EDITOR_ENV),
-        },
-        attention: AttentionLayer {
-            command: read_env(ATTENTION_ENV),
-            auto: read_env(ATTENTION_AUTO_ENV).map(|value| value == "1"),
-        },
-    }
-}
-
 pub fn read_env(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.trim().is_empty())
 }
 
-fn build_settings(layer: Layer) -> Settings {
-    Settings {
-        editor: layer
-            .editor
-            .command
-            .filter(|command| !command.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_EDITOR.to_string()),
-        attention_command: layer
-            .attention
-            .command
-            .filter(|command| !command.trim().is_empty()),
-        attention_auto: layer.attention.auto.unwrap_or(false),
-    }
+pub fn read_env_flag(name: &str) -> Option<bool> {
+    read_env(name).map(|value| value != "0")
 }
 
 fn get_user_config_path() -> Option<PathBuf> {
@@ -224,14 +203,25 @@ fn get_user_config_path() -> Option<PathBuf> {
         .map(|dir| dir.join("dinoculus/config.toml"))
 }
 
-fn find_repo_config() -> Option<(PathBuf, PathBuf)> {
+pub fn get_state_dir() -> Option<PathBuf> {
+    env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .map(|state| state.join("dinoculus"))
+}
+
+pub fn get_repo_root() -> Option<PathBuf> {
     run_shell("git rev-parse --show-toplevel", None, Some(TIMEOUT))
         .ok()
         .map(|output| PathBuf::from(output.trim()))
-        .map(|toplevel| {
-            let path = toplevel.join(".dinoculus/config.toml");
-            (toplevel, path)
-        })
+}
+
+fn find_repo_config() -> Option<(PathBuf, PathBuf)> {
+    get_repo_root().map(|toplevel| {
+        let path = toplevel.join(".dinoculus/config.toml");
+        (toplevel, path)
+    })
 }
 
 fn read_repo_layer() -> Result<Layer, String> {

@@ -1,79 +1,316 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Write, stdout};
+
+use gpui::{Context, Div, Focusable, FontWeight, Stateful, Window, div, prelude::*, px, rgb, rgba};
+use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::diff::{DiffLine, LineKind};
+use crate::button::{Segment, render_segmented, render_small_button};
+use crate::command::{TIMEOUT, run_shell};
+use crate::diff::{DiffLine, LineRef, Side, get_line_position};
+use crate::drafts::{Drafts, write_drafts};
+use crate::review::comments::Comment;
+use crate::review::{ReviewView, create_comment_input, render_comment_input};
+use crate::theme::{self, Palette};
 
-pub struct DraftComment<'a> {
+pub struct SentComment<'a> {
     pub path: &'a str,
     pub lines: &'a [DiffLine],
     pub body: &'a str,
 }
 
-pub struct DraftReply<'a> {
+#[derive(Serialize)]
+pub struct SentReply<'a> {
     pub thread: &'a str,
     pub body: &'a str,
+}
+
+#[derive(Serialize)]
+struct SubmittedComment<'a> {
+    path: &'a str,
+    line: Option<u32>,
+    side: Side,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_side: Option<Side>,
+    quote: String,
+    body: &'a str,
 }
 
 pub fn build_submission<'a>(
     event: Option<&str>,
     body: Option<&str>,
-    comments: impl IntoIterator<Item = DraftComment<'a>>,
-    replies: impl IntoIterator<Item = DraftReply<'a>>,
+    comments: impl IntoIterator<Item = SentComment<'a>>,
+    replies: impl IntoIterator<Item = SentReply<'a>>,
     resolve: impl IntoIterator<Item = &'a str>,
 ) -> Value {
     json!({
         "event": event,
         "body": body,
-        "comments": comments.into_iter().map(build_comment).collect::<Vec<Value>>(),
-        "replies": replies
-            .into_iter()
-            .map(|reply| json!({ "thread": reply.thread, "body": reply.body }))
-            .collect::<Vec<Value>>(),
+        "comments": comments.into_iter().filter_map(build_comment).collect::<Vec<_>>(),
+        "replies": replies.into_iter().collect::<Vec<_>>(),
         "resolve": resolve.into_iter().collect::<Vec<&str>>(),
     })
 }
 
-fn describe_side(line: &DiffLine) -> (&'static str, Option<u32>) {
-    match line.kind {
-        LineKind::Removed => ("LEFT", line.old),
-        LineKind::Added | LineKind::Context => ("RIGHT", line.new),
-    }
-}
-
-fn build_comment(comment: DraftComment) -> Value {
-    let (side, line) = describe_side(&comment.lines[comment.lines.len() - 1]);
+fn build_comment(comment: SentComment) -> Option<SubmittedComment> {
+    let first = comment.lines.first()?;
+    let (side, line) = get_line_position(comment.lines.last()?);
+    let (start_side, start_line) = if comment.lines.len() > 1 {
+        let (start_side, start_line) = get_line_position(first);
+        (Some(start_side), start_line)
+    } else {
+        (None, None)
+    };
     let quote = comment
         .lines
         .iter()
         .map(|line| line.text.as_ref())
         .collect::<Vec<&str>>()
         .join("\n");
-    let start = (comment.lines.len() > 1)
-        .then(|| describe_side(&comment.lines[0]))
-        .map(|(start_side, start_line)| {
-            [
-                ("start_line", json!(start_line)),
-                ("start_side", json!(start_side)),
-            ]
+    Some(SubmittedComment {
+        path: comment.path,
+        line,
+        side,
+        start_line,
+        start_side,
+        quote,
+        body: comment.body,
+    })
+}
+
+impl ReviewView {
+    pub fn choose_event(&mut self, event: usize, cx: &mut Context<Self>) {
+        self.selected_event = event;
+        cx.notify();
+    }
+
+    pub fn open_submit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_submit_modal("", window, cx);
+    }
+
+    pub fn show_submit_modal(
+        &mut self,
+        message: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sending || self.count_pending() == 0 {
+            return;
+        }
+        let input = create_comment_input("Leave a comment (optional)", message, window, cx);
+        window.focus(&input.read(cx).focus_handle(cx));
+        self.submit_modal = Some(input);
+        self.save_drafts(cx);
+        cx.notify();
+    }
+
+    pub fn close_submit_modal(&mut self, cx: &mut Context<Self>) {
+        self.submit_modal = None;
+        self.save_drafts(cx);
+        cx.notify();
+    }
+
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
+        if self.sending || self.count_pending() == 0 {
+            return;
+        }
+        let body = self
+            .submit_modal
+            .as_ref()
+            .map(|modal| modal.read(cx).value().trim().to_string())
+            .filter(|body| !body.is_empty());
+        let comments = self.comments.iter().map(|(anchor, comment)| SentComment {
+            path: &self.review.files[anchor.file].path,
+            lines: self.slice_lines(comment.start, *anchor),
+            body: &comment.body,
         });
-    let fields = [
-        ("path", json!(comment.path)),
-        ("line", json!(line)),
-        ("side", json!(side)),
-        ("quote", json!(quote)),
-        ("body", json!(comment.body)),
-    ];
-    Value::Object(
-        fields
-            .into_iter()
-            .chain(start.into_iter().flatten())
-            .map(|(key, value)| (key.to_string(), value))
-            .collect(),
-    )
+        let replies = self
+            .replies
+            .iter()
+            .map(|(thread, body)| SentReply { thread, body });
+        let event = self
+            .review
+            .mode
+            .events
+            .get(self.selected_event)
+            .map(String::as_str);
+        let payload = build_submission(
+            event,
+            body.as_deref(),
+            comments,
+            replies,
+            self.resolves.iter().map(String::as_str),
+        )
+        .to_string();
+        let sent_comments = self.comments.clone();
+        let sent_replies = self.replies.clone();
+        let sent_resolves = self.resolves.clone();
+        let Some(command) = self.commands.submit.clone() else {
+            println!("{payload}");
+            stdout().flush().ok();
+            if let Some(path) = self.drafts_path.as_deref() {
+                write_drafts(path, &Drafts::default());
+            }
+            cx.quit();
+            return;
+        };
+        self.sending = true;
+        self.save_drafts(cx);
+        self.error = None;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
+                .await;
+            view.update(cx, |view, cx| {
+                view.finish_submit(result, sent_comments, sent_replies, sent_resolves, cx)
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_submit(
+        &mut self,
+        result: Result<String, String>,
+        sent_comments: BTreeMap<LineRef, Comment>,
+        sent_replies: BTreeMap<String, String>,
+        sent_resolves: BTreeSet<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.sending = false;
+        match result {
+            Ok(_) => {
+                self.comments
+                    .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
+                self.replies
+                    .retain(|thread, body| sent_replies.get(thread) != Some(body));
+                self.resolves
+                    .retain(|thread| !sent_resolves.contains(thread));
+                self.submit_modal = None;
+                self.save_drafts(cx);
+                cx.quit();
+            }
+            Err(error) => self.error = Some(error.into()),
+        }
+        cx.notify();
+    }
+
+    pub fn get_submit_label(&self) -> String {
+        self.commands.submit.as_ref().map_or_else(
+            || "Print to stdout".to_string(),
+            |_| self.review.mode.submit_label.clone(),
+        )
+    }
+
+    pub fn render_submit_modal(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let modal = self.submit_modal.as_ref()?;
+        let segments: Vec<Segment> = self
+            .review
+            .mode
+            .events
+            .iter()
+            .enumerate()
+            .map(|(index, event)| Segment {
+                label: describe_event(event).to_string().into(),
+                selected: index == self.selected_event,
+                on_click: Box::new(cx.listener(move |view, _, _, cx| view.choose_event(index, cx))),
+            })
+            .collect();
+        Some(
+            div()
+                .id("submit-modal")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000066))
+                .on_click(cx.listener(|view, _, _, cx| view.close_submit_modal(cx)))
+                .child(
+                    div()
+                        .id("submit-modal-card")
+                        .occlude()
+                        .w(px(420.))
+                        .p_4()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .rounded(px(theme::CARD_RADIUS))
+                        .border_1()
+                        .border_color(rgb(palette.border))
+                        .bg(rgb(palette.card))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.get_submit_label()),
+                        )
+                        .child(
+                            div()
+                                .px_2p5()
+                                .py_2()
+                                .rounded_lg()
+                                .bg(rgb(palette.surface))
+                                .child(render_comment_input(
+                                    modal,
+                                    |view, _, cx| view.submit(cx),
+                                    |view, _, cx| view.close_submit_modal(cx),
+                                    cx,
+                                )),
+                        )
+                        .when(!segments.is_empty(), |card| {
+                            card.child(render_segmented("event", segments, palette))
+                        })
+                        .children(self.error.clone().map(|text| {
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(palette.removed_text))
+                                .child(text)
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(render_small_button(
+                                    "submit-modal-cancel",
+                                    "Cancel",
+                                    palette,
+                                    cx.listener(|view, _, _, cx| view.close_submit_modal(cx)),
+                                ))
+                                .child(render_small_button(
+                                    "submit-modal-submit",
+                                    "Submit",
+                                    palette,
+                                    cx.listener(|view, _, _, cx| view.submit(cx)),
+                                )),
+                        ),
+                ),
+        )
+    }
+}
+
+pub fn describe_event(event: &str) -> &str {
+    match event {
+        "COMMENT" => "Comment",
+        "APPROVE" => "Approve",
+        "REQUEST_CHANGES" => "Request changes",
+        other => other,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diff::LineKind;
 
     #[test]
     fn builds_sided_comments_and_replies() {
@@ -118,23 +355,23 @@ mod tests {
             Some("REQUEST_CHANGES"),
             Some("Looks good overall"),
             [
-                DraftComment {
+                SentComment {
                     path: "src/a.rs",
                     lines: &[added],
                     body: "use a\nconst",
                 },
-                DraftComment {
+                SentComment {
                     path: "src/b.rs",
                     lines: &[removed],
                     body: "Keep it",
                 },
-                DraftComment {
+                SentComment {
                     path: "src/c.rs",
                     lines: &range,
                     body: "Merge these",
                 },
             ],
-            [DraftReply {
+            [SentReply {
                 thread: "PRRT_xxx",
                 body: "Fixed in abc123",
             }],

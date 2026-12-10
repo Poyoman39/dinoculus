@@ -1,0 +1,329 @@
+use gpui::{
+    AnyElement, Context, Div, FontWeight, IntoElement, ListOffset, ParentElement, SharedString,
+    Stateful, Styled, div, prelude::*, px, rgb, rgba,
+};
+
+use crate::attention::ATTENTION_BAR_WIDTH;
+use crate::diff::{FileDiff, FileStatus};
+use crate::review::{ReviewView, Row};
+use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
+use crate::theme::{self, Palette, VIEWED_OPACITY};
+use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
+
+const FOLDER_ROW_HEIGHT: f32 = 24.;
+const FILE_ROW_HEIGHT: f32 = 28.;
+const INDENT: f32 = 14.;
+
+impl ReviewView {
+    pub(super) fn render_tree(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let rows = flatten_tree(&self.tree, &self.collapsed_folders);
+        let current = self.get_top_file();
+        div()
+            .relative()
+            .flex_none()
+            .w(px(self.tree_width))
+            .h_full()
+            .child(
+                div()
+                    .id("tree")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.tree_scroll)
+                    .pt_1()
+                    .pr(px(SCROLLBAR_GUTTER))
+                    .pb_2()
+                    .children(rows.iter().enumerate().map(|(index, row)| {
+                        self.render_tree_row(index, row, current, palette, cx)
+                    })),
+            )
+            .children(render_scrollbar_for(
+                ScrollSource::Element(self.tree_scroll.clone()),
+                "tree-card",
+                palette,
+                cx,
+            ))
+    }
+
+    fn render_tree_row(
+        &self,
+        index: usize,
+        row: &TreeRow,
+        current: Option<usize>,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let base = div()
+            .id(("tree-row", index))
+            .flex()
+            .items_center()
+            .px_1p5()
+            .rounded_lg()
+            .border_1()
+            .border_color(rgba(theme::TRANSPARENT))
+            .cursor_pointer()
+            .children((0..row.depth).map(|_| render_indent_guide(palette)));
+        match row.entry {
+            TreeEntry::Folder {
+                name,
+                path,
+                collapsed,
+            } => render_folder_row(base, name, path, collapsed, palette, cx),
+            TreeEntry::File { name, file } => {
+                self.render_file_row(base, name, file, current, palette, cx)
+            }
+        }
+    }
+
+    fn render_file_row(
+        &self,
+        base: Stateful<Div>,
+        name: &str,
+        file: usize,
+        current: Option<usize>,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let diff = &self.review.files[file];
+        let viewed = self.viewed_files.contains(&diff.path);
+        let level = self
+            .attention_scores
+            .iter()
+            .filter(|((scored_file, _), _)| *scored_file == file)
+            .map(|(_, scored)| scored.level)
+            .max();
+        base.relative()
+            .h(px(FILE_ROW_HEIGHT))
+            .text_size(px(13.))
+            .text_color(rgb(palette.text))
+            .map(|row| {
+                if current == Some(file) {
+                    row.bg(rgb(palette.pill_selected))
+                        .border_color(rgb(palette.pill_border))
+                } else {
+                    row.hover(|style| style.bg(rgb(palette.pill_hover)))
+                }
+            })
+            .on_click(cx.listener(move |view, _, _, cx| view.reveal_file(file, cx)))
+            .when(viewed, |row| row.opacity(VIEWED_OPACITY))
+            .when_some(level, |row, level| {
+                row.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .w(px(14.))
+                        .rounded_l(px(7.))
+                        .border_l(px(ATTENTION_BAR_WIDTH))
+                        .border_color(rgba(level.to_rgba(palette.text_muted))),
+                )
+            })
+            .child(render_status_mark(diff.status, palette))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pl_1p5()
+                    .truncate()
+                    .child(SharedString::from(name.to_string())),
+            )
+            .when(viewed, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .pl_2()
+                        .text_size(px(11.))
+                        .text_color(rgb(palette.text_muted))
+                        .child("✓"),
+                )
+            })
+            .when(!diff.binary, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .gap_1()
+                        .pl_2()
+                        .text_size(px(11.))
+                        .children(render_diff_stat(diff.added, diff.removed, palette)),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
+        if let Some(row) = self.rows.iter().position(|row| *row == Row::File(file)) {
+            self.list_state.scroll_to(ListOffset {
+                item_ix: row,
+                offset_in_item: px(0.),
+            });
+            cx.notify();
+        }
+    }
+
+    fn toggle_folder(&mut self, path: &str, cx: &mut Context<Self>) {
+        if !self.collapsed_folders.remove(path) {
+            self.collapsed_folders.insert(path.to_string());
+        }
+        cx.notify();
+    }
+
+    fn toggle_tree(&mut self, cx: &mut Context<Self>) {
+        self.tree_visible = !self.tree_visible;
+        self.remeasure_rows();
+        cx.notify();
+    }
+}
+
+fn render_folder_row(
+    base: Stateful<Div>,
+    name: &str,
+    path: &str,
+    collapsed: bool,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> AnyElement {
+    let folder_path = path.to_string();
+    base.h(px(FOLDER_ROW_HEIGHT))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(palette.text_muted))
+        .hover(|style| style.text_color(rgb(palette.text)))
+        .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(&folder_path, cx)))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .w(px(INDENT))
+                .text_color(rgb(palette.text_faint))
+                .text_size(px(15.))
+                .child(if collapsed { "▸" } else { "▾" }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(name.to_string())),
+        )
+        .into_any_element()
+}
+
+pub(super) fn render_tree_toggle(
+    visible: bool,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> impl IntoElement {
+    let color = if visible {
+        palette.text_muted
+    } else {
+        palette.text_faint
+    };
+    div()
+        .id("sidebar-toggle")
+        .flex_none()
+        .p_1()
+        .mr_1()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(palette.hover)))
+        .on_click(cx.listener(|view, _, _, cx| {
+            cx.stop_propagation();
+            view.toggle_tree(cx);
+        }))
+        .child(
+            div()
+                .w(px(16.))
+                .h(px(12.))
+                .flex()
+                .rounded(px(3.))
+                .border_1()
+                .border_color(rgb(color))
+                .child(
+                    div()
+                        .w(px(5.))
+                        .h_full()
+                        .border_r_1()
+                        .border_color(rgb(color))
+                        .when(visible, |bar| bar.bg(rgba(palette.scroll_thumb))),
+                ),
+        )
+}
+
+fn render_indent_guide(palette: &Palette) -> impl IntoElement {
+    div()
+        .flex_none()
+        .w(px(INDENT))
+        .h_full()
+        .flex()
+        .justify_center()
+        .child(div().w(px(1.)).h_full().bg(rgb(palette.guide)))
+}
+
+fn render_status_mark(status: FileStatus, palette: &Palette) -> impl IntoElement {
+    let mark = div()
+        .flex_none()
+        .size(px(12.))
+        .flex()
+        .items_center()
+        .justify_center();
+    match status {
+        FileStatus::Modified => {
+            mark.child(div().size(px(6.)).rounded_full().bg(rgb(palette.accent)))
+        }
+        FileStatus::Added => render_boxed_mark(mark, true, palette.added_text),
+        FileStatus::Deleted => render_boxed_mark(mark, false, palette.removed_text),
+    }
+}
+
+fn render_boxed_mark(mark: gpui::Div, with_vertical_bar: bool, color: u32) -> gpui::Div {
+    mark.rounded(px(3.))
+        .border_1()
+        .border_color(rgb(color))
+        .child(
+            div()
+                .relative()
+                .size(px(6.))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(2.5))
+                        .w(px(6.))
+                        .h(px(1.))
+                        .bg(rgb(color)),
+                )
+                .when(with_vertical_bar, |sign| {
+                    sign.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(2.5))
+                            .w(px(1.))
+                            .h(px(6.))
+                            .bg(rgb(color)),
+                    )
+                }),
+        )
+}
+
+pub(super) fn render_diff_stat(added: usize, removed: usize, palette: &Palette) -> [Div; 2] {
+    [
+        div()
+            .text_color(rgb(palette.added_text))
+            .child(format!("+{added}")),
+        div()
+            .text_color(rgb(palette.removed_text))
+            .child(format!("−{removed}")),
+    ]
+}
+
+pub(super) fn build_file_tree(files: &[FileDiff]) -> Vec<TreeNode> {
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_ref()).collect();
+    build_tree(&paths)
+}

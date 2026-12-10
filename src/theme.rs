@@ -2,6 +2,7 @@ use gpui::{App, Global, WindowAppearance, rgb, rgba};
 use gpui_component::Theme;
 
 use crate::highlight::Token;
+use crate::load::Mode;
 
 pub struct Palette {
     pub window: u32,
@@ -25,7 +26,6 @@ pub struct Palette {
     pub removed_text: u32,
     pub violet_accent: u32,
     pub violet_tint: u32,
-    pub green_accent: u32,
     pub green_tint: u32,
     pub button: u32,
     pub button_hover: u32,
@@ -45,7 +45,6 @@ pub struct Palette {
     pub search_line: u32,
     pub search_line_current: u32,
     pub scroll_thumb: u32,
-    pub transparent: u32,
     pub syntax_comment: u32,
     pub syntax_keyword: u32,
     pub syntax_string: u32,
@@ -55,7 +54,7 @@ pub struct Palette {
     pub syntax_operator: u32,
 }
 
-pub const DARK: Palette = Palette {
+const DARK: Palette = Palette {
     window: 0x1f1f22,
     card: 0x151517,
     surface: 0x1c1c1e,
@@ -77,7 +76,6 @@ pub const DARK: Palette = Palette {
     removed_text: 0xe8746c,
     violet_accent: 0xa78bfa,
     violet_tint: 0xa78bfa29,
-    green_accent: 0x5fbf73,
     green_tint: 0x5fbf7329,
     button: 0x2c2c2e,
     button_hover: 0x3a3a3c,
@@ -97,7 +95,6 @@ pub const DARK: Palette = Palette {
     search_line: 0xd6a23a14,
     search_line_current: 0xf0b43c24,
     scroll_thumb: 0xffffff38,
-    transparent: 0x00000000,
     syntax_comment: 0x74747e,
     syntax_keyword: 0xc4a0f2,
     syntax_string: 0xa8d394,
@@ -107,7 +104,7 @@ pub const DARK: Palette = Palette {
     syntax_operator: 0x86cccc,
 };
 
-pub const LIGHT: Palette = Palette {
+const LIGHT: Palette = Palette {
     window: 0xececee,
     card: 0xffffff,
     surface: 0xf5f5f7,
@@ -129,7 +126,6 @@ pub const LIGHT: Palette = Palette {
     removed_text: 0xcf222e,
     violet_accent: 0x7c5cd6,
     violet_tint: 0x7c5cd61f,
-    green_accent: 0x1a7f37,
     green_tint: 0x1a7f371f,
     button: 0xe5e5ea,
     button_hover: 0xd8d8de,
@@ -149,7 +145,6 @@ pub const LIGHT: Palette = Palette {
     search_line: 0xf5c23014,
     search_line_current: 0xf0a82024,
     scroll_thumb: 0x00000040,
-    transparent: 0x00000000,
     syntax_comment: 0x8a8a92,
     syntax_keyword: 0x8239c9,
     syntax_string: 0x22863a,
@@ -159,19 +154,22 @@ pub const LIGHT: Palette = Palette {
     syntax_operator: 0x1b7c83,
 };
 
+pub const TRANSPARENT: u32 = 0x00000000;
+pub const RESOLVED_OPACITY: f32 = 0.55;
 pub const CARD_RADIUS: f32 = 10.;
 pub const GAP: f32 = 8.;
 pub const TITLEBAR_HEIGHT: f32 = 38.;
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 76.;
 
 pub const MONO_FONT: &str = "Menlo";
+pub const VIEWED_OPACITY: f32 = 0.5;
 
 struct ActivePalette(&'static Palette);
 
 impl Global for ActivePalette {}
 
 impl Palette {
-    pub fn color_of(&self, token: Token) -> u32 {
+    pub fn get_token_color(&self, token: Token) -> u32 {
         match token {
             Token::Comment => self.syntax_comment,
             Token::Keyword => self.syntax_keyword,
@@ -205,7 +203,26 @@ fn apply_component_theme(palette: &Palette, cx: &mut App) {
     theme.selection = rgba(palette.accent_subtle).into();
 }
 
-pub fn active(cx: &App) -> &'static Palette {
-    cx.try_global::<ActivePalette>()
-        .map_or(&DARK, |palette| palette.0)
+pub fn get_palette(cx: &App) -> &'static Palette {
+    cx.global::<ActivePalette>().0
+}
+
+pub struct ModeColors {
+    pub accent: u32,
+    pub tint: u32,
+}
+
+impl Mode {
+    pub fn get_mode_colors(&self, palette: &Palette) -> ModeColors {
+        match self.accent.as_str() {
+            "green" => ModeColors {
+                accent: palette.added_text,
+                tint: palette.green_tint,
+            },
+            _ => ModeColors {
+                accent: palette.violet_accent,
+                tint: palette.violet_tint,
+            },
+        }
+    }
 }

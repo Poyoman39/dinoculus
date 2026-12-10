@@ -1,13 +1,22 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::attention::Attention;
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{FileDiff, parse_diff};
-use crate::mode::Mode;
+use crate::diff::{FileDiff, Side, parse_diff};
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct Mode {
+    pub label: String,
+    pub accent: String,
+    pub empty_hint: String,
+    pub submit_label: String,
+    #[serde(default)]
+    pub events: Vec<String>,
+}
 
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct Refs {
@@ -19,13 +28,6 @@ pub struct Refs {
 pub struct Link {
     pub label: String,
     pub url: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum Side {
-    Left,
-    Right,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -66,7 +68,6 @@ struct LoadOutput {
     images: Vec<ImagePair>,
     #[serde(default)]
     sources: Vec<ImagePair>,
-    #[serde(default)]
     viewer: Option<String>,
     #[serde(default)]
     attention: Vec<Attention>,
@@ -104,13 +105,13 @@ pub fn load_raw(content: &str, title: &str) -> Result<Loaded, String> {
     if content.trim_start().starts_with('{') {
         parse_load_output(content)
     } else {
-        serde_json::from_value(local_changes_load(title, content))
-            .map_err(unexpected_load_output)
+        serde_json::from_value(build_local_changes_load(title, content))
+            .map_err(format_load_error)
             .and_then(read_load_output)
     }
 }
 
-pub fn local_changes_load(title: &str, diff: &str) -> Value {
+pub fn build_local_changes_load(title: &str, diff: &str) -> Value {
     json!({
         "version": LOAD_FORMAT,
         "title": title,
@@ -130,19 +131,21 @@ const LOAD_FORMAT: u64 = 1;
 
 fn parse_load_output(text: &str) -> Result<Loaded, String> {
     serde_json::from_str(text)
-        .map_err(unexpected_load_output)
+        .map_err(format_load_error)
         .and_then(read_load_output)
 }
 
-fn unexpected_load_output(error: serde_json::Error) -> String {
+fn format_load_error(error: serde_json::Error) -> String {
     format!("unexpected load output: {error}")
 }
 
 fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
     let version = output.version.unwrap_or(LOAD_FORMAT);
-    (version <= LOAD_FORMAT)
-        .then_some(())
-        .ok_or_else(|| format!("load format {version} is newer than this dinoculus, update it"))?;
+    if version > LOAD_FORMAT {
+        return Err(format!(
+            "load format {version} is newer than this dinoculus, update it"
+        ));
+    }
     let files: Arc<[FileDiff]> = parse_diff(&output.diff).into();
     let previews = pair_files(&files, &output.images).collect();
     let sources = pair_files(&files, &output.sources).collect();
@@ -209,9 +212,8 @@ mod tests {
     #[test]
     fn wraps_plain_diff_as_local_changes() {
         let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
-        let Ok(Loaded { review, .. }) = load_raw(diff, "change.patch") else {
-            panic!("plain diff did not load");
-        };
+        let Loaded { review, .. } =
+            load_raw(diff, "change.patch").expect("plain diff did not load");
         let paths: Vec<&str> = review.files.iter().map(|file| file.path.as_ref()).collect();
         assert_eq!(
             (review.title.as_str(), review.mode.label.as_str(), paths),
@@ -250,10 +252,8 @@ mod tests {
     { "path": "logo.png", "old": "/tmp/old/logo.png", "new": null }
   ]
 }"##;
-        let loaded = parse_load_output(text);
-        let Ok(Loaded { review, threads }) = loaded else {
-            panic!("load output did not parse");
-        };
+        let Loaded { review, threads } =
+            parse_load_output(text).expect("load output did not parse");
         assert_eq!(review.title, "#21815 Fix totals");
         assert_eq!(
             review.mode,

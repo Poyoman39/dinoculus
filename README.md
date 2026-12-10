@@ -86,7 +86,7 @@ All the details: [Usage](docs/usage.md).
 
 - **Syntax highlighting and image previews.** Changed files are highlighted in the background; images get a Before/After preview. → [Highlighting and previews](docs/usage.md#syntax-highlighting-and-image-previews)
 
-- **Line comments as drafts.** Click the + next to a line number, or drag in the line-number margin over a range of lines, to comment; drafts stay in memory until you submit them. → [Commenting](docs/usage.md#commenting)
+- **Line comments as drafts.** Click the + next to a line number, or drag in the line-number margin over a range of lines, to comment; drafts are kept until you submit them, and restored when you relaunch the same review. → [Commenting](docs/usage.md#commenting)
 
 - **Text selection and search.** Drag over code or double-click a word to select, Cmd+C copies; Cmd+F searches (the selection, if any), with matches marked on the diff scrollbar and matching rows highlighted. → [Commenting](docs/usage.md#commenting)
 
@@ -103,10 +103,6 @@ All the details: [Usage](docs/usage.md).
 - **Settings without restart.** Cmd+, (or dinoculus > Settings…, or the Settings pill) edits the editor command, attention command and auto-run, saved to your user config. → [Settings](docs/usage.md#settings)
 
 - **Plug any adapter.** Two shell commands, one to load the review, one to receive the comments. → [Adapter contract](docs/adapter-contract.md)
-
-## Credits
-
-The comment text input is adapted from GPUI's `examples/input.rs` (Zed Industries, Apache-2.0).
 
 ## License
 

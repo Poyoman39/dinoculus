@@ -14,7 +14,7 @@ use crate::theme::{self, Palette};
 
 const ATTENTION_PLACEHOLDER: &str = "omp -p --no-session \"$(cat)\"";
 
-pub struct SettingsModal {
+pub(super) struct SettingsModal {
     editor: Entity<InputState>,
     attention_command: Entity<InputState>,
     attention_auto: bool,
@@ -22,7 +22,7 @@ pub struct SettingsModal {
 }
 
 impl ReviewView {
-    pub fn open_settings_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_settings_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = get_settings();
         let editor = create_settings_input(DEFAULT_EDITOR, &settings.editor, window, cx);
         let attention_command = create_settings_input(
@@ -41,7 +41,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn close_settings_modal(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_settings_modal(&mut self, cx: &mut Context<Self>) {
         self.settings_modal = None;
         cx.notify();
     }
@@ -73,7 +73,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn render_settings_modal(
+    pub(super) fn render_settings_modal(
         &self,
         palette: &'static Palette,
         cx: &mut Context<Self>,
@@ -84,9 +84,9 @@ impl ReviewView {
             .map(|(label, attention_auto)| Segment {
                 label: label.into(),
                 selected: attention_auto == modal.attention_auto,
-                on_click: Box::new(cx.listener(move |view, _, _, cx| {
-                    view.set_attention_auto(attention_auto, cx)
-                })),
+                on_click: Box::new(
+                    cx.listener(move |view, _, _, cx| view.set_attention_auto(attention_auto, cx)),
+                ),
             })
             .collect();
         Some(

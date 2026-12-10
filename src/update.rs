@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use axoupdater::{AxoUpdater, AxoupdateError, UpdateRequest};
 use semver::Version;
 
+use crate::settings::{get_state_dir, read_env_flag};
+
 const REPO: &str = "https://github.com/Poyoman39/dinoculus";
 const BACKGROUND_DEADLINE: Duration = Duration::from_secs(5 * 60);
 const CHECK_INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
@@ -106,10 +108,7 @@ pub fn run_background() -> ExitCode {
 }
 
 pub fn start_at_launch() {
-    let opted_out = env::var_os("DINOCULUS_NO_UPDATE")
-        .filter(|value| !value.is_empty())
-        .is_some_and(|value| value != "0");
-    if opted_out {
+    if read_env_flag("DINOCULUS_NO_UPDATE").unwrap_or(false) {
         return;
     }
     let Some(dir) = get_updates_dir() else {
@@ -132,7 +131,7 @@ pub fn start_at_launch() {
         return;
     }
     if spawn_background(&dir).is_ok() {
-        let _ = fs::write(dir.join("last-check"), now.to_string());
+        fs::write(dir.join("last-check"), now.to_string()).ok();
     }
 }
 
@@ -154,14 +153,6 @@ fn spawn_background(dir: &Path) -> io::Result<()> {
 
 fn get_updates_dir() -> Option<PathBuf> {
     get_state_dir().map(|dir| dir.join("updates"))
-}
-
-pub fn get_state_dir() -> Option<PathBuf> {
-    env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .map(|state| state.join("dinoculus"))
 }
 
 fn acquire_lock(dir: &Path) -> io::Result<Option<File>> {
@@ -286,7 +277,7 @@ mod tests {
     use super::*;
 
     fn to_version(text: &str) -> Version {
-        Version::parse(text).unwrap_or_else(|_| Version::new(0, 0, 0))
+        Version::parse(text).expect("valid version")
     }
 
     #[test]

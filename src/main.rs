@@ -3,7 +3,6 @@ mod badge;
 mod button;
 mod command;
 mod diff;
-mod dim;
 #[cfg(target_os = "macos")]
 mod dock_icon;
 mod drafts;
@@ -11,17 +10,10 @@ mod highlight;
 mod load;
 mod loading;
 mod markdown;
-mod mode;
-mod panel;
 mod review;
-mod review_keys;
-mod rows;
 mod scrollbar;
 mod search;
-mod search_bar;
 mod settings;
-mod settings_modal;
-mod sidebar;
 mod submit;
 mod theme;
 mod trace;
@@ -36,8 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use clap::error::ErrorKind;
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
 use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
     WindowBounds, WindowHandle, WindowOptions, actions, point, px, size,
@@ -45,11 +36,12 @@ use gpui::{
 use gpui_component::Root;
 
 use crate::command::{TIMEOUT, run_shell};
-use crate::load::{Loaded, load_raw, load_review, local_changes_load};
+use crate::load::{Loaded, build_local_changes_load, load_raw, load_review};
 use crate::loading::LoadingView;
+use crate::review::review_keys::{OpenSettings, bind_review_keys};
+use crate::review::search_bar::bind_search_keys;
 use crate::review::{Commands, ReviewView};
-use crate::review_keys::{OpenSettings, bind_review_keys};
-use crate::search_bar::bind_search_keys;
+use crate::settings::get_repo_root;
 
 actions!(dinoculus, [Quit]);
 
@@ -72,7 +64,10 @@ struct Cli {
         help = "Shell command receiving the submission JSON on stdin"
     )]
     submit: Option<String>,
-    #[arg(long, help = "Print the submission JSON to stdout instead of running --submit")]
+    #[arg(
+        long,
+        help = "Print the submission JSON to stdout instead of running --submit"
+    )]
     stdout: bool,
     #[arg(help = "Unified diff or load JSON file")]
     file: Option<PathBuf>,
@@ -112,8 +107,8 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
     let source = load
         .map(Source::Command)
         .or_else(|| file.map(Source::File))
-        .or_else(|| piped_stdin().map(Source::Stdin))
-        .or_else(|| default_load_command().map(Source::Command))
+        .or_else(|| read_piped_stdin().map(Source::Stdin))
+        .or_else(|| get_default_load_command().map(Source::Command))
         .unwrap_or_else(|| {
             Cli::command()
                 .error(
@@ -142,55 +137,53 @@ fn read_source(source: Source) -> Result<(Option<String>, Loaded), String> {
         Source::Command(command) => load_review(&command).map(|loaded| (Some(command), loaded)),
         Source::File(path) => fs::read(&path)
             .map_err(|error| format!("{}: {error}", path.display()))
-            .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &file_title(&path)))
+            .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &get_file_title(&path)))
             .map(|loaded| (None, loaded)),
         Source::Stdin(content) => load_raw(&content, "stdin").map(|loaded| (None, loaded)),
     }
 }
 
-fn piped_stdin() -> Option<String> {
+fn read_piped_stdin() -> Option<String> {
     let stdin = io::stdin();
-    (!stdin.is_terminal()).then_some(())?;
-    stdin
-        .lock()
-        .bytes()
-        .collect::<io::Result<Vec<u8>>>()
-        .ok()
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .filter(|content| !content.trim().is_empty())
+    if stdin.is_terminal() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    stdin.lock().read_to_end(&mut bytes).ok()?;
+    let content = String::from_utf8_lossy(&bytes).into_owned();
+    if content.trim().is_empty() {
+        return None;
+    }
+    Some(content)
 }
 
-fn file_title(path: &Path) -> String {
+fn get_file_title(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
-fn default_load_command() -> Option<String> {
-    run_shell("git rev-parse --is-inside-work-tree", None, Some(TIMEOUT))
-        .ok()
-        .filter(|inside| inside.trim() == "true")?;
+fn get_default_load_command() -> Option<String> {
+    get_repo_root()?;
     let executable = env::current_exe().ok()?;
     let quoted = executable.to_string_lossy().replace('\'', r"'\''");
     Some(format!("'{quoted}' git-diff"))
 }
 
+fn build_git_diff_load() -> Result<serde_json::Value, String> {
+    let root = get_repo_root().ok_or("not inside a git repository")?;
+    let diff = run_shell(
+        "git -c core.quotePath=false diff HEAD --no-color --no-ext-diff",
+        None,
+        Some(TIMEOUT),
+    )?;
+    Ok(build_local_changes_load(&get_file_title(&root), &diff))
+}
+
 fn print_git_diff_load() -> ExitCode {
-    let loaded =
-        run_shell("git rev-parse --show-toplevel", None, Some(TIMEOUT)).and_then(|toplevel| {
-            run_shell(
-                "git diff HEAD --no-color --no-ext-diff",
-                None,
-                Some(TIMEOUT),
-            )
-            .map(|diff| (toplevel, diff))
-        });
-    match loaded {
-        Ok((toplevel, diff)) => {
-            println!(
-                "{}",
-                local_changes_load(&file_title(Path::new(toplevel.trim())), &diff)
-            );
+    match build_git_diff_load() {
+        Ok(load) => {
+            println!("{load}");
             ExitCode::SUCCESS
         }
         Err(error) => {

@@ -11,7 +11,7 @@ use crate::theme::{self, MONO_FONT, Palette};
 type Events<'a> = Peekable<TextMergeStream<'a, Parser<'a>>>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct SpanStyle {
+struct SpanStyle {
     pub strong: bool,
     pub emphasis: bool,
     pub code: bool,
@@ -19,13 +19,13 @@ pub struct SpanStyle {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Span {
+struct Span {
     pub text: String,
     pub style: SpanStyle,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Block {
+enum Block {
     Paragraph(Vec<Span>),
     Code(String),
     List {
@@ -49,11 +49,11 @@ impl Markdown {
 
 impl RenderOnce for Markdown {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        render_blocks(self.blocks, &window.text_style(), theme::active(cx))
+        render_blocks(self.blocks, &window.text_style(), theme::get_palette(cx))
     }
 }
 
-pub fn parse_markdown(text: &str) -> Vec<Block> {
+fn parse_markdown(text: &str) -> Vec<Block> {
     parse_blocks(&mut TextMergeStream::new(Parser::new(text)).peekable())
 }
 
@@ -61,6 +61,7 @@ fn parse_blocks(events: &mut Events) -> Vec<Block> {
     iter::from_fn(|| parse_block(events)).flatten().collect()
 }
 
+/// Returns None when the container ends and an empty Vec for an event to skip.
 fn parse_block(events: &mut Events) -> Option<Vec<Block>> {
     if events.peek().is_some_and(is_inline) {
         Some(vec![Block::Paragraph(parse_spans(

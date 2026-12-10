@@ -4,9 +4,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Context, IntoElement, ListState, MouseButton, Pixels, RenderOnce,
-    ScrollHandle, Styled, Task, Window, div, point, prelude::*, px, relative, rgba,
+    AnyElement, App, Context, IntoElement, ListState, MouseButton, MouseMoveEvent, Pixels,
+    RenderOnce, ScrollHandle, Styled, Task, Window, div, point, prelude::*, px, relative, rgba,
 };
+
+use crate::review::ReviewView;
+use crate::theme::Palette;
 
 const INSET: f32 = 4.;
 const SCROLLBAR_GAP: f32 = 3.;
@@ -125,23 +128,23 @@ impl ScrollFade {
     fn schedule_hide(&mut self, delay: Duration, cx: &mut Context<Self>) {
         self.hide_task = Some(cx.spawn(async move |fade, cx| {
             cx.background_executor().timer(delay).await;
-            fade.update(cx, |fade, cx| fade.settle(cx)).ok();
+            fade.update(cx, ScrollFade::settle).ok();
         }));
     }
 
     fn settle(&mut self, cx: &mut Context<Self>) {
-        let wait = if self.dragging.get() {
+        let delay = if self.dragging.get() {
             FADE_DELAY
         } else {
             self.shown_at
                 .map_or(Duration::ZERO, |at| FADE_DELAY.saturating_sub(at.elapsed()))
         };
-        if wait.is_zero() {
+        if delay.is_zero() {
             self.shown_at = None;
             self.hide_task = None;
             cx.notify();
         } else {
-            self.schedule_hide(wait, cx);
+            self.schedule_hide(delay, cx);
         }
     }
 }
@@ -249,4 +252,41 @@ fn measure_thumb(metrics: &ScrollMetrics) -> Option<Thumb> {
             travel,
         }
     })
+}
+
+pub fn render_scrollbar_for(
+    source: ScrollSource,
+    group: &'static str,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> Option<AnyElement> {
+    render_scrollbar(
+        &source,
+        group,
+        palette.scroll_thumb,
+        cx.processor(|view, drag: ScrollDrag, _, cx| {
+            view.scroll_drag = Some(drag);
+            cx.notify();
+        }),
+    )
+}
+
+impl ReviewView {
+    pub fn drag_scrollbar(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if event.pressed_button == Some(MouseButton::Left) {
+            if let Some(drag) = self.scroll_drag.as_ref() {
+                drag.drag_to(event.position.y);
+                cx.notify();
+            }
+        } else {
+            self.release_scrollbar(cx);
+        }
+    }
+
+    pub fn release_scrollbar(&mut self, cx: &mut Context<Self>) {
+        if let Some(drag) = self.scroll_drag.take() {
+            drag.release();
+            cx.notify();
+        }
+    }
 }

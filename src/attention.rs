@@ -1,9 +1,19 @@
 use std::collections::HashMap;
+use std::ops::Range;
+use std::time::{Duration, Instant};
 
+use gpui::{
+    Animation, AnimationExt, Context, Corner, Div, FontWeight, IntoElement, Stateful, anchored,
+    deferred, div, point, prelude::*, px, rgb, rgba,
+};
 use serde::Deserialize;
 
 use crate::command::run_shell;
-use crate::diff::{FileDiff, Hunk, LineKind};
+use crate::diff::{FileDiff, Hunk, LineKind, find_file_index};
+use crate::review::title_strip::render_pill;
+use crate::review::{ReviewView, get_hunk_key};
+use crate::settings::get_settings;
+use crate::theme::Palette;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Attention {
@@ -31,9 +41,13 @@ pub enum AttentionLevel {
 
 impl AttentionLevel {
     fn from_score(score: f32) -> Option<Self> {
-        (score >= 0.7)
-            .then_some(Self::High)
-            .or_else(|| (score >= 0.4).then_some(Self::Medium))
+        if score >= 0.7 {
+            Some(Self::High)
+        } else if score >= 0.4 {
+            Some(Self::Medium)
+        } else {
+            None
+        }
     }
 
     fn get_opacity(self) -> f32 {
@@ -81,9 +95,7 @@ pub fn build_attention_scores(
     attention
         .iter()
         .filter_map(|item| {
-            let file = files
-                .iter()
-                .position(|file| file.path.as_ref() == item.path)
+            let file = find_file_index(files, &item.path)
                 .filter(|&file| item.hunk < files[file].hunks.len())?;
             let score = item.score.clamp(0., 1.);
             AttentionLevel::from_score(score)
@@ -154,12 +166,210 @@ fn format_hunk(path: &str, index: usize, hunk: &Hunk) -> String {
     format!("\npath: {path}\nhunk: {index}\n{}\n{lines}", hunk.header)
 }
 
+pub const ATTENTION_BAR_WIDTH: f32 = 4.;
+const ATTENTION_SEGMENTS: usize = 3;
+const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
+const SPINNER_FRAMES: [&str; 4] = ["◐", "◓", "◑", "◒"];
+
+impl ReviewView {
+    pub fn build_attention_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
+        let total = self.rows.len().max(1) as f32;
+        let scored: Vec<(usize, (usize, usize), AttentionLevel)> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let key = get_hunk_key(*row)?;
+                self.attention_scores
+                    .get(&key)
+                    .map(|scored| (index, key, scored.level))
+            })
+            .collect();
+        scored
+            .chunk_by(|previous, next| previous.1 == next.1)
+            .filter_map(|chunk| Some((chunk.first()?, chunk.last()?)))
+            .map(|((start, _, level), (end, _, _))| {
+                (
+                    *start as f32 / total..(*end + 1) as f32 / total,
+                    level.to_rgba(palette.text_muted),
+                )
+            })
+            .collect()
+    }
+
+    pub fn start_attention(&mut self, cx: &mut Context<Self>) {
+        if self.attention_started.is_some() {
+            return;
+        }
+        let Some(command) = get_settings().attention_command.clone() else {
+            return;
+        };
+        self.attention_started = Some(Instant::now());
+        self.error = None;
+        let files = self.review.files.clone();
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { run_attention(&command, &files) })
+                .await;
+            view.update(cx, |view, cx| view.finish_attention(result, cx))
+                .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_attention(&mut self, result: Result<Vec<Attention>, String>, cx: &mut Context<Self>) {
+        self.attention_started = None;
+        match result {
+            Ok(attention) => {
+                self.attention_scores = build_attention_scores(&self.review.files, &attention);
+                self.attention_hovered = None;
+            }
+            Err(error) => self.error = Some(error.into()),
+        }
+        cx.notify();
+    }
+
+    pub fn hover_attention(&mut self, row: usize, hovered: bool, cx: &mut Context<Self>) {
+        let next = if hovered {
+            Some(row)
+        } else if self.attention_hovered == Some(row) {
+            None
+        } else {
+            self.attention_hovered
+        };
+        if next != self.attention_hovered {
+            self.attention_hovered = next;
+            cx.notify();
+        }
+    }
+
+    pub fn render_attention_pill(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        render_pill(palette)
+            .id("attention")
+            .flex()
+            .items_center()
+            .gap_1()
+            .cursor_pointer()
+            .hover(|style| style.border_color(rgb(palette.accent)))
+            .on_click(cx.listener(|view, _, _, cx| view.start_attention(cx)))
+            .child("Attention")
+            .when_some(self.attention_started, |pill, started| {
+                pill.child(div().text_color(rgb(palette.accent)).with_animation(
+                    "attention-spinner",
+                    Animation::new(Duration::from_secs(1)).repeat(),
+                    |spinner, delta| spinner.child(SPINNER_FRAMES[(delta * 4.) as usize % 4]),
+                ))
+                .child(
+                    div()
+                        .text_color(rgb(palette.text_muted))
+                        .child(format!("{} s", started.elapsed().as_secs())),
+                )
+            })
+    }
+
+    pub fn render_attention_bar(
+        &self,
+        row: usize,
+        file: usize,
+        hunk: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let key = (file, hunk);
+        self.attention_scores.get(&key).map(|&scored| {
+            let hovered = self
+                .attention_hovered
+                .and_then(|hovered_row| self.rows.get(hovered_row).copied())
+                .and_then(get_hunk_key)
+                == Some(key);
+            div()
+                .id(("attention-band", row))
+                .absolute()
+                .left_0()
+                .top_0()
+                .h_full()
+                .w(px(ATTENTION_BAR_WIDTH))
+                .bg(if hovered {
+                    rgb(palette.text_muted)
+                } else {
+                    rgba(scored.level.to_rgba(palette.text_muted))
+                })
+                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                    view.hover_attention(row, *hovered, cx)
+                }))
+                .when(self.attention_hovered == Some(row), |band| {
+                    band.child(render_attention_tooltip(scored, palette))
+                })
+        })
+    }
+}
+
+fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoElement {
+    let filled = scored.level.count_filled_segments();
+    deferred(
+        anchored()
+            .anchor(Corner::TopLeft)
+            .offset(point(px(ATTENTION_BAR_WIDTH + 8.), px(0.)))
+            .snap_to_window_with_margin(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .px_2()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .bg(rgb(palette.card))
+                    .shadow_md()
+                    .text_size(px(12.))
+                    .text_color(rgb(palette.text))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
+                        "Attention: {} · {}%",
+                        scored.level.get_label(),
+                        scored.get_percent()
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .children((0..ATTENTION_SEGMENTS).map(|segment| {
+                                div().w(px(16.)).h(px(4.)).rounded_full().bg(rgb(
+                                    if segment < filled {
+                                        palette.text_muted
+                                    } else {
+                                        palette.border
+                                    },
+                                ))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .w(px(240.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(ATTENTION_HINT),
+                    ),
+            ),
+    )
+    .with_priority(1)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn build_expected() -> Vec<Attention> {
-        vec![Attention { path: "src/a.rs".to_string(), hunk: 0, score: 0.8 }]
+        vec![Attention {
+            path: "src/a.rs".to_string(),
+            hunk: 0,
+            score: 0.8,
+        }]
     }
 
     #[test]

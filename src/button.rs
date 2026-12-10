@@ -21,7 +21,6 @@ pub fn render_button(
         ButtonSize::Regular => (28., 14., 12.5),
         ButtonSize::Small => (24., 10., 11.),
     };
-    let hover = palette.button_hover;
     div()
         .id(id)
         .flex_none()
@@ -39,7 +38,7 @@ pub fn render_button(
                 button
                     .text_color(rgb(palette.button_text))
                     .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(hover)))
+                    .hover(|style| style.bg(rgb(palette.button_hover)))
             } else {
                 button.text_color(rgb(palette.text_faint))
             }
@@ -65,14 +64,8 @@ pub struct Segment {
     pub on_click: ClickHandler,
 }
 
-pub fn render_segmented(
-    id: &'static str,
-    segments: Vec<Segment>,
-    palette: &Palette,
-) -> impl IntoElement {
-    let divider = palette.button_divider;
+pub fn render_segmented(id: &'static str, segments: Vec<Segment>, palette: &Palette) -> Div {
     let count = segments.len();
-    let hover = palette.button_hover;
     div()
         .flex_none()
         .flex()
@@ -98,7 +91,9 @@ pub fn render_segmented(
                         .cursor_pointer()
                         .map(|button| {
                             if segment.selected {
-                                button.bg(rgb(hover)).text_color(rgb(palette.button_text))
+                                button
+                                    .bg(rgb(palette.button_hover))
+                                    .text_color(rgb(palette.button_text))
                             } else {
                                 button
                                     .text_color(rgb(palette.text_muted))
@@ -108,16 +103,17 @@ pub fn render_segmented(
                         .on_click(segment.on_click)
                         .child(segment.label)
                         .into_any_element();
-                    let separator = (index + 1 < count).then(|| {
-                        div()
-                            .flex_none()
-                            .w(px(1.))
-                            .h(px(14.))
-                            .mx(px(2.))
-                            .bg(rgb(divider))
-                            .into_any_element()
-                    });
+                    let separator = (index + 1 < count)
+                        .then(|| render_divider(palette).mx(px(2.)).into_any_element());
                     std::iter::once(button).chain(separator)
                 }),
         )
+}
+
+pub fn render_divider(palette: &Palette) -> Div {
+    div()
+        .flex_none()
+        .w(px(1.))
+        .h(px(14.))
+        .bg(rgb(palette.button_divider))
 }

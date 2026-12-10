@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use gpui::SharedString;
+use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -10,6 +11,13 @@ pub enum LineKind {
     Context,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Side {
+    Left,
+    Right,
+}
+
 #[derive(Debug, PartialEq, Hash)]
 pub struct DiffLine {
     pub kind: LineKind,
@@ -17,6 +25,13 @@ pub struct DiffLine {
     pub new: Option<u32>,
     pub text: SharedString,
     pub changes: Vec<Range<usize>>,
+}
+
+pub fn get_line_position(line: &DiffLine) -> (Side, Option<u32>) {
+    match line.kind {
+        LineKind::Removed => (Side::Left, line.old),
+        LineKind::Added | LineKind::Context => (Side::Right, line.new),
+    }
 }
 
 #[derive(Debug, PartialEq, Hash)]
@@ -76,6 +91,10 @@ pub fn find_old_line(hunks: &[Hunk], gap: usize, line: u32) -> Option<u32> {
                 .map(|distance| last.old_range.end + distance)
         }
     }
+}
+
+pub fn expand_tabs(text: &str) -> String {
+    text.replace('\t', "    ")
 }
 
 fn parse_file(chunk: &str) -> FileDiff {
@@ -147,7 +166,7 @@ fn parse_hunk(text: &str) -> Hunk {
                     kind,
                     old: (kind != LineKind::Added).then_some(*old),
                     new: (kind != LineKind::Removed).then_some(*new),
-                    text: content.replace('\t', "    ").into(),
+                    text: expand_tabs(content).into(),
                     changes: Vec::new(),
                 };
                 *old += u32::from(kind != LineKind::Added);
@@ -236,10 +255,40 @@ fn parse_range(field: &str, sign: char) -> Range<u32> {
     let (start, count) = field
         .strip_prefix(sign)
         .map(|range| range.split_once(',').unwrap_or((range, "1")))
-        .map(|(start, count)| (start.parse().unwrap_or(0), count.parse().unwrap_or(0)))
-        .unwrap_or((0, 0));
+        .map_or((0, 0), |(start, count)| {
+            (start.parse().unwrap_or(0), count.parse().unwrap_or(0))
+        });
     let first = start + u32::from(count == 0);
     first..first + count
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LineRef {
+    pub file: usize,
+    pub hunk: usize,
+    pub line: usize,
+}
+pub fn find_file<'a>(files: &'a [FileDiff], path: &SharedString) -> Option<&'a FileDiff> {
+    files.iter().find(|file| file.path == *path)
+}
+pub fn find_line(files: &[FileDiff], file: usize, side: Side, target: u32) -> Option<LineRef> {
+    files[file]
+        .hunks
+        .iter()
+        .enumerate()
+        .find_map(|(hunk, diff)| {
+            diff.lines
+                .iter()
+                .position(|line| match side {
+                    Side::Right => line.kind != LineKind::Removed && line.new == Some(target),
+                    Side::Left => line.kind != LineKind::Added && line.old == Some(target),
+                })
+                .map(|line| LineRef { file, hunk, line })
+        })
+}
+
+pub fn find_file_index(files: &[FileDiff], path: &str) -> Option<usize> {
+    files.iter().position(|file| file.path.as_ref() == path)
 }
 
 #[cfg(test)]

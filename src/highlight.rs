@@ -1,14 +1,18 @@
 use std::ops::Range;
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::Arc;
 
+use gpui::{Context, SharedString, Task};
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{
     Color, ScopeSelectors, Style, StyleModifier, Theme, ThemeItem, ThemeSettings,
 };
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 
-use crate::diff::{DiffLine, FileDiff, Hunk, LineKind};
+use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, expand_tabs};
+use crate::load::Preview;
+use crate::review::ReviewView;
 
 const MAX_LINES: usize = 5000;
 const MAX_LINE_LENGTH: usize = 2000;
@@ -80,14 +84,17 @@ impl Highlighter {
         new: Option<&str>,
     ) -> Option<Highlighted> {
         let line_count: usize = file.hunks.iter().map(|hunk| hunk.lines.len()).sum();
-        let fits = !file.binary
+        let short_enough = !file.binary
             && (1..=MAX_LINES).contains(&line_count)
             && file
                 .hunks
                 .iter()
                 .flat_map(|hunk| &hunk.lines)
                 .all(|line| line.text.len() <= MAX_LINE_LENGTH);
-        let syntax = fits.then(|| self.find_syntax(file)).flatten()?;
+        if !short_enough {
+            return None;
+        }
+        let syntax = self.find_syntax(file)?;
         let old_lines = old.and_then(|content| self.highlight_source(syntax, content));
         let new_lines = new.and_then(|content| self.highlight_source(syntax, content));
         let hunks = file
@@ -125,21 +132,21 @@ impl Highlighter {
     }
 
     fn highlight_source(&self, syntax: &SyntaxReference, content: &str) -> Option<Vec<LineSpans>> {
-        let fits = content.lines().count() <= MAX_LINES
+        let short_enough = content.lines().count() <= MAX_LINES
             && content.lines().all(|line| line.len() <= MAX_LINE_LENGTH);
+        if !short_enough {
+            return None;
+        }
         let mut side = HighlightLines::new(syntax, &self.theme);
-        fits.then(|| {
-            content
-                .lines()
-                .map(|line| {
-                    let text = format!("{line}\n");
-                    side.highlight_line(&text, &self.syntaxes)
-                        .ok()
-                        .map(|pieces| collect_spans(&pieces, line.len()))
-                })
-                .collect()
-        })
-        .flatten()
+        content
+            .lines()
+            .map(|line| {
+                let text = format!("{line}\n");
+                side.highlight_line(&text, &self.syntaxes)
+                    .ok()
+                    .map(|pieces| collect_spans(&pieces, line.len()))
+            })
+            .collect()
     }
 
     fn highlight_hunk(
@@ -224,6 +231,7 @@ fn collect_spans(pieces: &[(Style, &str)], length: usize) -> LineSpans {
         .collect()
 }
 
+/// Puts the token index in the red channel so each styled piece tells its token.
 fn build_theme() -> Theme {
     Theme {
         settings: ThemeSettings {
@@ -262,6 +270,68 @@ fn decode_token(color: Color) -> Option<Token> {
     SCOPE_TOKENS
         .get(usize::from(color.r).wrapping_sub(1))
         .map(|(_, token)| *token)
+}
+
+pub struct FullSource {
+    pub lines: Vec<SharedString>,
+    pub spans: Option<Vec<LineSpans>>,
+}
+
+pub fn spawn_highlighting(
+    files: Arc<[FileDiff]>,
+    sources: Arc<[Option<Preview>]>,
+    cx: &mut Context<ReviewView>,
+) -> Task<()> {
+    cx.spawn(async move |view, cx| {
+        let background = cx.background_executor().clone();
+        let highlighter = Arc::new(background.spawn(async { Highlighter::load() }).await);
+        for file in 0..files.len() {
+            let highlighter = highlighter.clone();
+            let diffs = files.clone();
+            let sources = sources.clone();
+            let (spans, full_source) = background
+                .spawn(async move {
+                    let diff = &diffs[file];
+                    let source = sources[file].as_ref().filter(|_| !diff.hunks.is_empty());
+                    let old = source.and_then(|source| read_full_source(source.old.as_deref()));
+                    let new = source.and_then(|source| read_full_source(source.new.as_deref()));
+                    let (spans, source_spans) = highlighter
+                        .highlight_file(diff, old.as_deref(), new.as_deref())
+                        .map_or((None, None), |highlighted| {
+                            (Some(highlighted.hunks), highlighted.source)
+                        });
+                    let full_source = new.map(|content| FullSource {
+                        lines: content
+                            .lines()
+                            .map(|line| SharedString::from(line.to_string()))
+                            .collect(),
+                        spans: source_spans,
+                    });
+                    (spans, full_source)
+                })
+                .await;
+            let stored = view.update(cx, |view, cx| {
+                if spans.is_some() {
+                    view.highlights[file] = spans;
+                    cx.notify();
+                }
+                if full_source.is_some() {
+                    view.full_sources[file] = full_source;
+                    view.sync_rows();
+                    cx.notify();
+                }
+            });
+            if stored.is_err() {
+                return;
+            }
+        }
+    })
+}
+
+fn read_full_source(path: Option<&Path>) -> Option<String> {
+    std::fs::read_to_string(path?)
+        .ok()
+        .map(|content| expand_tabs(&content))
 }
 
 #[cfg(test)]
