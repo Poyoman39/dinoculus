@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use axoupdater::{AxoUpdater, AxoupdateError, UpdateRequest};
 use semver::Version;
 
+use crate::settings::get_state_dir;
+
 const REPO: &str = "https://github.com/Poyoman39/dinoculus";
 const BACKGROUND_DEADLINE: Duration = Duration::from_secs(5 * 60);
 const CHECK_INTERVAL_MS: u64 = 24 * 60 * 60 * 1000;
@@ -154,14 +156,6 @@ fn spawn_background(dir: &Path) -> io::Result<()> {
 
 fn get_updates_dir() -> Option<PathBuf> {
     get_state_dir().map(|dir| dir.join("updates"))
-}
-
-pub fn get_state_dir() -> Option<PathBuf> {
-    env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
-        .map(|state| state.join("dinoculus"))
 }
 
 fn acquire_lock(dir: &Path) -> io::Result<Option<File>> {

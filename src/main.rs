@@ -49,6 +49,7 @@ use crate::loading::LoadingView;
 use crate::review::{Commands, ReviewView};
 use crate::review_keys::bind_review_keys;
 use crate::search_bar::bind_search_keys;
+use crate::settings::get_repo_root;
 
 actions!(dinoculus, [Quit]);
 
@@ -164,30 +165,26 @@ fn file_title(path: &Path) -> String {
 }
 
 fn default_load_command() -> Option<String> {
-    run_shell("git rev-parse --is-inside-work-tree", None, Some(TIMEOUT))
-        .ok()
-        .filter(|inside| inside.trim() == "true")?;
+    get_repo_root()?;
     let executable = env::current_exe().ok()?;
     let quoted = executable.to_string_lossy().replace('\'', r"'\''");
     Some(format!("'{quoted}' git-diff"))
 }
 
+fn build_git_diff_load() -> Result<serde_json::Value, String> {
+    let root = get_repo_root().ok_or("not inside a git repository")?;
+    let diff = run_shell(
+        "git -c core.quotePath=false diff HEAD --no-color --no-ext-diff",
+        None,
+        Some(TIMEOUT),
+    )?;
+    Ok(local_changes_load(&file_title(&root), &diff))
+}
+
 fn print_git_diff_load() -> ExitCode {
-    let loaded =
-        run_shell("git rev-parse --show-toplevel", None, Some(TIMEOUT)).and_then(|toplevel| {
-            run_shell(
-                "git -c core.quotePath=false diff HEAD --no-color --no-ext-diff",
-                None,
-                Some(TIMEOUT),
-            )
-            .map(|diff| (toplevel, diff))
-        });
-    match loaded {
-        Ok((toplevel, diff)) => {
-            println!(
-                "{}",
-                local_changes_load(&file_title(Path::new(toplevel.trim())), &diff)
-            );
+    match build_git_diff_load() {
+        Ok(load) => {
+            println!("{load}");
             ExitCode::SUCCESS
         }
         Err(error) => {

@@ -8,7 +8,6 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 use crate::command::{TIMEOUT, run_shell};
-use crate::update::get_state_dir;
 
 const DEFAULT_EDITOR: &str = "zed";
 const NO_REPO_CONFIG: &str = "no .dinoculus/config.toml in this repo";
@@ -129,14 +128,25 @@ fn get_user_config_path() -> Option<PathBuf> {
         .map(|dir| dir.join("dinoculus/config.toml"))
 }
 
-fn find_repo_config() -> Option<(PathBuf, PathBuf)> {
+pub fn get_state_dir() -> Option<PathBuf> {
+    env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .map(|state| state.join("dinoculus"))
+}
+
+pub fn get_repo_root() -> Option<PathBuf> {
     run_shell("git rev-parse --show-toplevel", None, Some(TIMEOUT))
         .ok()
         .map(|output| PathBuf::from(output.trim()))
-        .map(|toplevel| {
-            let path = toplevel.join(".dinoculus/config.toml");
-            (toplevel, path)
-        })
+}
+
+fn find_repo_config() -> Option<(PathBuf, PathBuf)> {
+    get_repo_root().map(|toplevel| {
+        let path = toplevel.join(".dinoculus/config.toml");
+        (toplevel, path)
+    })
 }
 
 fn read_repo_layer() -> Result<Layer, String> {
