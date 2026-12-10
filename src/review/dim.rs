@@ -115,9 +115,9 @@ impl ReviewView {
             DimMode::AllFiles => rgb(accent),
         };
         div()
-            .absolute()
-            .left(px(12.))
-            .bottom(px(12.))
+            .flex_none()
+            .pt_2()
+            .pl(px(4.))
             .flex()
             .items_center()
             .gap_2()

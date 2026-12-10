@@ -23,29 +23,37 @@ impl ReviewView {
         let rows = flatten_tree(&self.tree, &self.collapsed_folders);
         let current = self.get_top_file();
         div()
-            .relative()
             .flex_none()
             .w(px(self.tree_width))
             .h_full()
+            .flex()
+            .flex_col()
             .child(
                 div()
-                    .id("tree")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.tree_scroll)
-                    .pt_1()
-                    .pr(px(SCROLLBAR_GUTTER))
-                    .pb_2()
-                    .children(rows.iter().enumerate().map(|(index, row)| {
-                        self.render_tree_row(index, row, current, palette, cx)
-                    })),
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("tree")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.tree_scroll)
+                            .pt_1()
+                            .pr(px(SCROLLBAR_GUTTER))
+                            .pb_2()
+                            .children(rows.iter().enumerate().map(|(index, row)| {
+                                self.render_tree_row(index, row, current, palette, cx)
+                            })),
+                    )
+                    .children(render_scrollbar_for(
+                        ScrollSource::Element(self.tree_scroll.clone()),
+                        "tree-card",
+                        palette,
+                        cx,
+                    )),
             )
-            .children(render_scrollbar_for(
-                ScrollSource::Element(self.tree_scroll.clone()),
-                "tree-card",
-                palette,
-                cx,
-            ))
+            .child(self.render_dim_switch(palette, cx))
     }
 
     fn render_tree_row(
