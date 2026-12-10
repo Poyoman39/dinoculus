@@ -260,8 +260,9 @@ mod tests {
             Mode {
                 label: "GitHub · #21815 by oziks".to_string(),
                 accent: "green".to_string(),
-                empty_hint: "Click + next to a line to comment. Comments become a GitHub review on #21815."
-                    .to_string(),
+                empty_hint:
+                    "Click + next to a line to comment. Comments become a GitHub review on #21815."
+                        .to_string(),
                 submit_label: "Submit review".to_string(),
                 events: vec!["COMMENT".to_string(), "REQUEST_CHANGES".to_string()],
             }
