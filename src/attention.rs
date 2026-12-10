@@ -10,9 +10,10 @@ use serde::Deserialize;
 
 use crate::command::run_shell;
 use crate::diff::{FileDiff, Hunk, LineKind, find_file_index};
-use crate::review::{ReviewView, get_hunk_key, render_pill};
+use crate::review::{ReviewView, get_hunk_key};
 use crate::settings::get_settings;
 use crate::theme::Palette;
+use crate::title_strip::render_pill;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Attention {

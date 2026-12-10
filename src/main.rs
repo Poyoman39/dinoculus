@@ -24,6 +24,7 @@ mod settings;
 mod sidebar;
 mod submit;
 mod theme;
+mod title_strip;
 mod trace;
 mod tree;
 mod update;

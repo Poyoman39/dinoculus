@@ -2,14 +2,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::{Range, RangeInclusive};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
-    IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window,
-    div, img, list, prelude::*, px, rgb, rgba,
+    ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, IntoElement, ListAlignment,
+    ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels,
+    Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, list, prelude::*,
+    px, rgb,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
@@ -25,14 +24,14 @@ use crate::drafts::{
 };
 use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Review, Thread, load_review};
-use crate::review_keys;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
 use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
-use crate::sidebar::{build_file_tree, render_diff_stat, render_sidebar_toggle};
-use crate::theme::{self, Palette};
+use crate::sidebar::build_file_tree;
+use crate::theme;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
+use crate::{review_keys, title_strip::format_window_title};
 
 const TREE_WIDTH: f32 = 252.;
 const PANEL_WIDTH: f32 = 340.;
@@ -53,13 +52,6 @@ struct CardResize {
     start_x: Pixels,
     start_width: f32,
 }
-
-static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
-    Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        include_bytes!("../assets/icon-32.png").to_vec(),
-    ))
-});
 
 pub struct Commands {
     pub load: Option<String>,
@@ -1110,10 +1102,6 @@ fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> impl
         )
 }
 
-fn format_window_title(title: &str) -> String {
-    format!("dinoculus — {title}")
-}
-
 /// Keeps the same rows on screen when the rows above them change.
 fn shift_scroll_top(top: ListOffset, replaced: Range<usize>, inserted: usize) -> ListOffset {
     match top.item_ix {
@@ -1360,110 +1348,4 @@ impl Render for ReviewView {
             .children(self.trace.clone().map(render_trace_probe))
             .children(self.render_submit_modal(palette, cx))
     }
-}
-
-impl ReviewView {
-    fn render_title_strip(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let added: usize = self.review.files.iter().map(|file| file.added).sum();
-        let removed: usize = self.review.files.iter().map(|file| file.removed).sum();
-        let file_count = self.review.files.len();
-        let files_label = if file_count == 1 { "file" } else { "files" };
-        let colors = self.review.mode.colors(palette);
-        div()
-            .id("title-strip")
-            .flex_none()
-            .h(px(theme::TITLEBAR_HEIGHT))
-            .flex()
-            .items_center()
-            .gap_2()
-            .pl(px(theme::TRAFFIC_LIGHTS_WIDTH))
-            .pr(px(theme::GAP + 6.))
-            .text_size(px(12.))
-            .text_color(rgb(palette.text_muted))
-            .on_click(|event, window, _| {
-                if event.click_count() == 2 {
-                    window.titlebar_double_click();
-                }
-            })
-            .child(render_sidebar_toggle(self.tree_visible, palette, cx))
-            .child(img(APP_ICON.clone()).size(px(14.)).flex_none())
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(palette.text))
-                    .child("dinoculus"),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .px_2()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(rgba(colors.tint))
-                    .text_color(rgb(colors.accent))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(11.))
-                    .child(self.review.mode.label.clone()),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_shrink()
-                    .truncate()
-                    .text_color(rgb(palette.text))
-                    .child(self.review.title.clone()),
-            )
-            .when_some(self.review.link.as_ref(), |strip, link| {
-                let url = link.url.clone();
-                strip.child(
-                    render_pill(palette)
-                        .id("link")
-                        .text_color(rgb(palette.accent))
-                        .cursor_pointer()
-                        .hover(Styled::underline)
-                        .on_click(move |_, _, cx| cx.open_url(&url))
-                        .child(link.label.clone()),
-                )
-            })
-            .child(
-                render_pill(palette)
-                    .font_family(theme::MONO_FONT)
-                    .child(self.review.refs.head.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(rgb(palette.text_faint))
-                    .child("vs"),
-            )
-            .child(
-                render_pill(palette)
-                    .font_family(theme::MONO_FONT)
-                    .child(self.review.refs.base.clone()),
-            )
-            .child(div().flex_1())
-            .when(get_settings().attention_command.is_some(), |strip| {
-                strip.child(self.render_attention_pill(palette, cx))
-            })
-            .child(format!("{file_count} {files_label} changed"))
-            .child(
-                div()
-                    .text_color(rgb(palette.text_faint))
-                    .child(format!("{} / {file_count} viewed", self.viewed_files.len())),
-            )
-            .children(render_diff_stat(added, removed, palette))
-    }
-}
-
-pub fn render_pill(palette: &Palette) -> gpui::Div {
-    div()
-        .flex_none()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(rgb(palette.surface))
-        .border_1()
-        .border_color(rgb(palette.border))
-        .text_color(rgb(palette.text))
-        .text_size(px(11.))
 }
