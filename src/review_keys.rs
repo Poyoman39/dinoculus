@@ -1,4 +1,4 @@
-use gpui::{App, Context, KeyBinding, Window, actions};
+use gpui::{App, Context, Div, KeyBinding, Window, actions, prelude::*};
 
 use crate::diff::LineRef;
 use crate::review::{ReviewView, Row, line_anchor};
@@ -133,5 +133,32 @@ impl ReviewView {
             self.scroll_to_line(anchor, cx);
             cx.notify();
         }
+    }
+
+    pub fn bind_review_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(
+            cx.listener(|view, _: &SelectNextLine, _, cx| view.select_next(Step::Line, cx)),
+        )
+        .on_action(
+            cx.listener(|view, _: &SelectPreviousLine, _, cx| view.select_previous(Step::Line, cx)),
+        )
+        .on_action(cx.listener(|view, _: &SelectNextHunk, _, cx| view.select_next(Step::Hunk, cx)))
+        .on_action(
+            cx.listener(|view, _: &SelectPreviousHunk, _, cx| view.select_previous(Step::Hunk, cx)),
+        )
+        .on_action(cx.listener(|view, _: &SelectNextFile, _, cx| view.select_next(Step::File, cx)))
+        .on_action(
+            cx.listener(|view, _: &SelectPreviousFile, _, cx| view.select_previous(Step::File, cx)),
+        )
+        .on_action(
+            cx.listener(|view, _: &CommentLine, window, cx| view.comment_cursor_line(window, cx)),
+        )
+        .on_action(cx.listener(|view, _: &ToggleViewed, _, cx| view.toggle_cursor_file_viewed(cx)))
+        .on_action(
+            cx.listener(|view, _: &OpenSubmit, window, cx| view.open_submit_modal(window, cx)),
+        )
+        .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
+        .on_action(cx.listener(|view, _: &StartAttention, _, cx| view.start_attention(cx)))
+        .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selected_text(cx)))
     }
 }

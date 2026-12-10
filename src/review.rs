@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::{Range, RangeInclusive};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -26,17 +26,10 @@ use crate::drafts::{
 use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Review, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
-use crate::review_keys::{
-    self, CommentLine, Copy, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
-    SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, StartAttention, Step, ToggleViewed,
-};
+use crate::review_keys;
 use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
-use crate::search::{SearchMatch, SearchOption};
-use crate::search_bar::{
-    OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
-    ToggleWholeWord,
-};
+use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
 use crate::sidebar::{TREE_WIDTH, render_diff_stat, render_sidebar_toggle};
 use crate::theme::{self, Palette};
@@ -482,55 +475,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
-        if self.search.matches.is_empty() {
-            return Vec::new();
-        }
-        let total = self.rows.len().max(1) as f32;
-        let line_rows: BTreeMap<LineRef, usize> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| match row {
-                Row::Line(anchor) => Some((*anchor, index)),
-                _ => None,
-            })
-            .collect();
-        let file_rows: HashMap<usize, usize> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| match row {
-                Row::File(file) => Some((*file, index)),
-                _ => None,
-            })
-            .collect();
-        let find_row = |found: &SearchMatch| {
-            line_rows
-                .get(&found.anchor)
-                .or_else(|| file_rows.get(&found.anchor.file))
-                .copied()
-        };
-        let current_row = self
-            .search
-            .matches
-            .get(self.search.current)
-            .and_then(find_row);
-        let other_rows: BTreeSet<usize> = self
-            .search
-            .matches
-            .iter()
-            .filter_map(find_row)
-            .filter(|row| Some(*row) != current_row)
-            .collect();
-        other_rows
-            .into_iter()
-            .map(|row| (row, palette.search_match))
-            .chain(current_row.map(|row| (row, palette.search_current)))
-            .map(|(row, color)| (row as f32 / total..(row + 1) as f32 / total, color))
-            .collect()
-    }
-
     fn start_resize(&mut self, card: ResizedCard, start_x: Pixels) {
         let start_width = match card {
             ResizedCard::Tree => self.tree_width,
@@ -656,7 +600,7 @@ impl ReviewView {
         Some(text).filter(|text| !text.is_empty())
     }
 
-    fn copy_selected_text(&mut self, cx: &mut Context<Self>) {
+    pub fn copy_selected_text(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.find_selected_text() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
@@ -1372,54 +1316,7 @@ impl Render for ReviewView {
             .track_focus(&self.focus_handle)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when(self.submit_modal.is_none(), |root| {
-                root.on_action(
-                    cx.listener(|view, _: &OpenSearch, window, cx| view.open_search(window, cx)),
-                )
-                .on_action(
-                    cx.listener(|view, _: &SelectNextMatch, _, cx| view.select_next_match(cx)),
-                )
-                .on_action(cx.listener(|view, _: &SelectPreviousMatch, _, cx| {
-                    view.select_previous_match(cx)
-                }))
-                .on_action(cx.listener(|view, _: &ToggleCaseSensitive, _, cx| {
-                    view.toggle_search_option(SearchOption::CaseSensitive, cx)
-                }))
-                .on_action(cx.listener(|view, _: &ToggleWholeWord, _, cx| {
-                    view.toggle_search_option(SearchOption::WholeWord, cx)
-                }))
-                .on_action(cx.listener(|view, _: &ToggleRegex, _, cx| {
-                    view.toggle_search_option(SearchOption::Regex, cx)
-                }))
-                .on_action(
-                    cx.listener(|view, _: &SelectNextLine, _, cx| view.select_next(Step::Line, cx)),
-                )
-                .on_action(cx.listener(|view, _: &SelectPreviousLine, _, cx| {
-                    view.select_previous(Step::Line, cx)
-                }))
-                .on_action(
-                    cx.listener(|view, _: &SelectNextHunk, _, cx| view.select_next(Step::Hunk, cx)),
-                )
-                .on_action(cx.listener(|view, _: &SelectPreviousHunk, _, cx| {
-                    view.select_previous(Step::Hunk, cx)
-                }))
-                .on_action(
-                    cx.listener(|view, _: &SelectNextFile, _, cx| view.select_next(Step::File, cx)),
-                )
-                .on_action(cx.listener(|view, _: &SelectPreviousFile, _, cx| {
-                    view.select_previous(Step::File, cx)
-                }))
-                .on_action(cx.listener(|view, _: &CommentLine, window, cx| {
-                    view.comment_cursor_line(window, cx)
-                }))
-                .on_action(
-                    cx.listener(|view, _: &ToggleViewed, _, cx| view.toggle_cursor_file_viewed(cx)),
-                )
-                .on_action(cx.listener(|view, _: &OpenSubmit, window, cx| {
-                    view.open_submit_modal(window, cx)
-                }))
-                .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
-                .on_action(cx.listener(|view, _: &StartAttention, _, cx| view.start_attention(cx)))
-                .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selected_text(cx)))
+                Self::bind_review_actions(Self::bind_search_actions(root, cx), cx)
             })
             .on_mouse_up(
                 MouseButton::Left,

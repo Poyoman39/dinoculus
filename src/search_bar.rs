@@ -1,13 +1,15 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 
 use gpui::{
-    App, Context, Entity, Focusable, IntoElement, KeyBinding, ParentElement, SharedString, Styled,
-    Subscription, Window, actions, div, prelude::*, px, rgb, rgba,
+    App, Context, Div, Entity, Focusable, IntoElement, KeyBinding, ParentElement, SharedString,
+    Styled, Subscription, Window, actions, div, prelude::*, px, rgb, rgba,
 };
 use gpui_component::input::{Escape, InputEvent, InputState};
 
 use crate::button::{ButtonSize, render_button};
-use crate::review::{ReviewView, line_anchor, render_input};
+use crate::diff::LineRef;
+use crate::review::{ReviewView, Row, line_anchor, render_input};
 use crate::search::{SearchMatch, SearchOption, find_matches};
 use crate::theme::{self, Palette};
 
@@ -216,6 +218,72 @@ impl ReviewView {
                     .text_size(px(12.))
                     .text_color(rgb(color))
                     .child(text)
+            }))
+    }
+
+    pub fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
+        if self.search.matches.is_empty() {
+            return Vec::new();
+        }
+        let total = self.rows.len().max(1) as f32;
+        let line_rows: BTreeMap<LineRef, usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                Row::Line(anchor) => Some((*anchor, index)),
+                _ => None,
+            })
+            .collect();
+        let file_rows: HashMap<usize, usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                Row::File(file) => Some((*file, index)),
+                _ => None,
+            })
+            .collect();
+        let find_row = |found: &SearchMatch| {
+            line_rows
+                .get(&found.anchor)
+                .or_else(|| file_rows.get(&found.anchor.file))
+                .copied()
+        };
+        let current_row = self
+            .search
+            .matches
+            .get(self.search.current)
+            .and_then(find_row);
+        let other_rows: BTreeSet<usize> = self
+            .search
+            .matches
+            .iter()
+            .filter_map(find_row)
+            .filter(|row| Some(*row) != current_row)
+            .collect();
+        other_rows
+            .into_iter()
+            .map(|row| (row, palette.search_match))
+            .chain(current_row.map(|row| (row, palette.search_current)))
+            .map(|(row, color)| (row as f32 / total..(row + 1) as f32 / total, color))
+            .collect()
+    }
+
+    pub fn bind_search_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|view, _: &OpenSearch, window, cx| view.open_search(window, cx)))
+            .on_action(cx.listener(|view, _: &SelectNextMatch, _, cx| view.select_next_match(cx)))
+            .on_action(
+                cx.listener(|view, _: &SelectPreviousMatch, _, cx| view.select_previous_match(cx)),
+            )
+            .on_action(cx.listener(|view, _: &ToggleCaseSensitive, _, cx| {
+                view.toggle_search_option(SearchOption::CaseSensitive, cx)
+            }))
+            .on_action(cx.listener(|view, _: &ToggleWholeWord, _, cx| {
+                view.toggle_search_option(SearchOption::WholeWord, cx)
+            }))
+            .on_action(cx.listener(|view, _: &ToggleRegex, _, cx| {
+                view.toggle_search_option(SearchOption::Regex, cx)
             }))
     }
 }
