@@ -61,7 +61,6 @@ fn parse_blocks(events: &mut Events) -> Vec<Block> {
     iter::from_fn(|| parse_block(events)).flatten().collect()
 }
 
-/// Returns None when the container ends and an empty Vec for an event to skip.
 fn parse_block(events: &mut Events) -> Option<Vec<Block>> {
     if events.peek().is_some_and(is_inline) {
         Some(vec![Block::Paragraph(parse_spans(

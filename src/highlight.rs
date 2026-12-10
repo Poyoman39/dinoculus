@@ -231,7 +231,6 @@ fn collect_spans(pieces: &[(Style, &str)], length: usize) -> LineSpans {
         .collect()
 }
 
-/// Puts the token index in the red channel so each styled piece tells its token.
 fn build_theme() -> Theme {
     Theme {
         settings: ThemeSettings {

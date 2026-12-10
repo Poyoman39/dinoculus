@@ -284,7 +284,6 @@ impl ReviewView {
         view
     }
 
-    /// Rounds the scroll to whole pixels so the first scroll does not redraw every glyph.
     fn snap_diff_scroll(&self, scale_factor: f32) {
         let top = self.list_state.logical_scroll_top();
         let scrolled = -self.list_state.scroll_px_offset_for_scrollbar().y;
@@ -773,7 +772,6 @@ fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> impl
         )
 }
 
-/// Keeps the same rows on screen when the rows above them change.
 fn shift_scroll_top(top: ListOffset, replaced: Range<usize>, inserted: usize) -> ListOffset {
     match top.item_ix {
         ix if replaced.contains(&ix) => ListOffset {
