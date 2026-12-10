@@ -20,6 +20,7 @@ mod scrollbar;
 mod search;
 mod search_bar;
 mod settings;
+mod settings_modal;
 mod sidebar;
 mod submit;
 mod theme;
@@ -38,8 +39,8 @@ use std::rc::Rc;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 use gpui::{
-    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowOptions, actions, point, px, size,
+    App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    WindowBounds, WindowHandle, WindowOptions, actions, point, px, size,
 };
 use gpui_component::Root;
 
@@ -47,7 +48,7 @@ use crate::command::{TIMEOUT, run_shell};
 use crate::load::{Loaded, load_raw, load_review, local_changes_load};
 use crate::loading::LoadingView;
 use crate::review::{Commands, ReviewView};
-use crate::review_keys::bind_review_keys;
+use crate::review_keys::{OpenSettings, bind_review_keys};
 use crate::search_bar::bind_search_keys;
 
 actions!(dinoculus, [Quit]);
@@ -121,7 +122,7 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
                 )
                 .exit()
         });
-    if let Err(error) = settings::check_settings() {
+    if let Err(error) = settings::load_settings() {
         eprintln!("dinoculus: {error}");
         return ExitCode::FAILURE;
     }
@@ -212,6 +213,14 @@ fn open_review_window(
     bind_review_keys(cx);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.set_menus(vec![Menu {
+        name: "dinoculus".into(),
+        items: vec![
+            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
+            MenuItem::action("Quit dinoculus", Quit),
+        ],
+    }]);
     cx.on_window_closed(|cx| cx.quit()).detach();
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {

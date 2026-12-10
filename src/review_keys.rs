@@ -17,6 +17,8 @@ actions!(
         CycleDim,
         StartAttention,
         Copy,
+        OpenSettings,
+        CloseSettings,
     ]
 );
 
@@ -40,6 +42,8 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("cmd-enter", OpenSubmit, Some(BINDING_CONTEXT)),
         KeyBinding::new("a", StartAttention, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-c", Copy, Some(BINDING_CONTEXT)),
+        KeyBinding::new("cmd-,", OpenSettings, Some(BINDING_CONTEXT)),
+        KeyBinding::new("escape", CloseSettings, Some(BINDING_CONTEXT)),
     ]);
 }
 
