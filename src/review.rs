@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Write, stdout};
-use std::iter::once;
 use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -266,16 +265,6 @@ impl ReviewView {
             })
             .map(|(path, _)| path)
             .collect();
-        let rows = build_rows(
-            &review,
-            &threads,
-            &comments,
-            &viewed_files,
-            None,
-            &[],
-            &HashMap::new(),
-        );
-        let list_state = ListState::new(rows.len(), ListAlignment::Top, px(600.)).measure_all();
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
@@ -284,7 +273,7 @@ impl ReviewView {
             let width = window.viewport_size().width;
             if width != view.viewport_width {
                 view.viewport_width = width;
-                view.remeasure_rows(view.list_state.logical_scroll_top());
+                view.remeasure_rows();
             }
         });
         let focus_handle = cx.focus_handle();
@@ -298,16 +287,16 @@ impl ReviewView {
         window.set_window_title(&format_window_title(&review.title));
         let mut view = Self {
             commands,
-            tree: build_file_tree(&review.files),
-            highlights: review.files.iter().map(|_| None).collect(),
-            full_sources: review.files.iter().map(|_| None).collect(),
+            tree: Vec::new(),
+            highlights: Vec::new(),
+            full_sources: Vec::new(),
             expanded_gaps: HashMap::new(),
-            _highlighting: spawn_highlighting(review.files.clone(), review.sources.clone(), cx),
+            _highlighting: Task::ready(()),
             attention_scores: build_attention_scores(&review.files, &review.attention),
             attention_hovered: None,
             review,
-            rows,
-            list_state,
+            rows: Vec::new(),
+            list_state: ListState::new(0, ListAlignment::Top, px(600.)).measure_all(),
             comments,
             editor: None,
             selection: None,
@@ -346,6 +335,9 @@ impl ReviewView {
             drafts_path,
             viewed_path,
         };
+        view.reset_file_state(cx);
+        view.rows = view.build_rows();
+        view.remeasure_rows();
         view.restore_drafts(drafts, window, cx);
         if get_settings().attention_auto {
             view.start_attention(window, cx);
@@ -478,7 +470,7 @@ impl ReviewView {
 
     pub fn toggle_tree(&mut self, cx: &mut Context<Self>) {
         self.tree_visible = !self.tree_visible;
-        self.remeasure_rows(self.list_state.logical_scroll_top());
+        self.remeasure_rows();
         cx.notify();
     }
 
@@ -736,7 +728,7 @@ impl ReviewView {
             }
         }
         if (self.tree_width, self.panel_width) != widths {
-            self.remeasure_rows(self.list_state.logical_scroll_top());
+            self.remeasure_rows();
         }
         cx.notify();
     }
@@ -868,7 +860,6 @@ impl ReviewView {
             self.cursor = Some(anchor);
             self.show_editor(start, anchor, &existing, window, cx);
         }
-        cx.notify();
     }
 
     fn comment_clicked_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1193,14 +1184,14 @@ impl ReviewView {
             };
             *slot = input;
         }
-        self.remeasure_rows(self.list_state.logical_scroll_top());
+        self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
     }
 
     pub fn delete_reply(&mut self, thread_id: &str, cx: &mut Context<Self>) {
         self.replies.remove(thread_id);
-        self.remeasure_rows(self.list_state.logical_scroll_top());
+        self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
     }
@@ -1218,7 +1209,7 @@ impl ReviewView {
         }
         self.replies.insert(thread_id, body);
         input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.remeasure_rows(self.list_state.logical_scroll_top());
+        self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
     }
@@ -1261,15 +1252,7 @@ impl ReviewView {
     }
 
     fn sync_rows(&mut self) {
-        let rows = build_rows(
-            &self.review,
-            &self.threads,
-            &self.comments,
-            &self.collapsed_files,
-            self.editor.as_ref().map(|editor| editor.anchor),
-            &self.full_sources,
-            &self.expanded_gaps,
-        );
+        let rows = self.build_rows();
         let prefix = self
             .rows
             .iter()
@@ -1288,12 +1271,113 @@ impl ReviewView {
             rows.len() - prefix - suffix,
         );
         self.rows = rows;
-        self.remeasure_rows(top);
-    }
-
-    fn remeasure_rows(&self, top: ListOffset) {
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(top);
+    }
+
+    fn remeasure_rows(&self) {
+        let top = self.list_state.logical_scroll_top();
+        self.list_state.reset(self.rows.len());
+        self.list_state.scroll_to(top);
+    }
+
+    fn reset_file_state(&mut self, cx: &mut Context<Self>) {
+        let files = &self.review.files;
+        self.tree = build_file_tree(files);
+        self.highlights = files.iter().map(|_| None).collect();
+        self.full_sources = files.iter().map(|_| None).collect();
+        self.expanded_gaps = HashMap::new();
+        self._highlighting = spawn_highlighting(files.clone(), self.review.sources.clone(), cx);
+    }
+
+    fn build_rows(&self) -> Vec<Row> {
+        let thread_rows: BTreeMap<LineRef, Vec<usize>> = self
+            .threads
+            .iter()
+            .enumerate()
+            .filter_map(|(index, placed)| placed.anchor.map(|anchor| (anchor, index)))
+            .fold(BTreeMap::new(), |mut rows, (anchor, index)| {
+                rows.entry(anchor).or_insert_with(Vec::new).push(index);
+                rows
+            });
+        let mut rows = Vec::new();
+        (0..self.review.files.len())
+            .for_each(|file| self.push_file_rows(file, &thread_rows, &mut rows));
+        rows
+    }
+
+    fn push_file_rows(
+        &self,
+        file: usize,
+        thread_rows: &BTreeMap<LineRef, Vec<usize>>,
+        rows: &mut Vec<Row>,
+    ) {
+        let diff = &self.review.files[file];
+        rows.push(Row::File(file));
+        if self.collapsed_files.contains(&diff.path) {
+            return;
+        }
+        if self.review.previews.get(file).is_some_and(Option::is_some) {
+            rows.push(Row::Preview(file));
+        }
+        (0..diff.hunks.len()).for_each(|hunk| self.push_hunk_rows(file, hunk, thread_rows, rows));
+        let tail = diff.hunks.len();
+        if tail > 0 {
+            let GapLines { top, hidden, .. } = self.gap_lines(file, tail).unwrap_or_default();
+            rows.extend(top.map(|line| Row::Expanded(file, tail, line)));
+            if !hidden.is_empty() {
+                rows.push(Row::Tail(file));
+            }
+        }
+    }
+
+    fn push_hunk_rows(
+        &self,
+        file: usize,
+        hunk: usize,
+        thread_rows: &BTreeMap<LineRef, Vec<usize>>,
+        rows: &mut Vec<Row>,
+    ) {
+        let GapLines {
+            top,
+            hidden,
+            bottom,
+        } = self.gap_lines(file, hunk).unwrap_or_default();
+        let joined = hunk > 0 && hidden.is_empty() && !(top.is_empty() && bottom.is_empty());
+        rows.extend(top.map(|line| Row::Expanded(file, hunk, line)));
+        if !joined {
+            rows.push(Row::Hunk(file, hunk));
+        }
+        rows.extend(bottom.map(|line| Row::Expanded(file, hunk, line)));
+        let line_count = self.review.files[file].hunks[hunk].lines.len();
+        (0..line_count)
+            .for_each(|line| self.push_line_rows(LineRef { file, hunk, line }, thread_rows, rows));
+    }
+
+    fn push_line_rows(
+        &self,
+        anchor: LineRef,
+        thread_rows: &BTreeMap<LineRef, Vec<usize>>,
+        rows: &mut Vec<Row>,
+    ) {
+        rows.push(Row::Line(anchor));
+        rows.extend(
+            thread_rows
+                .get(&anchor)
+                .into_iter()
+                .flatten()
+                .copied()
+                .map(Row::Thread),
+        );
+        if self
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.anchor == anchor)
+        {
+            rows.push(Row::Editor);
+        } else if self.comments.contains_key(&anchor) {
+            rows.push(Row::Comment(anchor));
+        }
     }
 
     fn finish_submit(
@@ -1379,12 +1463,6 @@ impl ReviewView {
                 &self.review.files,
                 &review.files,
             );
-            self.tree = build_file_tree(&review.files);
-            self.highlights = review.files.iter().map(|_| None).collect();
-            self.full_sources = review.files.iter().map(|_| None).collect();
-            self.expanded_gaps = HashMap::new();
-            self._highlighting =
-                spawn_highlighting(review.files.clone(), review.sources.clone(), cx);
         }
         self.threads = place_threads(&review.files, threads, previous_replies, window, cx);
         self.replies
@@ -1399,17 +1477,9 @@ impl ReviewView {
         if same_diff {
             self.sync_rows();
         } else {
-            let top = self.list_state.logical_scroll_top();
-            self.rows = build_rows(
-                &self.review,
-                &self.threads,
-                &self.comments,
-                &self.collapsed_files,
-                None,
-                &self.full_sources,
-                &self.expanded_gaps,
-            );
-            self.remeasure_rows(top);
+            self.reset_file_state(cx);
+            self.rows = self.build_rows();
+            self.remeasure_rows();
             self.update_search_matches(cx);
             self.save_viewed();
         }
@@ -1612,95 +1682,6 @@ fn thread_order(placed: &PlacedThread) -> (usize, &str, Option<LineRef>) {
         &placed.thread.path,
         placed.anchor,
     )
-}
-
-fn build_rows(
-    review: &Review,
-    threads: &[PlacedThread],
-    comments: &BTreeMap<LineRef, Comment>,
-    collapsed: &HashSet<SharedString>,
-    editing: Option<LineRef>,
-    full_sources: &[Option<FullSource>],
-    expanded: &HashMap<(usize, usize), (u32, u32)>,
-) -> Vec<Row> {
-    let thread_rows: BTreeMap<LineRef, Vec<usize>> = threads
-        .iter()
-        .enumerate()
-        .filter_map(|(index, placed)| placed.anchor.map(|anchor| (anchor, index)))
-        .fold(BTreeMap::new(), |mut rows, (anchor, index)| {
-            rows.entry(anchor).or_insert_with(Vec::new).push(index);
-            rows
-        });
-    let thread_rows = &thread_rows;
-    review
-        .files
-        .iter()
-        .enumerate()
-        .flat_map(|(file, diff)| {
-            let source = full_sources.get(file).and_then(Option::as_ref);
-            let gap_lines = move |gap: usize| {
-                split_gap(&diff.hunks, source, expanded.get(&(file, gap)), gap).unwrap_or_default()
-            };
-            let tail = diff.hunks.len();
-            let body = (!collapsed.contains(&diff.path)).then(move || {
-                review
-                    .previews
-                    .get(file)
-                    .is_some_and(Option::is_some)
-                    .then_some(Row::Preview(file))
-                    .into_iter()
-                    .chain(
-                        diff.hunks
-                            .iter()
-                            .enumerate()
-                            .flat_map(move |(hunk, lines)| {
-                                let GapLines {
-                                    top,
-                                    hidden,
-                                    bottom,
-                                } = gap_lines(hunk);
-                                let joined = hunk > 0
-                                    && hidden.is_empty()
-                                    && !(top.is_empty() && bottom.is_empty());
-                                top.map(move |line| Row::Expanded(file, hunk, line))
-                                    .chain((!joined).then_some(Row::Hunk(file, hunk)))
-                                    .chain(bottom.map(move |line| Row::Expanded(file, hunk, line)))
-                                    .chain((0..lines.lines.len()).flat_map(move |line| {
-                                        let anchor = LineRef { file, hunk, line };
-                                        let note = if editing == Some(anchor) {
-                                            Some(Row::Editor)
-                                        } else {
-                                            comments
-                                                .contains_key(&anchor)
-                                                .then_some(Row::Comment(anchor))
-                                        };
-                                        once(Row::Line(anchor))
-                                            .chain(
-                                                thread_rows
-                                                    .get(&anchor)
-                                                    .into_iter()
-                                                    .flatten()
-                                                    .copied()
-                                                    .map(Row::Thread),
-                                            )
-                                            .chain(note)
-                                    }))
-                            }),
-                    )
-                    .chain(
-                        (tail > 0)
-                            .then(move || {
-                                let GapLines { top, hidden, .. } = gap_lines(tail);
-                                top.map(move |line| Row::Expanded(file, tail, line))
-                                    .chain((!hidden.is_empty()).then_some(Row::Tail(file)))
-                            })
-                            .into_iter()
-                            .flatten(),
-                    )
-            });
-            once(Row::File(file)).chain(body.into_iter().flatten())
-        })
-        .collect()
 }
 
 fn drop_changed_viewed(
