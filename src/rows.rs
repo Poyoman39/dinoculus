@@ -450,6 +450,15 @@ impl ReviewView {
                 MouseButton::Left,
                 cx.listener(|view, _, window, cx| view.finish_selection(window, cx)),
             )
+            .children((!line_matches.is_empty()).then(|| {
+                div().absolute().inset_0().bg(rgba(
+                    if line_matches.contains(&self.search.current) {
+                        palette.search_line_current
+                    } else {
+                        palette.search_line
+                    },
+                ))
+            }))
             .children(self.render_attention_bar(row, anchor.file, anchor.hunk, palette, cx))
             .child(self.render_markers(anchor, palette, cx))
             .child(render_number(line.old, gutter_background, palette))
