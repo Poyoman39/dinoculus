@@ -5,9 +5,8 @@ use gpui::{
 
 use crate::diff::{FileDiff, FileStatus};
 use crate::review::{ReviewView, Row};
-use crate::rows::VIEWED_OPACITY;
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, VIEWED_OPACITY};
 use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
 
 pub const TREE_WIDTH: f32 = 252.;

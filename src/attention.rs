@@ -2,7 +2,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use gpui::{Animation, AnimationExt, Context, IntoElement, div, prelude::*, rgb};
+use gpui::{
+    Animation, AnimationExt, Context, Corner, Div, FontWeight, IntoElement, Stateful, anchored,
+    deferred, div, point, prelude::*, px, rgb, rgba,
+};
 use serde::Deserialize;
 
 use crate::command::run_shell;
@@ -137,6 +140,9 @@ fn format_hunk(path: &str, index: usize, hunk: &Hunk) -> String {
     format!("\npath: {path}\nhunk: {index}\n{}\n{lines}", hunk.header)
 }
 
+const ATTENTION_BAR_WIDTH: f32 = 4.;
+const ATTENTION_SEGMENTS: usize = 3;
+const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
 const SPINNER_FRAMES: [&str; 4] = ["◐", "◓", "◑", "◒"];
 
 impl ReviewView {
@@ -240,4 +246,91 @@ impl ReviewView {
                 )
             })
     }
+
+    pub fn render_attention_bar(
+        &self,
+        row: usize,
+        file: usize,
+        hunk: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let key = (file, hunk);
+        self.attention_scores.get(&key).map(|&scored| {
+            let hovered = self
+                .attention_hovered
+                .and_then(|hovered_row| self.rows.get(hovered_row).copied())
+                .and_then(get_hunk_key)
+                == Some(key);
+            div()
+                .id(("attention-band", row))
+                .absolute()
+                .left_0()
+                .top_0()
+                .h_full()
+                .w(px(ATTENTION_BAR_WIDTH))
+                .bg(if hovered {
+                    rgb(palette.text_muted)
+                } else {
+                    rgba(scored.level.to_rgba(palette.text_muted))
+                })
+                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                    view.hover_attention(row, *hovered, cx)
+                }))
+                .when(self.attention_hovered == Some(row), |band| {
+                    band.child(render_attention_tooltip(scored, palette))
+                })
+        })
+    }
+}
+
+fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoElement {
+    let filled = scored.level.count_filled_segments();
+    deferred(
+        anchored()
+            .anchor(Corner::TopLeft)
+            .offset(point(px(ATTENTION_BAR_WIDTH + 8.), px(0.)))
+            .snap_to_window_with_margin(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .px_2()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .bg(rgb(palette.card))
+                    .shadow_md()
+                    .text_size(px(12.))
+                    .text_color(rgb(palette.text))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
+                        "Attention: {} · {}%",
+                        scored.level.get_label(),
+                        scored.get_percent()
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .children((0..ATTENTION_SEGMENTS).map(|segment| {
+                                div().w(px(16.)).h(px(4.)).rounded_full().bg(rgb(
+                                    if segment < filled {
+                                        palette.text_muted
+                                    } else {
+                                        palette.border
+                                    },
+                                ))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .w(px(240.))
+                            .text_color(rgb(palette.text_muted))
+                            .child(ATTENTION_HINT),
+                    ),
+            ),
+    )
+    .with_priority(1)
 }

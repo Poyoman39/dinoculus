@@ -1,6 +1,10 @@
-use gpui::{Div, FontWeight, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb};
+use gpui::{
+    Div, FontWeight, IntoElement, ParentElement, Stateful, Styled, div, prelude::*, px, rgb,
+};
 
+use crate::button::{ButtonSize, render_button};
 use crate::markdown::Markdown;
+use crate::theme::Palette;
 
 pub const BADGE_TEXT: u32 = 0xffffff;
 
@@ -191,6 +195,21 @@ fn parse_hex_color(text: &str) -> Option<u32> {
 
 fn escape_shields_text(text: &str) -> String {
     text.replace('-', "--").replace('_', "__")
+}
+
+pub fn render_badge_chip(
+    tag: Tag,
+    selected: bool,
+    enabled: bool,
+    palette: &Palette,
+) -> Stateful<Div> {
+    render_button(tag.name, ButtonSize::Small, enabled, palette)
+        .child(tag.name)
+        .when(selected, |chip| {
+            chip.bg(rgb(tag.color))
+                .text_color(rgb(BADGE_TEXT))
+                .hover(move |style| style.bg(rgb(tag.color)))
+        })
 }
 
 #[cfg(test)]

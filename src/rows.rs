@@ -1,26 +1,17 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Corner, Div, FontWeight, ImgResourceLoader, IntoElement, ObjectFit,
-    ParentElement, Resource, Stateful, Styled, StyledImage, Window, anchored, deferred, div, img,
-    point, prelude::*, px, rgb, rgba,
+    AnyElement, Context, FontWeight, ImgResourceLoader, IntoElement, ObjectFit, ParentElement,
+    Resource, Styled, StyledImage, Window, div, img, prelude::*, px, rgb,
 };
 
-use crate::attention::HunkScore;
-use crate::badge::{BADGE_TEXT, Tag};
 use crate::button::{ButtonSize, render_button};
-use crate::review::{ReviewView, Row, get_hunk_key};
+use crate::review::{ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::sidebar::render_diff_stat;
-use crate::theme::{self, Palette};
-const ATTENTION_BAR_WIDTH: f32 = 4.;
-const ATTENTION_SEGMENTS: usize = 3;
-const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
+use crate::theme::{self, Palette, VIEWED_OPACITY};
 const PREVIEW_HEIGHT: f32 = 360.;
-pub const VIEWED_OPACITY: f32 = 0.5;
-pub const PULSE_DURATION: Duration = Duration::from_millis(600);
 const FIRST_FILE_HEADER_TOP_PADDING: f32 = 8.;
 const FILE_HEADER_TOP_PADDING: f32 = 16.;
 const STICKY_HEADER_TOP_PADDING: f32 = 4.;
@@ -204,42 +195,6 @@ impl ReviewView {
             )
             .into_any_element()
     }
-
-    pub fn render_attention_bar(
-        &self,
-        row: usize,
-        file: usize,
-        hunk: usize,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let key = (file, hunk);
-        self.attention_scores.get(&key).map(|&scored| {
-            let hovered = self
-                .attention_hovered
-                .and_then(|hovered_row| self.rows.get(hovered_row).copied())
-                .and_then(get_hunk_key)
-                == Some(key);
-            div()
-                .id(("attention-band", row))
-                .absolute()
-                .left_0()
-                .top_0()
-                .h_full()
-                .w(px(ATTENTION_BAR_WIDTH))
-                .bg(if hovered {
-                    rgb(palette.text_muted)
-                } else {
-                    rgba(scored.level.to_rgba(palette.text_muted))
-                })
-                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
-                    view.hover_attention(row, *hovered, cx)
-                }))
-                .when(self.attention_hovered == Some(row), |band| {
-                    band.child(render_attention_tooltip(scored, palette))
-                })
-        })
-    }
 }
 
 fn get_header_top_padding(file: usize) -> f32 {
@@ -248,72 +203,6 @@ fn get_header_top_padding(file: usize) -> f32 {
     } else {
         FILE_HEADER_TOP_PADDING
     }
-}
-
-fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoElement {
-    let filled = scored.level.count_filled_segments();
-    deferred(
-        anchored()
-            .anchor(Corner::TopLeft)
-            .offset(point(px(ATTENTION_BAR_WIDTH + 8.), px(0.)))
-            .snap_to_window_with_margin(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .px_2()
-                    .py_1p5()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .bg(rgb(palette.card))
-                    .shadow_md()
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.text))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                        "Attention: {} · {}%",
-                        scored.level.get_label(),
-                        scored.get_percent()
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_1()
-                            .children((0..ATTENTION_SEGMENTS).map(|segment| {
-                                div().w(px(16.)).h(px(4.)).rounded_full().bg(rgb(
-                                    if segment < filled {
-                                        palette.text_muted
-                                    } else {
-                                        palette.border
-                                    },
-                                ))
-                            })),
-                    )
-                    .child(
-                        div()
-                            .w(px(240.))
-                            .text_color(rgb(palette.text_muted))
-                            .child(ATTENTION_HINT),
-                    ),
-            ),
-    )
-    .with_priority(1)
-}
-
-pub fn render_badge_chip(
-    tag: Tag,
-    selected: bool,
-    enabled: bool,
-    palette: &Palette,
-) -> Stateful<Div> {
-    render_button(tag.name, ButtonSize::Small, enabled, palette)
-        .child(tag.name)
-        .when(selected, |chip| {
-            chip.bg(rgb(tag.color))
-                .text_color(rgb(BADGE_TEXT))
-                .hover(move |style| style.bg(rgb(tag.color)))
-        })
 }
 
 fn render_viewed_toggle(

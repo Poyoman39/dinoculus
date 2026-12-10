@@ -3,13 +3,12 @@ use gpui::{
     div, ease_in_out, prelude::*, px, rgb, rgba,
 };
 
-use crate::badge::{DECORATIONS, LABELS, render_comment_body};
+use crate::badge::{DECORATIONS, LABELS, render_badge_chip, render_comment_body};
 use crate::button::render_divider;
 use crate::diff::LineRef;
 use crate::diff_lines::GUTTER_WIDTH;
 use crate::panel::{PanelItem, render_comment_actions};
-use crate::review::{ReviewView, render_comment_input};
-use crate::rows::{PULSE_DURATION, render_badge_chip};
+use crate::review::{PULSE_DURATION, ReviewView, render_comment_input};
 use crate::theme::{self, Palette};
 
 const NOTE_WIDTH: f32 = 720.;

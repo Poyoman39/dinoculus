@@ -3,7 +3,7 @@ use std::ops::{Range, RangeInclusive};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
@@ -27,7 +27,6 @@ use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Review, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys;
-use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
 use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
@@ -168,6 +167,8 @@ impl PlacedThread {
         }
     }
 }
+
+pub const PULSE_DURATION: Duration = Duration::from_millis(600);
 
 pub struct ReviewView {
     pub commands: Commands,
