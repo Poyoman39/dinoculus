@@ -76,7 +76,7 @@ Exit 0, stdout = one JSON object:
 - `title`: window title is `dinoculus — <title>`; also shown in the top strip after the mode pill.
 - `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
 - `mode.events`: empty → no event choice; else the event pills shown in the submit modal, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `APPROVE` → "Approve", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
-- `mode.submit_label`: the submit button reads `<submit_label>` with a count badge N = drafts + draft replies. It opens a modal titled `<submit_label>` with an optional general comment, the event choice, Cancel and Submit. Cancel (or a click outside) closes it without sending.
+- `mode.submit_label`: the submit button reads `<submit_label>` with a count badge N = drafts + draft replies + threads marked to resolve. It opens a modal titled `<submit_label>` with an optional general comment, the event choice, Cancel and Submit. Cancel (or a click outside) closes it without sending.
 - `link`: optional (null/absent → no link pill).
 - `viewer`: optional. The current user's login, shown as author of draft replies; absent → "You".
 - `threads[].line`: null → thread listed under its file in the panel, with no jump. `side`: `RIGHT` = new line number, `LEFT` = old line number.
@@ -100,7 +100,8 @@ Run on Submit in the submit modal (without `--submit`, see one-shot in [Launch](
   ],
   "replies": [
     { "thread": "PRRT_xxx", "body": "Fixed in abc123" }
-  ]
+  ],
+  "resolve": ["PRRT_yyy"]
 }
 ```
 
@@ -108,8 +109,9 @@ Run on Submit in the submit modal (without `--submit`, see one-shot in [Launch](
 - `body`: the general review comment typed in the submit modal, trimmed, or null when empty.
 - `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. For a comment on a range of lines, `line`/`side` are its last line. `quote` = the line's text as shown (tabs expanded to four spaces, not collapsed); for a range, the lines' texts joined with `\n`. `body` raw.
 - `comments[].start_side`/`start_line`: the first line of a range, same rules as `side`/`line` (a range may start on LEFT and end on RIGHT). Absent for a single-line comment.
-- `replies`: thread replies typed in the thread cards (Cmd+Enter in a reply box saves a draft reply, shown under the thread with Edit/Delete).
-- Exit 0 → sent drafts and replies cleared, then dinoculus exits 0.
+- `replies`: thread replies typed in the thread cards (Cmd+Enter or Submit in a reply box saves a draft reply, shown under the thread with Edit/Delete).
+- `resolve`: ids (`threads[].id`) of unresolved threads the user marked with Resolve; the adapter resolves them.
+- Exit 0 → sent drafts, replies and resolve marks cleared, then dinoculus exits 0.
 - Exit ≠ 0 → first non-empty stderr line shown in the footer, drafts kept.
 
 [Back to the README](../README.md)

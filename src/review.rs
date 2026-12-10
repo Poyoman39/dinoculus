@@ -207,6 +207,7 @@ pub struct ReviewView {
     pub status: Option<Status>,
     pub threads: Vec<PlacedThread>,
     pub replies: BTreeMap<String, String>,
+    pub resolves: BTreeSet<String>,
     pub tree: Vec<TreeNode>,
     pub collapsed_folders: HashSet<String>,
     pub collapsed_files: HashSet<SharedString>,
@@ -331,6 +332,7 @@ impl ReviewView {
             status: None,
             threads,
             replies: BTreeMap::new(),
+            resolves: BTreeSet::new(),
             collapsed_folders: HashSet::new(),
             collapsed_files: viewed_files.clone(),
             viewed_files,
@@ -370,6 +372,15 @@ impl ReviewView {
             .into_iter()
             .filter(|(id, _)| self.threads.iter().any(|placed| placed.thread.id == *id))
             .collect();
+        self.resolves = drafts
+            .resolves
+            .into_iter()
+            .filter(|id| {
+                self.threads
+                    .iter()
+                    .any(|placed| placed.thread.id == *id && !placed.thread.resolved)
+            })
+            .collect();
         let editor = drafts.editor.and_then(|draft| locate_comment(files, draft));
         self.sync_rows();
         if let Some((anchor, comment)) = editor {
@@ -394,6 +405,7 @@ impl ReviewView {
                 })
                 .collect(),
             replies: self.replies.clone(),
+            resolves: self.resolves.clone(),
             reply_boxes: self
                 .threads
                 .iter()
@@ -461,7 +473,7 @@ impl ReviewView {
     }
 
     pub fn pending_count(&self) -> usize {
-        self.comments.len() + self.replies.len()
+        self.comments.len() + self.replies.len() + self.resolves.len()
     }
 
     pub fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
@@ -1076,8 +1088,19 @@ impl ReviewView {
             .events
             .get(self.selected_event)
             .map(String::as_str);
-        let payload = build_submission(event, body.as_deref(), comments, replies).to_string();
-        let sent = (self.comments.clone(), self.replies.clone());
+        let payload = build_submission(
+            event,
+            body.as_deref(),
+            comments,
+            replies,
+            self.resolves.iter().map(String::as_str),
+        )
+        .to_string();
+        let sent = (
+            self.comments.clone(),
+            self.replies.clone(),
+            self.resolves.clone(),
+        );
         let Some(command) = self.commands.submit.clone() else {
             println!("{payload}");
             stdout().flush().ok();
@@ -1211,6 +1234,15 @@ impl ReviewView {
         cx.notify();
     }
 
+    pub fn toggle_resolve(&mut self, thread_id: &str, cx: &mut Context<Self>) {
+        if !self.resolves.remove(thread_id) {
+            self.resolves.insert(thread_id.to_string());
+        }
+        self.remeasure_rows(self.list_state.logical_scroll_top());
+        self.save_drafts(cx);
+        cx.notify();
+    }
+
     pub fn save_reply(
         &mut self,
         thread_id: String,
@@ -1305,7 +1337,11 @@ impl ReviewView {
     fn finish_submit(
         &mut self,
         result: Result<String, String>,
-        (sent_comments, sent_replies): (BTreeMap<LineRef, Comment>, BTreeMap<String, String>),
+        (sent_comments, sent_replies, sent_resolves): (
+            BTreeMap<LineRef, Comment>,
+            BTreeMap<String, String>,
+            BTreeSet<String>,
+        ),
         cx: &mut Context<Self>,
     ) {
         self.sending = false;
@@ -1315,6 +1351,8 @@ impl ReviewView {
                     .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
                 self.replies
                     .retain(|thread, body| sent_replies.get(thread) != Some(body));
+                self.resolves
+                    .retain(|thread| !sent_resolves.contains(thread));
                 self.save_drafts(cx);
                 cx.quit();
             }
@@ -1394,6 +1432,11 @@ impl ReviewView {
         self.threads = place_threads(&review.files, threads, previous_replies, window, cx);
         self.replies
             .retain(|id, _| self.threads.iter().any(|placed| placed.thread.id == *id));
+        self.resolves.retain(|id| {
+            self.threads
+                .iter()
+                .any(|placed| placed.thread.id == *id && !placed.thread.resolved)
+        });
         if self.selected_event >= review.mode.events.len() {
             self.selected_event = 0;
         }
@@ -1494,6 +1537,7 @@ fn create_reply_input(
     cx.subscribe(&input, |view: &mut ReviewView, _, event, cx| {
         if matches!(event, InputEvent::Change) {
             view.save_drafts(cx);
+            cx.notify();
         }
     })
     .detach();
