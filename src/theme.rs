@@ -2,6 +2,7 @@ use gpui::{App, Global, WindowAppearance, rgb, rgba};
 use gpui_component::Theme;
 
 use crate::highlight::Token;
+use crate::load::Mode;
 
 pub struct Palette {
     pub window: u32,
@@ -204,4 +205,24 @@ fn apply_component_theme(palette: &Palette, cx: &mut App) {
 
 pub fn active(cx: &App) -> &'static Palette {
     cx.global::<ActivePalette>().0
+}
+
+pub struct ModeColors {
+    pub accent: u32,
+    pub tint: u32,
+}
+
+impl Mode {
+    pub fn colors(&self, palette: &Palette) -> ModeColors {
+        match self.accent.as_str() {
+            "green" => ModeColors {
+                accent: palette.added_text,
+                tint: palette.green_tint,
+            },
+            _ => ModeColors {
+                accent: palette.violet_accent,
+                tint: palette.violet_tint,
+            },
+        }
+    }
 }

@@ -9,7 +9,6 @@ use crate::button::{Segment, render_segmented, render_small_button};
 use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::drafts::{Drafts, write_drafts};
-use crate::mode::describe_event;
 use crate::review::{Comment, ReviewView, create_comment_input, render_comment_input};
 use crate::theme::{self, Palette};
 
@@ -275,6 +274,15 @@ impl ReviewView {
                         ),
                 ),
         )
+    }
+}
+
+pub fn describe_event(event: &str) -> &str {
+    match event {
+        "COMMENT" => "Comment",
+        "APPROVE" => "Approve",
+        "REQUEST_CHANGES" => "Request changes",
+        other => other,
     }
 }
 

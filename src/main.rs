@@ -13,7 +13,6 @@ mod inline_notes;
 mod load;
 mod loading;
 mod markdown;
-mod mode;
 mod panel;
 mod review;
 mod review_keys;

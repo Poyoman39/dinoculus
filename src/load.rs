@@ -7,7 +7,16 @@ use serde_json::{Value, json};
 use crate::attention::Attention;
 use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{FileDiff, Side, parse_diff};
-use crate::mode::Mode;
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct Mode {
+    pub label: String,
+    pub accent: String,
+    pub empty_hint: String,
+    pub submit_label: String,
+    #[serde(default)]
+    pub events: Vec<String>,
+}
 
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct Refs {
