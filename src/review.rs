@@ -32,7 +32,6 @@ use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
     self, CommentLine, Copy, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
     SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, StartAttention, Step, ToggleViewed,
-    line_anchor,
 };
 use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar, render_scrollbar_marks};
@@ -98,6 +97,13 @@ pub enum Row {
     Thread(usize),
     Comment(LineRef),
     Editor,
+}
+
+pub fn line_anchor(row: &Row) -> Option<LineRef> {
+    match row {
+        Row::Line(anchor) => Some(*anchor),
+        _ => None,
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -512,10 +518,7 @@ impl ReviewView {
         let Some(header) = self.rows.iter().position(|row| *row == Row::File(file)) else {
             return;
         };
-        let body_end = self.rows[header + 1..]
-            .iter()
-            .position(|row| matches!(row, Row::File(_)))
-            .map_or(self.rows.len(), |end| header + 1 + end);
+        let body_end = self.find_next_header(header).unwrap_or(self.rows.len());
         let top = self.list_state.logical_scroll_top().item_ix;
         self.sync_rows();
         if (header + 1..body_end).contains(&top) {
@@ -526,22 +529,21 @@ impl ReviewView {
         }
     }
 
-    pub fn top_file(&self) -> Option<usize> {
+    pub fn find_top_header(&self) -> Option<(usize, usize)> {
         let top = self.list_state.logical_scroll_top().item_ix;
         self.rows
             .get(..=top)?
             .iter()
+            .enumerate()
             .rev()
-            .find_map(|row| match row {
-                Row::File(file)
-                | Row::Preview(file)
-                | Row::Hunk(file, _)
-                | Row::Expanded(file, ..)
-                | Row::Tail(file) => Some(*file),
-                Row::Line(anchor) | Row::Comment(anchor) => Some(anchor.file),
-                Row::Thread(thread) => self.threads.get(*thread).and_then(|placed| placed.file),
-                Row::Editor => None,
+            .find_map(|(index, row)| match row {
+                Row::File(file) => Some((index, *file)),
+                _ => None,
             })
+    }
+
+    pub fn top_file(&self) -> Option<usize> {
+        self.find_top_header().map(|(_, file)| file)
     }
 
     pub fn gap_lines(&self, file: usize, gap: usize) -> Option<GapLines> {
@@ -1288,6 +1290,13 @@ impl ReviewView {
         self.full_sources = files.iter().map(|_| None).collect();
         self.expanded_gaps = HashMap::new();
         self._highlighting = spawn_highlighting(files.clone(), self.review.sources.clone(), cx);
+    }
+
+    pub fn find_next_header(&self, header: usize) -> Option<usize> {
+        self.rows[header + 1..]
+            .iter()
+            .position(|row| matches!(row, Row::File(_)))
+            .map(|next| header + 1 + next)
     }
 
     fn build_rows(&self) -> Vec<Row> {

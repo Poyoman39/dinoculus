@@ -7,7 +7,7 @@ use gpui::{
 use gpui_component::input::{Escape, InputEvent, InputState};
 
 use crate::button::{ButtonSize, render_button};
-use crate::review::{ReviewView, Row, render_input};
+use crate::review::{ReviewView, line_anchor, render_input};
 use crate::search::{SearchMatch, SearchOption, find_matches};
 use crate::theme::{self, Palette};
 
@@ -115,10 +115,7 @@ impl ReviewView {
             &self.search.options,
         );
         let top = self.list_state.logical_scroll_top().item_ix;
-        let first_line = self.rows.iter().skip(top).find_map(|row| match row {
-            Row::Line(anchor) => Some(*anchor),
-            _ => None,
-        });
+        let first_line = self.rows.iter().skip(top).find_map(line_anchor);
         self.search.invalid = results.is_err();
         self.search.matches = results.unwrap_or_default();
         self.search.current = first_line

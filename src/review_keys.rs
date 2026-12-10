@@ -1,6 +1,6 @@
 use gpui::{App, Context, KeyBinding, Window, actions};
 
-use crate::review::{LineRef, ReviewView, Row};
+use crate::review::{LineRef, ReviewView, Row, line_anchor};
 
 actions!(
     review,
@@ -129,12 +129,5 @@ impl ReviewView {
             self.scroll_to_line(anchor, cx);
             cx.notify();
         }
-    }
-}
-
-pub fn line_anchor(row: &Row) -> Option<LineRef> {
-    match row {
-        Row::Line(anchor) => Some(*anchor),
-        _ => None,
     }
 }

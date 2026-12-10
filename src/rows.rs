@@ -78,8 +78,7 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let file = self.top_file()?;
-        let header = self.rows.iter().position(|row| *row == Row::File(file))?;
+        let (header, file) = self.find_top_header()?;
         let top = self.list_state.logical_scroll_top();
         let scrolled_past = header < top.item_ix
             || (header == top.item_ix
@@ -89,10 +88,9 @@ impl ReviewView {
             return None;
         }
         let viewport_top = self.list_state.viewport_bounds().top();
-        let offset = self.rows[header + 1..]
-            .iter()
-            .position(|row| matches!(row, Row::File(_)))
-            .and_then(|next| self.list_state.bounds_for_item(header + 1 + next))
+        let offset = self
+            .find_next_header(header)
+            .and_then(|next| self.list_state.bounds_for_item(next))
             .map_or(px(0.), |next| {
                 let sticky_height =
                     next.size.height - px(FILE_HEADER_TOP_PADDING) + px(STICKY_HEADER_TOP_PADDING);
