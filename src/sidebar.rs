@@ -223,17 +223,38 @@ fn render_status_mark(status: FileStatus, palette: &Palette) -> impl IntoElement
         FileStatus::Modified => {
             mark.child(div().size(px(6.)).rounded_full().bg(rgb(palette.accent)))
         }
-        FileStatus::Added => render_boxed_mark(mark, "+", palette.added_text),
-        FileStatus::Deleted => render_boxed_mark(mark, "−", palette.removed_text),
+        FileStatus::Added => render_boxed_mark(mark, true, palette.added_text),
+        FileStatus::Deleted => render_boxed_mark(mark, false, palette.removed_text),
     }
 }
 
-fn render_boxed_mark(mark: gpui::Div, sign: &'static str, color: u32) -> gpui::Div {
+fn render_boxed_mark(mark: gpui::Div, with_vertical_bar: bool, color: u32) -> gpui::Div {
     mark.rounded(px(3.))
         .border_1()
         .border_color(rgb(color))
-        .text_color(rgb(color))
-        .text_size(px(10.))
-        .line_height(px(10.))
-        .child(sign)
+        .child(
+            div()
+                .relative()
+                .size(px(6.))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(2.5))
+                        .w(px(6.))
+                        .h(px(1.))
+                        .bg(rgb(color)),
+                )
+                .when(with_vertical_bar, |sign| {
+                    sign.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(2.5))
+                            .w(px(1.))
+                            .h(px(6.))
+                            .bg(rgb(color)),
+                    )
+                }),
+        )
 }
