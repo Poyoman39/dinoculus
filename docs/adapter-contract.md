@@ -45,7 +45,7 @@ Exit 0, stdout = one JSON object:
   "mode": {
     "label": "🦖 Agent · review-tool",
     "accent": "violet",
-    "empty_hint": "Click a line to comment. Feedback goes to review-tool.",
+    "empty_hint": "Click + next to a line to comment. Feedback goes to review-tool.",
     "submit_label": "Send feedback",
     "events": []
   },
