@@ -35,7 +35,7 @@ When the adapter sends full files (`sources`), the arrows in a hunk header revea
 
 ## Commenting
 
-Click a line to comment, or drag over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept in memory until you submit them.
+Click a line to comment, or drag in the line-number margin over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept in memory until you submit them. Dragging over code selects text: Cmd+C copies it, Cmd+F searches it.
 
 ## Conventional comment badges
 

@@ -9,10 +9,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable,
-    FontWeight, Image, ImageFormat, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle, SharedString,
-    Styled, Subscription, Task, Window, div, img, list, prelude::*, px, rgb, rgba,
+    Animation, AnimationExt, AnyElement, App, ClipboardItem, Context, Div, Entity, FocusHandle,
+    Focusable, FontWeight, Image, ImageFormat, IntoElement, ListAlignment, ListOffset, ListState,
+    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle,
+    SharedString, Styled, Subscription, Task, Window, div, img, list, prelude::*, px, rgb, rgba,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
@@ -31,8 +31,9 @@ use crate::highlight::{FileSpans, Highlighter, LineSpans};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
-    self, CommentLine, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
+    self, CommentLine, Copy, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
     SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, StartAttention, Step, ToggleViewed,
+    line_anchor,
 };
 use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar, render_scrollbar_marks};
@@ -118,6 +119,19 @@ impl Selection {
     }
 }
 
+#[derive(Clone, Copy)]
+struct TextSelection {
+    origin: (LineRef, usize),
+    head: (LineRef, usize),
+    dragging: bool,
+}
+
+impl TextSelection {
+    fn order(self) -> ((LineRef, usize), (LineRef, usize)) {
+        (self.origin.min(self.head), self.origin.max(self.head))
+    }
+}
+
 pub struct FullSource {
     pub lines: Vec<SharedString>,
     pub spans: Option<Vec<LineSpans>>,
@@ -177,6 +191,7 @@ pub struct ReviewView {
     pub comments: BTreeMap<LineRef, Comment>,
     pub editor: Option<Editor>,
     selection: Option<Selection>,
+    text_selection: Option<TextSelection>,
     pub submit_modal: Option<SubmitModal>,
     pub flash: Option<LineRef>,
     pub flash_count: usize,
@@ -302,6 +317,7 @@ impl ReviewView {
             comments,
             editor: None,
             selection: None,
+            text_selection: None,
             submit_modal: None,
             flash: None,
             flash_count: 0,
@@ -761,7 +777,69 @@ impl ReviewView {
             origin: anchor,
             end: anchor,
         });
+        self.text_selection = None;
         cx.notify();
+    }
+
+    pub fn start_text_selection(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
+        self.text_selection = Some(TextSelection {
+            origin: (anchor, index),
+            head: (anchor, index),
+            dragging: true,
+        });
+        cx.notify();
+    }
+
+    pub fn drag_over_line(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
+        if self.selection.is_some() {
+            self.extend_selection(anchor, cx);
+        } else if let Some(selection) = self
+            .text_selection
+            .as_mut()
+            .filter(|selection| selection.dragging && selection.head != (anchor, index))
+        {
+            selection.head = (anchor, index);
+            cx.notify();
+        }
+    }
+
+    pub fn release_text_selection(&mut self) {
+        if let Some(selection) = self.text_selection.as_mut() {
+            selection.dragging = false;
+        }
+    }
+
+    pub fn find_selected_range(&self, anchor: LineRef) -> Option<Range<usize>> {
+        let ((start, from), (end, to)) = self.text_selection?.order();
+        (start..=end).contains(&anchor).then(|| {
+            let first = if anchor == start { from } else { 0 };
+            let last = if anchor == end {
+                to
+            } else {
+                self.diff_line(anchor).text.len()
+            };
+            first..last
+        })
+    }
+
+    pub fn find_selected_text(&self) -> Option<String> {
+        let text = self
+            .rows
+            .iter()
+            .filter_map(line_anchor)
+            .filter_map(|anchor| {
+                self.find_selected_range(anchor)
+                    .map(|range| self.diff_line(anchor).text.get(range).unwrap_or_default())
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        Some(text).filter(|text| !text.is_empty())
+    }
+
+    fn copy_selected_text(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.find_selected_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
     }
 
     pub fn extend_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
@@ -777,6 +855,7 @@ impl ReviewView {
 
     pub fn finish_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(selection) = self.selection.take() else {
+            self.comment_clicked_line(window, cx);
             return;
         };
         let (start, anchor) = selection.order().into_inner();
@@ -792,6 +871,16 @@ impl ReviewView {
             self.show_editor(start, anchor, &existing, window, cx);
         }
         cx.notify();
+    }
+
+    fn comment_clicked_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(selection) = self
+            .text_selection
+            .filter(|selection| selection.dragging && selection.origin == selection.head)
+        {
+            self.text_selection = None;
+            self.comment_line(selection.origin.0, window, cx);
+        }
     }
 
     pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
@@ -1292,6 +1381,7 @@ impl ReviewView {
                 .and_then(|line| locate_comment(&review.files, line))
                 .map(|(anchor, _)| anchor);
             self.selection = None;
+            self.text_selection = None;
             drop_changed_viewed(
                 &mut self.viewed_files,
                 &mut self.collapsed_files,
@@ -1842,12 +1932,14 @@ impl Render for ReviewView {
                 .on_action(cx.listener(|view, _: &StartAttention, window, cx| {
                     view.start_attention(window, cx)
                 }))
+                .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selected_text(cx)))
             })
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|view, _, _, cx| {
                     view.release_scrollbar(cx);
                     view.cancel_selection(cx);
+                    view.release_text_selection();
                     view.card_resize = None
                 }),
             )

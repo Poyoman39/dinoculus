@@ -16,6 +16,7 @@ actions!(
         OpenSubmit,
         CycleDim,
         StartAttention,
+        Copy,
     ]
 );
 
@@ -38,6 +39,7 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("d", CycleDim, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-enter", OpenSubmit, Some(BINDING_CONTEXT)),
         KeyBinding::new("a", StartAttention, Some(BINDING_CONTEXT)),
+        KeyBinding::new("cmd-c", Copy, Some(BINDING_CONTEXT)),
     ]);
 }
 
@@ -130,7 +132,7 @@ impl ReviewView {
     }
 }
 
-fn line_anchor(row: &Row) -> Option<LineRef> {
+pub fn line_anchor(row: &Row) -> Option<LineRef> {
     match row {
         Row::Line(anchor) => Some(*anchor),
         _ => None,
