@@ -1,6 +1,6 @@
 use gpui::{
     Animation, AnimationExt, AnyElement, Div, ElementId, FontWeight, MouseButton, Stateful, bounce,
-    div, ease_in_out, prelude::*, px, rgb, rgba,
+    div, ease_in_out, prelude::*, px, rgb, rgba, transparent_black,
 };
 
 use crate::badge::{DECORATIONS, LABELS, render_badge_chip, render_comment_body};
@@ -177,6 +177,10 @@ impl ReviewView {
                             )
                             .child(
                                 render_button("close-editor", ButtonSize::Small, true, palette)
+                                    .bg(transparent_black())
+                                    .w(px(24.))
+                                    .px_0()
+                                    .justify_center()
                                     .on_click(cx.listener(|view, _, _, cx| view.close_editor(cx)))
                                     .child("×"),
                             ),
