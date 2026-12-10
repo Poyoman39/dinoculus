@@ -1,6 +1,7 @@
 use gpui::{App, Context, KeyBinding, Window, actions};
 
-use crate::review::{LineRef, ReviewView, Row, line_anchor};
+use crate::diff::LineRef;
+use crate::review::{ReviewView, Row, line_anchor};
 
 actions!(
     review,

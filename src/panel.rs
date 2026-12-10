@@ -7,12 +7,10 @@ use gpui::{
 
 use crate::badge::render_comment_body;
 use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
-use crate::diff::{DiffLine, Side, get_line_position};
+use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::load::ThreadComment;
 use crate::mode::describe_event;
-use crate::review::{
-    LineRef, PlacedThread, ReviewView, render_comment_input, render_scrollbar_for,
-};
+use crate::review::{PlacedThread, ReviewView, render_comment_input, render_scrollbar_for};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::{self, Palette};
 

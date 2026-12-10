@@ -262,6 +262,35 @@ fn parse_range(field: &str, sign: char) -> Range<u32> {
     first..first + count
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LineRef {
+    pub file: usize,
+    pub hunk: usize,
+    pub line: usize,
+}
+pub fn find_file<'a>(files: &'a [FileDiff], path: &SharedString) -> Option<&'a FileDiff> {
+    files.iter().find(|file| file.path == *path)
+}
+pub fn find_line(files: &[FileDiff], file: usize, side: Side, target: u32) -> Option<LineRef> {
+    files[file]
+        .hunks
+        .iter()
+        .enumerate()
+        .find_map(|(hunk, diff)| {
+            diff.lines
+                .iter()
+                .position(|line| match side {
+                    Side::Right => line.kind != LineKind::Removed && line.new == Some(target),
+                    Side::Left => line.kind != LineKind::Added && line.old == Some(target),
+                })
+                .map(|line| LineRef { file, hunk, line })
+        })
+}
+
+pub fn find_file_index(files: &[FileDiff], path: &str) -> Option<usize> {
+    files.iter().position(|file| file.path.as_ref() == path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -21,7 +21,8 @@ use crate::attention::{
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{
-    DiffLine, FileDiff, Hunk, LineKind, Side, expand_tabs, find_gap, get_line_position,
+    DiffLine, FileDiff, Hunk, LineRef, expand_tabs, find_file, find_file_index, find_gap,
+    find_line, get_line_position,
 };
 use crate::dim::Dimming;
 use crate::drafts::{
@@ -79,13 +80,6 @@ static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
 pub struct Commands {
     pub load: Option<String>,
     pub submit: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct LineRef {
-    pub file: usize,
-    pub hunk: usize,
-    pub line: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1587,9 +1581,7 @@ fn place_threads(
     let mut placed: Vec<PlacedThread> = threads
         .into_iter()
         .map(|thread| {
-            let file = files
-                .iter()
-                .position(|file| file.path.as_ref() == thread.path);
+            let file = find_file_index(files, &thread.path);
             let anchor = file
                 .zip(thread.line)
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
@@ -1712,30 +1704,10 @@ fn drop_changed_viewed(
     });
 }
 
-fn find_file<'a>(files: &'a [FileDiff], path: &SharedString) -> Option<&'a FileDiff> {
-    files.iter().find(|file| file.path == *path)
-}
-
 fn fingerprint_file(file: &FileDiff) -> u64 {
     let mut hasher = DefaultHasher::new();
     file.hash(&mut hasher);
     hasher.finish()
-}
-
-fn find_line(files: &[FileDiff], file: usize, side: Side, target: u32) -> Option<LineRef> {
-    files[file]
-        .hunks
-        .iter()
-        .enumerate()
-        .find_map(|(hunk, diff)| {
-            diff.lines
-                .iter()
-                .position(|line| match side {
-                    Side::Right => line.kind != LineKind::Removed && line.new == Some(target),
-                    Side::Left => line.kind != LineKind::Added && line.old == Some(target),
-                })
-                .map(|line| LineRef { file, hunk, line })
-        })
 }
 
 fn remap_comments(
@@ -1781,9 +1753,7 @@ fn describe_line(
 }
 
 fn locate_comment(files: &[FileDiff], draft: DraftLine) -> Option<(LineRef, Comment)> {
-    let file = files
-        .iter()
-        .position(|file| file.path.as_ref() == draft.path)?;
+    let file = find_file_index(files, &draft.path)?;
     let anchor = find_line(files, file, draft.side, draft.line)?;
     let start = draft
         .start

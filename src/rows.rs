@@ -14,12 +14,10 @@ use gpui::{
 use crate::attention::HunkScore;
 use crate::badge::{BADGE_TEXT, DECORATIONS, LABELS, Tag, render_comment_body};
 use crate::button::{ButtonSize, render_button, render_divider};
-use crate::diff::{LineKind, find_old_line};
+use crate::diff::{LineKind, LineRef, find_old_line};
 use crate::highlight::Token;
 use crate::panel::{PanelItem, render_comment_actions};
-use crate::review::{
-    Direction, EXPAND_STEP, LineRef, ReviewView, Row, get_hunk_key, render_comment_input,
-};
+use crate::review::{Direction, EXPAND_STEP, ReviewView, Row, get_hunk_key, render_comment_input};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;
 use crate::settings::get_settings;

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 
 use crate::command::run_shell;
-use crate::diff::{FileDiff, Hunk, LineKind};
+use crate::diff::{FileDiff, Hunk, LineKind, find_file_index};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Attention {
@@ -85,9 +85,7 @@ pub fn build_attention_scores(
     attention
         .iter()
         .filter_map(|item| {
-            let file = files
-                .iter()
-                .position(|file| file.path.as_ref() == item.path)
+            let file = find_file_index(files, &item.path)
                 .filter(|&file| item.hunk < files[file].hunks.len())?;
             let score = item.score.clamp(0., 1.);
             AttentionLevel::from_score(score)

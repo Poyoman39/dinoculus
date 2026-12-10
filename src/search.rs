@@ -3,8 +3,7 @@ use std::ops::Range;
 
 use regex::RegexBuilder;
 
-use crate::diff::FileDiff;
-use crate::review::LineRef;
+use crate::diff::{FileDiff, LineRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SearchOption {
