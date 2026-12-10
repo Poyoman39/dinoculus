@@ -71,6 +71,8 @@ struct Cli {
         help = "Shell command receiving the submission JSON on stdin"
     )]
     submit: Option<String>,
+    #[arg(long, help = "Print the submission JSON to stdout instead of running --submit")]
+    stdout: bool,
     #[arg(help = "Unified diff or load JSON file")]
     file: Option<PathBuf>,
 }
@@ -101,7 +103,7 @@ fn main() -> ExitCode {
         Some(Command::Update { background: false }) => update::run_foreground(),
         Some(Command::GitDiff) => print_git_diff_load(),
         Some(Command::Trust) => settings::run_trust(),
-        None => open_review(cli.load, cli.submit, cli.file),
+        None => open_review(cli.load, cli.submit.filter(|_| !cli.stdout), cli.file),
     }
 }
 
