@@ -176,7 +176,7 @@ fn print_git_diff_load() -> ExitCode {
     let loaded =
         run_shell("git rev-parse --show-toplevel", None, Some(TIMEOUT)).and_then(|toplevel| {
             run_shell(
-                "git diff HEAD --no-color --no-ext-diff",
+                "git -c core.quotePath=false diff HEAD --no-color --no-ext-diff",
                 None,
                 Some(TIMEOUT),
             )
