@@ -765,41 +765,54 @@ impl ReviewView {
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1()
-                            .children(LABELS.iter().map(|&label| {
-                                render_badge_chip(
-                                    label,
-                                    selected_label == Some(label.name),
-                                    true,
-                                    palette,
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| view.toggle_badge_label(label, cx),
-                                ))
-                            }))
+                            .items_start()
+                            .gap_2()
                             .child(
                                 div()
-                                    .flex_none()
-                                    .w(px(1.))
-                                    .h(px(14.))
-                                    .mx_1()
-                                    .bg(rgb(palette.button_divider)),
-                            )
-                            .children(DECORATIONS.iter().map(|&decoration| {
-                                render_badge_chip(
-                                    decoration,
-                                    selected_decoration == Some(decoration.name),
-                                    badge.is_some(),
-                                    palette,
-                                )
-                                .when(badge.is_some(), |chip| {
-                                    chip.on_click(cx.listener(move |view, _, _, cx| {
-                                        view.toggle_badge_decoration(decoration, cx)
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .children(LABELS.iter().map(|&label| {
+                                        render_badge_chip(
+                                            label,
+                                            selected_label == Some(label.name),
+                                            true,
+                                            palette,
+                                        )
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.toggle_badge_label(label, cx)
+                                        }))
                                     }))
-                                })
-                            })),
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .w(px(1.))
+                                            .h(px(14.))
+                                            .mx_1()
+                                            .bg(rgb(palette.button_divider)),
+                                    )
+                                    .children(DECORATIONS.iter().map(|&decoration| {
+                                        render_badge_chip(
+                                            decoration,
+                                            selected_decoration == Some(decoration.name),
+                                            badge.is_some(),
+                                            palette,
+                                        )
+                                        .when(badge.is_some(), |chip| {
+                                            chip.on_click(cx.listener(move |view, _, _, cx| {
+                                                view.toggle_badge_decoration(decoration, cx)
+                                            }))
+                                        })
+                                    })),
+                            )
+                            .child(
+                                render_button("close-editor", ButtonSize::Small, true, palette)
+                                    .on_click(cx.listener(|view, _, _, cx| view.close_editor(cx)))
+                                    .child("×"),
+                            ),
                     )
                     .child(render_comment_input(
                         &editor.input,
