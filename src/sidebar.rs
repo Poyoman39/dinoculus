@@ -82,8 +82,11 @@ impl ReviewView {
                     .child(
                         div()
                             .flex_none()
+                            .flex()
+                            .justify_center()
                             .w(px(INDENT))
                             .text_color(rgb(palette.text_faint))
+                            .text_size(px(15.))
                             .child(if collapsed { "▸" } else { "▾" }),
                     )
                     .child(
