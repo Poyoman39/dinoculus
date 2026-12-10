@@ -17,12 +17,12 @@ use crate::threads::PlacedThread;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PanelItem {
     CommentsHeader,
-    CommentsHint,
-    CommentGroup(usize),
+    CommentsEmpty,
+    CommentGroup { file: usize },
     Comment(LineRef),
     ThreadsHeader,
-    ThreadsNote,
-    ThreadGroup(usize),
+    ThreadsEmpty,
+    ThreadGroup { first_thread: usize },
     Thread(usize),
 }
 
@@ -85,21 +85,25 @@ impl ReviewView {
     fn build_panel_items(&self) -> Vec<PanelItem> {
         let anchors: Vec<LineRef> = self.comments.keys().copied().collect();
         let comment_items = anchors.chunk_by(|a, b| a.file == b.file).flat_map(|group| {
-            once(PanelItem::CommentGroup(group[0].file))
-                .chain(group.iter().copied().map(PanelItem::Comment))
+            once(PanelItem::CommentGroup {
+                file: group[0].file,
+            })
+            .chain(group.iter().copied().map(PanelItem::Comment))
         });
         let thread_indices: Vec<usize> = (0..self.threads.len()).collect();
         let thread_items = thread_indices
             .chunk_by(|a, b| self.threads[*a].thread.path == self.threads[*b].thread.path)
             .flat_map(|group| {
-                once(PanelItem::ThreadGroup(group[0]))
-                    .chain(group.iter().copied().map(PanelItem::Thread))
+                once(PanelItem::ThreadGroup {
+                    first_thread: group[0],
+                })
+                .chain(group.iter().copied().map(PanelItem::Thread))
             });
         once(PanelItem::CommentsHeader)
-            .chain(self.comments.is_empty().then_some(PanelItem::CommentsHint))
+            .chain(self.comments.is_empty().then_some(PanelItem::CommentsEmpty))
             .chain(comment_items)
             .chain(once(PanelItem::ThreadsHeader))
-            .chain(self.threads.is_empty().then_some(PanelItem::ThreadsNote))
+            .chain(self.threads.is_empty().then_some(PanelItem::ThreadsEmpty))
             .chain(thread_items)
             .collect()
     }
@@ -115,18 +119,19 @@ impl ReviewView {
             PanelItem::CommentsHeader => {
                 render_section_title("Comments", self.comments.len(), palette).into_any_element()
             }
-            PanelItem::CommentsHint => {
+            PanelItem::CommentsEmpty => {
                 render_note(self.review.mode.empty_hint.clone().into(), palette)
             }
-            PanelItem::CommentGroup(file) => {
+            PanelItem::CommentGroup { file } => {
                 render_group(self.review.files[file].path.clone(), palette)
             }
             PanelItem::Comment(anchor) => self.render_comment_card(index, anchor, palette, cx),
             PanelItem::ThreadsHeader => self.render_threads_header(palette, cx),
-            PanelItem::ThreadsNote => render_note("No review threads".into(), palette),
-            PanelItem::ThreadGroup(thread) => {
-                render_group(self.threads[thread].thread.path.clone().into(), palette)
-            }
+            PanelItem::ThreadsEmpty => render_note("No review threads".into(), palette),
+            PanelItem::ThreadGroup { first_thread } => render_group(
+                self.threads[first_thread].thread.path.clone().into(),
+                palette,
+            ),
             PanelItem::Thread(thread) => {
                 self.render_thread_card(index, thread, &self.threads[thread], palette, cx)
             }
@@ -140,7 +145,7 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let line = self.diff_line(anchor);
+        let line = self.get_diff_line(anchor);
         let comment = &self.comments[&anchor];
         let quote = self
             .slice_lines(comment.start, anchor)
@@ -152,10 +157,10 @@ impl ReviewView {
         let body = comment.body.as_str();
         render_card(("comment-card", index), palette)
             .border_l_2()
-            .border_color(rgb(self.review.mode.colors(palette).accent))
+            .border_color(rgb(self.review.mode.get_mode_colors(palette).accent))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(palette.hover)))
-            .on_click(cx.listener(move |view, _, _, cx| view.reveal_line(anchor, cx)))
+            .on_click(cx.listener(move |view, _, _, cx| view.pulse_line(anchor, cx)))
             .child(render_location(
                 format_location(&self.review.files[anchor.file].path, line),
                 palette,
@@ -247,7 +252,7 @@ impl ReviewView {
                         row.cursor_pointer()
                             .hover(|style| style.text_color(rgb(palette.accent)))
                             .on_click(
-                                cx.listener(move |view, _, _, cx| view.reveal_line(anchor, cx)),
+                                cx.listener(move |view, _, _, cx| view.pulse_line(anchor, cx)),
                             )
                     }),
             )
@@ -308,7 +313,7 @@ impl ReviewView {
             .rounded_md()
             .bg(rgb(palette.inset))
             .border_l_2()
-            .border_color(rgb(self.review.mode.colors(palette).accent))
+            .border_color(rgb(self.review.mode.get_mode_colors(palette).accent))
             .child(render_message_header(
                 self.review
                     .viewer
@@ -342,8 +347,8 @@ impl ReviewView {
     }
 
     fn render_footer(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = self.review.mode.colors(palette);
-        let count = self.pending_count();
+        let colors = self.review.mode.get_mode_colors(palette);
+        let count = self.count_pending();
         let enabled = !self.sending && count > 0;
         let label = if self.sending {
             "Sending…".to_string()
@@ -494,7 +499,7 @@ pub fn render_comment_actions(
             palette,
             cx.listener(move |view, _, window, cx| {
                 cx.stop_propagation();
-                view.open_editor(anchor, window, cx);
+                view.open_comment_editor(anchor, window, cx);
             }),
         ))
         .child(render_small_button(

@@ -13,14 +13,14 @@ use crate::drafts::{Drafts, write_drafts};
 use crate::review::{ReviewView, create_comment_input, render_comment_input};
 use crate::theme::{self, Palette};
 
-pub struct DraftComment<'a> {
+pub struct SentComment<'a> {
     pub path: &'a str,
     pub lines: &'a [DiffLine],
     pub body: &'a str,
 }
 
 #[derive(Serialize)]
-pub struct DraftReply<'a> {
+pub struct SentReply<'a> {
     pub thread: &'a str,
     pub body: &'a str,
 }
@@ -41,8 +41,8 @@ struct SubmittedComment<'a> {
 pub fn build_submission<'a>(
     event: Option<&str>,
     body: Option<&str>,
-    comments: impl IntoIterator<Item = DraftComment<'a>>,
-    replies: impl IntoIterator<Item = DraftReply<'a>>,
+    comments: impl IntoIterator<Item = SentComment<'a>>,
+    replies: impl IntoIterator<Item = SentReply<'a>>,
 ) -> Value {
     json!({
         "event": event,
@@ -52,7 +52,7 @@ pub fn build_submission<'a>(
     })
 }
 
-fn build_comment(comment: DraftComment) -> Option<SubmittedComment> {
+fn build_comment(comment: SentComment) -> Option<SubmittedComment> {
     let first = comment.lines.first()?;
     let (side, line) = get_line_position(comment.lines.last()?);
     let (start_side, start_line) = if comment.lines.len() > 1 {
@@ -94,7 +94,7 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.sending || self.pending_count() == 0 {
+        if self.sending || self.count_pending() == 0 {
             return;
         }
         let input = create_comment_input("Leave a comment (optional)", message, window, cx);
@@ -111,7 +111,7 @@ impl ReviewView {
     }
 
     pub fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.sending || self.pending_count() == 0 {
+        if self.sending || self.count_pending() == 0 {
             return;
         }
         let body = self
@@ -119,7 +119,7 @@ impl ReviewView {
             .as_ref()
             .map(|modal| modal.read(cx).value().trim().to_string())
             .filter(|body| !body.is_empty());
-        let comments = self.comments.iter().map(|(anchor, comment)| DraftComment {
+        let comments = self.comments.iter().map(|(anchor, comment)| SentComment {
             path: &self.review.files[anchor.file].path,
             lines: self.slice_lines(comment.start, *anchor),
             body: &comment.body,
@@ -127,7 +127,7 @@ impl ReviewView {
         let replies = self
             .replies
             .iter()
-            .map(|(thread, body)| DraftReply { thread, body });
+            .map(|(thread, body)| SentReply { thread, body });
         let event = self
             .review
             .mode
@@ -335,23 +335,23 @@ mod tests {
             Some("REQUEST_CHANGES"),
             Some("Looks good overall"),
             [
-                DraftComment {
+                SentComment {
                     path: "src/a.rs",
                     lines: &[added],
                     body: "use a\nconst",
                 },
-                DraftComment {
+                SentComment {
                     path: "src/b.rs",
                     lines: &[removed],
                     body: "Keep it",
                 },
-                DraftComment {
+                SentComment {
                     path: "src/c.rs",
                     lines: &range,
                     body: "Merge these",
                 },
             ],
-            [DraftReply {
+            [SentReply {
                 thread: "PRRT_xxx",
                 body: "Fixed in abc123",
             }],

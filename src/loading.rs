@@ -30,7 +30,7 @@ impl LoadingView {
 
 impl Render for LoadingView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = theme::active(cx);
+        let palette = theme::get_palette(cx);
         let content = match &self.error {
             None => div()
                 .text_color(rgb(palette.text_muted))

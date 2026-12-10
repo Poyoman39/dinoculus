@@ -293,8 +293,8 @@ pub fn spawn_highlighting(
                 .spawn(async move {
                     let diff = &diffs[file];
                     let source = sources[file].as_ref().filter(|_| !diff.hunks.is_empty());
-                    let old = source.and_then(|source| read_source(source.old.as_deref()));
-                    let new = source.and_then(|source| read_source(source.new.as_deref()));
+                    let old = source.and_then(|source| read_full_source(source.old.as_deref()));
+                    let new = source.and_then(|source| read_full_source(source.new.as_deref()));
                     let (spans, source_spans) = highlighter
                         .highlight_file(diff, old.as_deref(), new.as_deref())
                         .map_or((None, None), |highlighted| {
@@ -328,7 +328,7 @@ pub fn spawn_highlighting(
     })
 }
 
-fn read_source(path: Option<&Path>) -> Option<String> {
+fn read_full_source(path: Option<&Path>) -> Option<String> {
     std::fs::read_to_string(path?)
         .ok()
         .map(|content| expand_tabs(&content))

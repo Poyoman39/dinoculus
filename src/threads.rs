@@ -130,11 +130,11 @@ pub fn place_threads(
             }
         })
         .collect();
-    placed.sort_by(|a, b| thread_order(a).cmp(&thread_order(b)));
+    placed.sort_by(|a, b| get_thread_order(a).cmp(&get_thread_order(b)));
     placed
 }
 
-fn thread_order(placed: &PlacedThread) -> (usize, &str, Option<LineRef>) {
+fn get_thread_order(placed: &PlacedThread) -> (usize, &str, Option<LineRef>) {
     (
         placed.file.unwrap_or(usize::MAX),
         &placed.thread.path,

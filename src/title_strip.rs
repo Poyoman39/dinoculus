@@ -4,7 +4,7 @@ use gpui::{FontWeight, Image, ImageFormat, div, img, prelude::*, px, rgb, rgba};
 
 use crate::review::ReviewView;
 use crate::settings::get_settings;
-use crate::sidebar::{render_diff_stat, render_sidebar_toggle};
+use crate::sidebar::{render_diff_stat, render_tree_toggle};
 use crate::theme::{self, Palette};
 
 static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
@@ -24,7 +24,7 @@ impl ReviewView {
         let removed: usize = self.review.files.iter().map(|file| file.removed).sum();
         let file_count = self.review.files.len();
         let files_label = if file_count == 1 { "file" } else { "files" };
-        let colors = self.review.mode.colors(palette);
+        let colors = self.review.mode.get_mode_colors(palette);
         div()
             .id("title-strip")
             .flex_none()
@@ -41,7 +41,7 @@ impl ReviewView {
                     window.titlebar_double_click();
                 }
             })
-            .child(render_sidebar_toggle(self.tree_visible, palette, cx))
+            .child(render_tree_toggle(self.tree_visible, palette, cx))
             .child(img(APP_ICON.clone()).size(px(14.)).flex_none())
             .child(
                 div()

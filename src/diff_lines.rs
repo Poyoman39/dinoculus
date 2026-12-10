@@ -52,7 +52,7 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> Div {
         let hidden = self
-            .gap_lines(file, gap)
+            .get_gap_lines(file, gap)
             .map_or(0, |lines| lines.count_hidden());
         let tail = gap == self.review.files[file].hunks.len();
         let buttons: &[(&'static str, Direction)] = match (hidden, gap, tail) {
@@ -150,7 +150,7 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let line = self.diff_line(anchor);
+        let line = self.get_diff_line(anchor);
         let (background, gutter_background, word_background, sign) = match line.kind {
             LineKind::Added => (
                 palette.added_line,
@@ -267,12 +267,12 @@ impl ReviewView {
         line_matches: Range<usize>,
         palette: &Palette,
     ) -> StyledText {
-        let line = self.diff_line(anchor);
+        let line = self.get_diff_line(anchor);
         let words = line
             .changes
             .iter()
             .map(|range| to_background_highlight(range.clone(), word_background));
-        let spans = combine_highlights(style_tokens(self.line_spans(anchor), palette), words);
+        let spans = combine_highlights(style_tokens(self.get_line_spans(anchor), palette), words);
         let selection = self
             .find_selected_range(anchor)
             .filter(|range| !range.is_empty())
@@ -295,7 +295,7 @@ impl ReviewView {
         text.with_highlights(combine_highlights(spans, marks.chain(selection)))
     }
 
-    fn line_spans(&self, anchor: LineRef) -> &[(Range<usize>, Token)] {
+    fn get_line_spans(&self, anchor: LineRef) -> &[(Range<usize>, Token)] {
         self.highlights
             .get(anchor.file)
             .and_then(Option::as_ref)
@@ -315,7 +315,7 @@ impl ReviewView {
             .threads
             .iter()
             .position(|placed| placed.anchor == Some(anchor));
-        let accent = self.review.mode.colors(palette).accent;
+        let accent = self.review.mode.get_mode_colors(palette).accent;
         div()
             .flex_none()
             .w(px(MARKER_WIDTH))
@@ -432,7 +432,7 @@ fn style_tokens(
         (
             range.clone(),
             HighlightStyle {
-                color: Some(rgb(palette.color_of(*token)).into()),
+                color: Some(rgb(palette.get_token_color(*token)).into()),
                 ..HighlightStyle::default()
             },
         )

@@ -40,12 +40,11 @@ pub fn run_shell(
         Some(Ok(output)) if output.status.success() => {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         }
-        Some(Ok(output)) => Err(
-            first_line(&String::from_utf8_lossy(&output.stderr)).map_or_else(
+        Some(Ok(output)) => Err(find_first_line(&String::from_utf8_lossy(&output.stderr))
+            .map_or_else(
                 || format!("command failed ({})", output.status),
                 str::to_string,
-            ),
-        ),
+            )),
         Some(Err(error)) => Err(format!("command failed: {error}")),
         None => {
             unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
@@ -57,6 +56,6 @@ pub fn run_shell(
     }
 }
 
-fn first_line(text: &str) -> Option<&str> {
+fn find_first_line(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find(|line| !line.is_empty())
 }

@@ -16,7 +16,7 @@ const INDENT: f32 = 14.;
 impl ReviewView {
     pub fn render_tree(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = flatten_tree(&self.tree, &self.collapsed_folders);
-        let current = self.top_file();
+        let current = self.get_top_file();
         div()
             .relative()
             .flex_none()
@@ -189,7 +189,7 @@ fn render_folder_row(
         .into_any_element()
 }
 
-pub fn render_sidebar_toggle(
+pub fn render_tree_toggle(
     visible: bool,
     palette: &Palette,
     cx: &mut Context<ReviewView>,

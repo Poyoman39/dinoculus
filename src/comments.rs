@@ -11,7 +11,7 @@ pub struct Comment {
     pub body: String,
 }
 
-pub struct Editor {
+pub struct CommentEditor {
     pub start: LineRef,
     pub anchor: LineRef,
     pub input: Entity<InputState>,
@@ -19,7 +19,12 @@ pub struct Editor {
 }
 
 impl ReviewView {
-    pub fn open_editor(&mut self, anchor: LineRef, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_comment_editor(
+        &mut self,
+        anchor: LineRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self
             .editor
             .as_ref()
@@ -31,10 +36,10 @@ impl ReviewView {
             start: anchor,
             body: String::new(),
         });
-        self.show_editor(existing.start, anchor, &existing.body, window, cx);
+        self.show_comment_editor(existing.start, anchor, &existing.body, window, cx);
     }
 
-    pub fn show_editor(
+    pub fn show_comment_editor(
         &mut self,
         start: LineRef,
         anchor: LineRef,
@@ -46,7 +51,7 @@ impl ReviewView {
             parse_badge(existing).map_or((None, existing), |(badge, rest)| (Some(badge), rest));
         let input = create_comment_input("Leave a comment", text, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
-        self.editor = Some(Editor {
+        self.editor = Some(CommentEditor {
             start,
             anchor,
             input,

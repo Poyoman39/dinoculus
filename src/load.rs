@@ -105,13 +105,13 @@ pub fn load_raw(content: &str, title: &str) -> Result<Loaded, String> {
     if content.trim_start().starts_with('{') {
         parse_load_output(content)
     } else {
-        serde_json::from_value(local_changes_load(title, content))
-            .map_err(unexpected_load_output)
+        serde_json::from_value(build_local_changes_load(title, content))
+            .map_err(format_load_error)
             .and_then(read_load_output)
     }
 }
 
-pub fn local_changes_load(title: &str, diff: &str) -> Value {
+pub fn build_local_changes_load(title: &str, diff: &str) -> Value {
     json!({
         "version": LOAD_FORMAT,
         "title": title,
@@ -131,11 +131,11 @@ const LOAD_FORMAT: u64 = 1;
 
 fn parse_load_output(text: &str) -> Result<Loaded, String> {
     serde_json::from_str(text)
-        .map_err(unexpected_load_output)
+        .map_err(format_load_error)
         .and_then(read_load_output)
 }
 
-fn unexpected_load_output(error: serde_json::Error) -> String {
+fn format_load_error(error: serde_json::Error) -> String {
     format!("unexpected load output: {error}")
 }
 

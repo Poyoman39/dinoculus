@@ -26,18 +26,16 @@ impl ReviewView {
             .get(&anchor)
             .map(|comment| comment.body.as_str())
             .unwrap_or_default();
-        let accent = self.review.mode.colors(palette).accent;
+        let accent = self.review.mode.get_mode_colors(palette).accent;
         render_note_row()
             .child(
                 render_note_card(("inline-comment", row), accent, palette)
                     .group("inline-comment")
                     .items_start()
                     .gap_2()
-                    .on_click(
-                        cx.listener(move |view, _, window, cx| {
-                            view.open_editor(anchor, window, cx)
-                        }),
-                    )
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.open_comment_editor(anchor, window, cx)
+                    }))
                     .children(self.render_pulse(Some(anchor), palette))
                     .child(render_comment_body(
                         body,

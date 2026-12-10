@@ -3,7 +3,7 @@ use std::ops::{Range, RangeInclusive};
 use gpui::{ClipboardItem, Window, prelude::*};
 
 use crate::diff::LineRef;
-use crate::review::{ReviewView, line_anchor};
+use crate::review::{ReviewView, get_line_anchor};
 
 #[derive(Clone, Copy)]
 pub struct Selection {
@@ -75,7 +75,7 @@ impl ReviewView {
             let last = if anchor == end {
                 to
             } else {
-                self.diff_line(anchor).text.len()
+                self.get_diff_line(anchor).text.len()
             };
             first..last
         })
@@ -85,10 +85,14 @@ impl ReviewView {
         let text = self
             .rows
             .iter()
-            .filter_map(line_anchor)
+            .filter_map(get_line_anchor)
             .filter_map(|anchor| {
-                self.find_selected_range(anchor)
-                    .map(|range| self.diff_line(anchor).text.get(range).unwrap_or_default())
+                self.find_selected_range(anchor).map(|range| {
+                    self.get_diff_line(anchor)
+                        .text
+                        .get(range)
+                        .unwrap_or_default()
+                })
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -127,7 +131,7 @@ impl ReviewView {
                 .map(|comment| comment.body.clone())
                 .unwrap_or_default();
             self.cursor = Some(anchor);
-            self.show_editor(start, anchor, &existing, window, cx);
+            self.show_comment_editor(start, anchor, &existing, window, cx);
         }
     }
 

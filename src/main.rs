@@ -48,7 +48,7 @@ use gpui::{
 use gpui_component::Root;
 
 use crate::command::{TIMEOUT, run_shell};
-use crate::load::{Loaded, load_raw, load_review, local_changes_load};
+use crate::load::{Loaded, build_local_changes_load, load_raw, load_review};
 use crate::loading::LoadingView;
 use crate::review::{Commands, ReviewView};
 use crate::review_keys::bind_review_keys;
@@ -114,8 +114,8 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
     let source = load
         .map(Source::Command)
         .or_else(|| file.map(Source::File))
-        .or_else(|| piped_stdin().map(Source::Stdin))
-        .or_else(|| default_load_command().map(Source::Command))
+        .or_else(|| read_piped_stdin().map(Source::Stdin))
+        .or_else(|| get_default_load_command().map(Source::Command))
         .unwrap_or_else(|| {
             Cli::command()
                 .error(
@@ -144,13 +144,13 @@ fn read_source(source: Source) -> Result<(Option<String>, Loaded), String> {
         Source::Command(command) => load_review(&command).map(|loaded| (Some(command), loaded)),
         Source::File(path) => fs::read(&path)
             .map_err(|error| format!("{}: {error}", path.display()))
-            .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &file_title(&path)))
+            .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &get_file_title(&path)))
             .map(|loaded| (None, loaded)),
         Source::Stdin(content) => load_raw(&content, "stdin").map(|loaded| (None, loaded)),
     }
 }
 
-fn piped_stdin() -> Option<String> {
+fn read_piped_stdin() -> Option<String> {
     let stdin = io::stdin();
     if stdin.is_terminal() {
         return None;
@@ -164,13 +164,13 @@ fn piped_stdin() -> Option<String> {
     Some(content)
 }
 
-fn file_title(path: &Path) -> String {
+fn get_file_title(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
-fn default_load_command() -> Option<String> {
+fn get_default_load_command() -> Option<String> {
     get_repo_root()?;
     let executable = env::current_exe().ok()?;
     let quoted = executable.to_string_lossy().replace('\'', r"'\''");
@@ -184,7 +184,7 @@ fn build_git_diff_load() -> Result<serde_json::Value, String> {
         None,
         Some(TIMEOUT),
     )?;
-    Ok(local_changes_load(&file_title(&root), &diff))
+    Ok(build_local_changes_load(&get_file_title(&root), &diff))
 }
 
 fn print_git_diff_load() -> ExitCode {

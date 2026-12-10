@@ -100,7 +100,7 @@ impl ReviewView {
         let editor = drafts.editor.and_then(|draft| locate_comment(files, draft));
         self.sync_rows();
         if let Some((anchor, comment)) = editor {
-            self.show_editor(comment.start, anchor, &comment.body, window, cx);
+            self.show_comment_editor(comment.start, anchor, &comment.body, window, cx);
         }
         if let Some(message) = drafts.message {
             self.show_submit_modal(&message, window, cx);

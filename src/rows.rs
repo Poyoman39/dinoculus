@@ -28,7 +28,7 @@ impl ReviewView {
         if let Some(trace) = &self.trace {
             trace.count_row(describe_row(kind));
         }
-        let palette = theme::active(cx);
+        let palette = theme::get_palette(cx);
         let element = match kind {
             Some(Row::File(file)) => {
                 self.render_file_header(file, get_header_top_padding(file), palette, cx)

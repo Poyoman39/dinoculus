@@ -169,7 +169,7 @@ struct ActivePalette(&'static Palette);
 impl Global for ActivePalette {}
 
 impl Palette {
-    pub fn color_of(&self, token: Token) -> u32 {
+    pub fn get_token_color(&self, token: Token) -> u32 {
         match token {
             Token::Comment => self.syntax_comment,
             Token::Keyword => self.syntax_keyword,
@@ -203,7 +203,7 @@ fn apply_component_theme(palette: &Palette, cx: &mut App) {
     theme.selection = rgba(palette.accent_subtle).into();
 }
 
-pub fn active(cx: &App) -> &'static Palette {
+pub fn get_palette(cx: &App) -> &'static Palette {
     cx.global::<ActivePalette>().0
 }
 
@@ -213,7 +213,7 @@ pub struct ModeColors {
 }
 
 impl Mode {
-    pub fn colors(&self, palette: &Palette) -> ModeColors {
+    pub fn get_mode_colors(&self, palette: &Palette) -> ModeColors {
         match self.accent.as_str() {
             "green" => ModeColors {
                 accent: palette.added_text,

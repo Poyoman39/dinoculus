@@ -1,7 +1,7 @@
 use gpui::{App, Context, Div, KeyBinding, Window, actions, prelude::*};
 
 use crate::diff::LineRef;
-use crate::review::{ReviewView, Row, line_anchor};
+use crate::review::{ReviewView, Row, get_line_anchor};
 
 actions!(
     review,
@@ -17,7 +17,7 @@ actions!(
         OpenSubmit,
         CycleDim,
         StartAttention,
-        Copy,
+        CopySelection,
     ]
 );
 
@@ -40,7 +40,7 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("d", CycleDim, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-enter", OpenSubmit, Some(BINDING_CONTEXT)),
         KeyBinding::new("a", StartAttention, Some(BINDING_CONTEXT)),
-        KeyBinding::new("cmd-c", Copy, Some(BINDING_CONTEXT)),
+        KeyBinding::new("cmd-c", CopySelection, Some(BINDING_CONTEXT)),
     ]);
 }
 
@@ -63,7 +63,7 @@ impl Step {
 
 impl ReviewView {
     pub fn select_next(&mut self, step: Step, cx: &mut Context<Self>) {
-        let start = self.cursor_row().map_or_else(
+        let start = self.find_cursor_row().map_or_else(
             || self.list_state.logical_scroll_top().item_ix,
             |row| row + 1,
         );
@@ -71,35 +71,35 @@ impl ReviewView {
             .rows
             .iter()
             .skip(start)
-            .find_map(|row| line_anchor(row).filter(|anchor| step.stops_at(*anchor)));
+            .find_map(|row| get_line_anchor(row).filter(|anchor| step.stops_at(*anchor)));
         self.move_cursor(found, cx);
     }
 
     pub fn select_previous(&mut self, step: Step, cx: &mut Context<Self>) {
         let end = self
-            .cursor_row()
+            .find_cursor_row()
             .unwrap_or_else(|| self.list_state.logical_scroll_top().item_ix);
         let found = self
             .rows
             .iter()
             .take(end)
             .rev()
-            .find_map(|row| line_anchor(row).filter(|anchor| step.stops_at(*anchor)));
+            .find_map(|row| get_line_anchor(row).filter(|anchor| step.stops_at(*anchor)));
         self.move_cursor(found, cx);
     }
 
     pub fn comment_line(&mut self, anchor: LineRef, window: &mut Window, cx: &mut Context<Self>) {
         self.cursor = Some(anchor);
-        self.open_editor(anchor, window, cx);
+        self.open_comment_editor(anchor, window, cx);
         cx.notify();
     }
 
     pub fn comment_cursor_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.cursor_row().is_none() {
+        if self.find_cursor_row().is_none() {
             return;
         }
         if let Some(anchor) = self.cursor {
-            self.open_editor(anchor, window, cx);
+            self.open_comment_editor(anchor, window, cx);
         }
     }
 
@@ -107,7 +107,7 @@ impl ReviewView {
         let Some(file) = self
             .cursor
             .map(|cursor| cursor.file)
-            .or_else(|| self.top_file())
+            .or_else(|| self.get_top_file())
         else {
             return;
         };
@@ -117,12 +117,12 @@ impl ReviewView {
                 .rows
                 .iter()
                 .skip_while(|row| **row != Row::File(file))
-                .find_map(line_anchor);
+                .find_map(get_line_anchor);
             self.move_cursor(next, cx);
         }
     }
 
-    fn cursor_row(&self) -> Option<usize> {
+    fn find_cursor_row(&self) -> Option<usize> {
         let cursor = self.cursor?;
         self.rows.iter().position(|row| *row == Row::Line(cursor))
     }
@@ -159,6 +159,6 @@ impl ReviewView {
         )
         .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
         .on_action(cx.listener(|view, _: &StartAttention, _, cx| view.start_attention(cx)))
-        .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selected_text(cx)))
+        .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selected_text(cx)))
     }
 }

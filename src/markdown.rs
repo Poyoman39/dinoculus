@@ -49,7 +49,7 @@ impl Markdown {
 
 impl RenderOnce for Markdown {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        render_blocks(self.blocks, &window.text_style(), theme::active(cx))
+        render_blocks(self.blocks, &window.text_style(), theme::get_palette(cx))
     }
 }
 

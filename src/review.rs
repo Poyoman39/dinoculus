@@ -27,7 +27,7 @@ use crate::sidebar::build_file_tree;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
 use crate::{
-    comments::{Comment, Editor},
+    comments::{Comment, CommentEditor},
     review_keys,
     threads::{PlacedThread, place_threads},
     title_strip::format_window_title,
@@ -75,7 +75,7 @@ pub enum Row {
     Editor,
 }
 
-pub fn line_anchor(row: &Row) -> Option<LineRef> {
+pub fn get_line_anchor(row: &Row) -> Option<LineRef> {
     match row {
         Row::Line(anchor) => Some(*anchor),
         _ => None,
@@ -117,7 +117,7 @@ pub struct ReviewView {
     pub rows: Vec<Row>,
     pub list_state: ListState,
     pub comments: BTreeMap<LineRef, Comment>,
-    pub editor: Option<Editor>,
+    pub editor: Option<CommentEditor>,
     pub selection: Option<Selection>,
     pub text_selection: Option<TextSelection>,
     pub submit_modal: Option<Entity<InputState>>,
@@ -287,7 +287,7 @@ impl ReviewView {
         }
     }
 
-    pub fn diff_line(&self, anchor: LineRef) -> &DiffLine {
+    pub fn get_diff_line(&self, anchor: LineRef) -> &DiffLine {
         &self.review.files[anchor.file].hunks[anchor.hunk].lines[anchor.line]
     }
 
@@ -295,7 +295,7 @@ impl ReviewView {
         &self.review.files[anchor.file].hunks[anchor.hunk].lines[start.line..=anchor.line]
     }
 
-    pub fn pending_count(&self) -> usize {
+    pub fn count_pending(&self) -> usize {
         self.comments.len() + self.replies.len()
     }
 
@@ -361,11 +361,11 @@ impl ReviewView {
             })
     }
 
-    pub fn top_file(&self) -> Option<usize> {
+    pub fn get_top_file(&self) -> Option<usize> {
         self.find_top_header().map(|(_, file)| file)
     }
 
-    pub fn gap_lines(&self, file: usize, gap: usize) -> Option<GapLines> {
+    pub fn get_gap_lines(&self, file: usize, gap: usize) -> Option<GapLines> {
         split_gap(
             &self.review.files[file].hunks,
             self.full_sources.get(file).and_then(Option::as_ref),
@@ -381,7 +381,7 @@ impl ReviewView {
         direction: Direction,
         cx: &mut Context<Self>,
     ) {
-        let Some(lines) = self.gap_lines(file, gap) else {
+        let Some(lines) = self.get_gap_lines(file, gap) else {
             return;
         };
         let step = EXPAND_STEP.min(lines.count_hidden());
@@ -441,7 +441,7 @@ impl ReviewView {
     }
 
     pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        let (_, line) = get_line_position(self.diff_line(anchor));
+        let (_, line) = get_line_position(self.get_diff_line(anchor));
         let location = format!(
             "{}:{}",
             self.review.files[anchor.file].path,
@@ -462,19 +462,19 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn locate_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> Option<usize> {
+    fn expand_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> Option<usize> {
         self.set_file_collapsed(anchor.file, false, cx);
         self.rows.iter().position(|row| *row == Row::Line(anchor))
     }
 
     pub fn scroll_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        if let Some(row) = self.locate_line(anchor, cx) {
+        if let Some(row) = self.expand_to_line(anchor, cx) {
             self.pending_reveal = Some(row);
         }
     }
 
-    pub fn reveal_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        let Some(row) = self.locate_line(anchor, cx) else {
+    pub fn pulse_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+        let Some(row) = self.expand_to_line(anchor, cx) else {
             return;
         };
         self.list_state.scroll_to(ListOffset {
@@ -594,7 +594,7 @@ impl ReviewView {
         );
         let tail = diff.hunks.len();
         if tail > 0 {
-            let GapLines { top, hidden, .. } = self.gap_lines(file, tail).unwrap_or_default();
+            let GapLines { top, hidden, .. } = self.get_gap_lines(file, tail).unwrap_or_default();
             rows.extend(top.map(|line| Row::Expanded(file, tail, line)));
             if !hidden.is_empty() {
                 rows.push(Row::Tail(file));
@@ -613,7 +613,7 @@ impl ReviewView {
             top,
             hidden,
             bottom,
-        } = self.gap_lines(file, hunk).unwrap_or_default();
+        } = self.get_gap_lines(file, hunk).unwrap_or_default();
         let joined = hunk > 0 && hidden.is_empty() && !(top.is_empty() && bottom.is_empty());
         let mut rows: Vec<Row> = top.map(|line| Row::Expanded(file, hunk, line)).collect();
         if !joined {
@@ -846,7 +846,7 @@ impl Render for ReviewView {
                 cx.notify();
             });
         }
-        let palette = theme::active(cx);
+        let palette = theme::get_palette(cx);
         let diff = if self.rows.is_empty() {
             div()
                 .size_full()
