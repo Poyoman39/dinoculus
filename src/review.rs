@@ -1847,6 +1847,7 @@ impl Render for ReviewView {
                                     .flex_1()
                                     .min_h_0()
                                     .child(time_section(self.trace.as_ref(), Section::Diff, diff))
+                                    .children(self.render_sticky_header(palette, cx))
                                     .child(attention_marks)
                                     .children(diff_scrollbar),
                             ),
