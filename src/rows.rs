@@ -34,6 +34,9 @@ const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stro
 const PREVIEW_HEIGHT: f32 = 360.;
 pub const VIEWED_OPACITY: f32 = 0.5;
 pub const PULSE_DURATION: Duration = Duration::from_millis(600);
+const FIRST_FILE_HEADER_TOP_PADDING: f32 = 8.;
+const FILE_HEADER_TOP_PADDING: f32 = 16.;
+const STICKY_HEADER_TOP_PADDING: f32 = 4.;
 
 impl ReviewView {
     pub fn render_row(
@@ -47,7 +50,9 @@ impl ReviewView {
         }
         let palette = theme::active(cx);
         let element = match self.rows.get(row).copied() {
-            Some(Row::File(file)) => self.render_file_header(file, palette, cx),
+            Some(Row::File(file)) => {
+                self.render_file_header(file, get_header_top_padding(file), palette, cx)
+            }
             Some(Row::Preview(file)) => self.render_preview(file, palette, window, cx),
             Some(Row::Hunk(file, hunk)) => self.render_hunk_header(row, file, hunk, palette, cx),
             Some(Row::Line(anchor)) => self.render_line(row, anchor, palette, cx),
@@ -67,9 +72,49 @@ impl ReviewView {
         self.wrap_dimmed_row(row, element, cx)
     }
 
+    pub fn render_sticky_header(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let file = self.top_file()?;
+        let header = self.rows.iter().position(|row| *row == Row::File(file))?;
+        let top = self.list_state.logical_scroll_top();
+        let scrolled_past = header < top.item_ix
+            || (header == top.item_ix
+                && top.offset_in_item
+                    >= px(get_header_top_padding(file) - STICKY_HEADER_TOP_PADDING));
+        if !scrolled_past {
+            return None;
+        }
+        let viewport_top = self.list_state.viewport_bounds().top();
+        let offset = self.rows[header + 1..]
+            .iter()
+            .position(|row| matches!(row, Row::File(_)))
+            .and_then(|next| self.list_state.bounds_for_item(header + 1 + next))
+            .map_or(px(0.), |next| {
+                let sticky_height =
+                    next.size.height - px(FILE_HEADER_TOP_PADDING) + px(STICKY_HEADER_TOP_PADDING);
+                let pushed = next.top() - viewport_top + px(FILE_HEADER_TOP_PADDING) - sticky_height;
+                pushed.min(px(0.))
+            });
+        Some(
+            div()
+                .absolute()
+                .top(offset)
+                .left_0()
+                .right_0()
+                .bg(rgb(palette.card))
+                .block_mouse_except_scroll()
+                .child(self.render_file_header(file, STICKY_HEADER_TOP_PADDING, palette, cx))
+                .into_any_element(),
+        )
+    }
+
     fn render_file_header(
         &self,
         file: usize,
+        top_padding: f32,
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -79,7 +124,7 @@ impl ReviewView {
         let hover = palette.hover;
         div()
             .px(px(SCROLLBAR_GUTTER))
-            .pt(px(if file == 0 { 8. } else { 16. }))
+            .pt(px(top_padding))
             .pb_1()
             .child(
                 div()
@@ -761,6 +806,10 @@ impl ReviewView {
                 )
         })
     }
+}
+
+fn get_header_top_padding(file: usize) -> f32 {
+    if file == 0 { FIRST_FILE_HEADER_TOP_PADDING } else { FILE_HEADER_TOP_PADDING }
 }
 
 fn render_note_row() -> gpui::Div {
