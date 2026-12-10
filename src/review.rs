@@ -43,7 +43,7 @@ use crate::search_bar::{
     ToggleWholeWord,
 };
 use crate::settings::get_settings;
-use crate::sidebar::{TREE_WIDTH, render_sidebar_toggle};
+use crate::sidebar::{TREE_WIDTH, render_diff_stat, render_sidebar_toggle};
 use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
@@ -2033,16 +2033,7 @@ impl ReviewView {
                     .text_color(rgb(palette.text_faint))
                     .child(format!("{} / {file_count} viewed", self.viewed_files.len())),
             )
-            .child(
-                div()
-                    .text_color(rgb(palette.added_text))
-                    .child(format!("+{added}")),
-            )
-            .child(
-                div()
-                    .text_color(rgb(palette.removed_text))
-                    .child(format!("−{removed}")),
-            )
+            .children(render_diff_stat(added, removed, palette))
     }
 
     fn render_attention_pill(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {

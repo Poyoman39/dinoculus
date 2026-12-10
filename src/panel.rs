@@ -184,29 +184,7 @@ impl ReviewView {
                 body,
                 div().text_color(rgb(palette.text)),
             ))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(render_small_button(
-                        "edit",
-                        "Edit",
-                        palette,
-                        cx.listener(move |view, _, window, cx| {
-                            cx.stop_propagation();
-                            view.open_editor(anchor, window, cx);
-                        }),
-                    ))
-                    .child(render_small_button(
-                        "delete",
-                        "Delete",
-                        palette,
-                        cx.listener(move |view, _, _, cx| {
-                            cx.stop_propagation();
-                            view.delete_comment(anchor, cx);
-                        }),
-                    )),
-            )
+            .child(render_comment_actions(anchor, palette, cx))
             .into_any_element()
     }
 
@@ -285,7 +263,9 @@ impl ReviewView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .when(placed.thread.resolved, |comments| comments.opacity(0.55))
+                    .when(placed.thread.resolved, |comments| {
+                        comments.opacity(theme::RESOLVED_OPACITY)
+                    })
                     .children(placed.thread.comments.iter().enumerate().map(
                         |(position, comment)| {
                             render_thread_message(comment, palette).when(position > 0, |reply| {
@@ -318,21 +298,15 @@ impl ReviewView {
                 .bg(rgb(palette.inset))
                 .border_l_2()
                 .border_color(rgb(self.review.mode.colors(palette).accent))
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .text_size(px(11.))
-                        .child(
-                            div().font_weight(FontWeight::SEMIBOLD).child(
-                                self.review
-                                    .viewer
-                                    .clone()
-                                    .unwrap_or_else(|| "You".to_string()),
-                            ),
-                        )
-                        .child(div().text_color(rgb(palette.text_faint)).child("Draft")),
-                )
+                .child(render_message_header(
+                    self.review
+                        .viewer
+                        .clone()
+                        .unwrap_or_else(|| "You".to_string())
+                        .into(),
+                    "Draft".into(),
+                    palette,
+                ))
                 .child(render_comment_body(body, div()))
                 .child(
                     div()
@@ -581,23 +555,54 @@ fn render_thread_message(comment: &ThreadComment, palette: &Palette) -> Div {
         .flex()
         .flex_col()
         .gap_0p5()
-        .child(
-            div()
-                .flex()
-                .gap_2()
-                .text_size(px(11.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(comment.author.clone()),
-                )
-                .child(
-                    div()
-                        .text_color(rgb(palette.text_faint))
-                        .child(comment.created_at.get(..10).unwrap_or_default().to_string()),
-                ),
-        )
+        .child(render_message_header(
+            comment.author.clone().into(),
+            comment
+                .created_at
+                .get(..10)
+                .unwrap_or_default()
+                .to_string()
+                .into(),
+            palette,
+        ))
         .child(render_comment_body(&comment.body, div()))
+}
+
+fn render_message_header(author: SharedString, detail: SharedString, palette: &Palette) -> Div {
+    div()
+        .flex()
+        .gap_2()
+        .text_size(px(11.))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(author))
+        .child(div().text_color(rgb(palette.text_faint)).child(detail))
+}
+
+pub fn render_comment_actions(
+    anchor: LineRef,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> Div {
+    div()
+        .flex()
+        .gap_1()
+        .child(render_small_button(
+            "edit",
+            "Edit",
+            palette,
+            cx.listener(move |view, _, window, cx| {
+                cx.stop_propagation();
+                view.open_editor(anchor, window, cx);
+            }),
+        ))
+        .child(render_small_button(
+            "delete",
+            "Delete",
+            palette,
+            cx.listener(move |view, _, _, cx| {
+                cx.stop_propagation();
+                view.delete_comment(anchor, cx);
+            }),
+        ))
 }
 
 fn render_note(note: SharedString, palette: &Palette) -> AnyElement {

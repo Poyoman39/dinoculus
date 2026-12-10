@@ -1,5 +1,5 @@
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, ParentElement, SharedString, Styled, div,
+    AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, div,
     prelude::*, px, rgb, rgba,
 };
 
@@ -140,16 +140,7 @@ impl ReviewView {
                                 .gap_1()
                                 .pl_2()
                                 .text_size(px(11.))
-                                .child(
-                                    div()
-                                        .text_color(rgb(palette.added_text))
-                                        .child(format!("+{}", diff.added)),
-                                )
-                                .child(
-                                    div()
-                                        .text_color(rgb(palette.removed_text))
-                                        .child(format!("−{}", diff.removed)),
-                                ),
+                                .children(render_diff_stat(diff.added, diff.removed, palette)),
                         )
                     })
                     .into_any_element()
@@ -233,4 +224,15 @@ fn render_boxed_mark(mark: gpui::Div, sign: &'static str, color: u32) -> gpui::D
         .text_size(px(10.))
         .line_height(px(10.))
         .child(sign)
+}
+
+pub fn render_diff_stat(added: usize, removed: usize, palette: &Palette) -> [Div; 2] {
+    [
+        div()
+            .text_color(rgb(palette.added_text))
+            .child(format!("+{added}")),
+        div()
+            .text_color(rgb(palette.removed_text))
+            .child(format!("−{removed}")),
+    ]
 }

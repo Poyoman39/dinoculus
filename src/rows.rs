@@ -4,23 +4,24 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, Context, Corner, Div, FontWeight, HighlightStyle,
-    ImgResourceLoader, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit,
-    ParentElement, Pixels, Point, Resource, Stateful, Styled, StyledImage, StyledText, TextLayout,
-    Window, anchored, bounce, combine_highlights, deferred, div, ease_in_out, img, point,
-    prelude::*, px, rgb, rgba,
+    Animation, AnimationExt, AnyElement, Context, Corner, Div, ElementId, FontWeight,
+    HighlightStyle, ImgResourceLoader, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ObjectFit, ParentElement, Pixels, Point, Resource, Stateful, Styled, StyledImage, StyledText,
+    TextLayout, Window, anchored, bounce, combine_highlights, deferred, div, ease_in_out, img,
+    point, prelude::*, px, rgb, rgba,
 };
 
 use crate::attention::HunkScore;
 use crate::badge::{BADGE_TEXT, DECORATIONS, LABELS, Tag, render_comment_body};
-use crate::button::{ButtonSize, render_button, render_small_button};
+use crate::button::{ButtonSize, render_button, render_divider};
 use crate::diff::{LineKind, find_old_line};
 use crate::highlight::Token;
-use crate::panel::PanelItem;
+use crate::panel::{PanelItem, render_comment_actions};
 use crate::review::{Direction, EXPAND_STEP, LineRef, ReviewView, Row, render_comment_input};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;
 use crate::settings::get_settings;
+use crate::sidebar::render_diff_stat;
 use crate::theme::{self, Palette};
 
 const MARKER_WIDTH: f32 = 20.;
@@ -174,17 +175,7 @@ impl ReviewView {
                                     .child(diff.path.clone()),
                             )
                             .when(!diff.binary, |title| {
-                                title
-                                    .child(
-                                        div()
-                                            .text_color(rgb(palette.added_text))
-                                            .child(format!("+{}", diff.added)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_color(rgb(palette.removed_text))
-                                            .child(format!("−{}", diff.removed)),
-                                    )
+                                title.children(render_diff_stat(diff.added, diff.removed, palette))
                             })
                             .when(diff.hunks.is_empty(), |title| {
                                 title.child(
@@ -608,22 +599,10 @@ impl ReviewView {
         let accent = self.review.mode.colors(palette).accent;
         render_note_row()
             .child(
-                div()
-                    .id(("inline-comment", row))
+                render_note_card(("inline-comment", row), accent, palette)
                     .group("inline-comment")
-                    .relative()
-                    .max_w(px(NOTE_WIDTH))
-                    .flex()
                     .items_start()
                     .gap_2()
-                    .px_2p5()
-                    .py_1p5()
-                    .rounded_md()
-                    .bg(rgb(palette.surface))
-                    .border_l_2()
-                    .border_color(rgb(accent))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(palette.hover)))
                     .on_click(
                         cx.listener(move |view, _, window, cx| {
                             view.open_editor(anchor, window, cx)
@@ -639,30 +618,10 @@ impl ReviewView {
                             .text_color(rgb(palette.text)),
                     ))
                     .child(
-                        div()
+                        render_comment_actions(anchor, palette, cx)
                             .flex_none()
-                            .flex()
-                            .gap_1()
                             .invisible()
-                            .group_hover("inline-comment", |style| style.visible())
-                            .child(render_small_button(
-                                "edit",
-                                "Edit",
-                                palette,
-                                cx.listener(move |view, _, window, cx| {
-                                    cx.stop_propagation();
-                                    view.open_editor(anchor, window, cx);
-                                }),
-                            ))
-                            .child(render_small_button(
-                                "delete",
-                                "Delete",
-                                palette,
-                                cx.listener(move |view, _, _, cx| {
-                                    cx.stop_propagation();
-                                    view.delete_comment(anchor, cx);
-                                }),
-                            )),
+                            .group_hover("inline-comment", |style| style.visible()),
                     ),
             )
             .into_any_element()
@@ -678,22 +637,12 @@ impl ReviewView {
         let placed = &self.threads[thread];
         render_note_row()
             .child(
-                div()
-                    .id(("inline-thread", row))
-                    .relative()
-                    .max_w(px(NOTE_WIDTH))
-                    .flex()
+                render_note_card(("inline-thread", row), palette.github_mark, palette)
                     .flex_col()
                     .gap_1()
-                    .px_2p5()
-                    .py_1p5()
-                    .rounded_md()
-                    .bg(rgb(palette.surface))
-                    .border_l_2()
-                    .border_color(rgb(palette.github_mark))
-                    .when(placed.thread.resolved, |block| block.opacity(0.55))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(palette.hover)))
+                    .when(placed.thread.resolved, |block| {
+                        block.opacity(theme::RESOLVED_OPACITY)
+                    })
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.reveal_card(PanelItem::Thread(thread), cx)
                     }))
@@ -761,14 +710,7 @@ impl ReviewView {
                                     move |view, _, _, cx| view.toggle_badge_label(label, cx),
                                 ))
                             }))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .w(px(1.))
-                                    .h(px(14.))
-                                    .mx_1()
-                                    .bg(rgb(palette.button_divider)),
-                            )
+                            .child(render_divider(palette).mx_1())
                             .children(DECORATIONS.iter().map(|&decoration| {
                                 render_badge_chip(
                                     decoration,
@@ -858,6 +800,26 @@ fn get_header_top_padding(file: usize) -> f32 {
 
 fn render_note_row() -> Div {
     div().pl(px(GUTTER_WIDTH)).pr_4().py_1()
+}
+
+fn render_note_card(
+    id: impl Into<ElementId>,
+    border_color: u32,
+    palette: &Palette,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .max_w(px(NOTE_WIDTH))
+        .flex()
+        .px_2p5()
+        .py_1p5()
+        .rounded_md()
+        .bg(rgb(palette.surface))
+        .border_l_2()
+        .border_color(rgb(border_color))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(palette.hover)))
 }
 
 fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoElement {

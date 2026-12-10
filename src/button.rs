@@ -107,16 +107,17 @@ pub fn render_segmented(
                         .on_click(segment.on_click)
                         .child(segment.label)
                         .into_any_element();
-                    let separator = (index + 1 < count).then(|| {
-                        div()
-                            .flex_none()
-                            .w(px(1.))
-                            .h(px(14.))
-                            .mx(px(2.))
-                            .bg(rgb(palette.button_divider))
-                            .into_any_element()
-                    });
+                    let separator = (index + 1 < count)
+                        .then(|| render_divider(palette).mx(px(2.)).into_any_element());
                     std::iter::once(button).chain(separator)
                 }),
         )
+}
+
+pub fn render_divider(palette: &Palette) -> Div {
+    div()
+        .flex_none()
+        .w(px(1.))
+        .h(px(14.))
+        .bg(rgb(palette.button_divider))
 }
