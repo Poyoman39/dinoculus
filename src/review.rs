@@ -184,7 +184,6 @@ pub struct SubmitModal {
 pub struct ReviewView {
     pub commands: Commands,
     pub review: Review,
-    window_title: String,
     pub rows: Vec<Row>,
     pub list_state: ListState,
     pub comments: BTreeMap<LineRef, Comment>,
@@ -300,9 +299,9 @@ impl ReviewView {
         if let Some(trace) = &trace {
             install_trace(trace.clone(), cx);
         }
+        window.set_window_title(&format_window_title(&review.title));
         let mut view = Self {
             commands,
-            window_title: format_window_title(&review.title),
             tree: build_file_tree(&review.files),
             highlights: review.files.iter().map(|_| None).collect(),
             full_sources: review.files.iter().map(|_| None).collect(),
@@ -1399,6 +1398,7 @@ impl ReviewView {
         }
         self.attention_scores = build_attention_scores(&review.files, &review.attention);
         self.attention_hovered = None;
+        window.set_window_title(&format_window_title(&review.title));
         self.review = review;
         if same_diff {
             self.sync_rows();
@@ -1831,11 +1831,6 @@ impl Render for ReviewView {
                 view.list_state.scroll_to_reveal_item(row);
                 cx.notify();
             });
-        }
-        let title = format_window_title(&self.review.title);
-        if title != self.window_title {
-            window.set_window_title(&title);
-            self.window_title = title;
         }
         let palette = theme::active(cx);
         let diff = if self.rows.is_empty() {
