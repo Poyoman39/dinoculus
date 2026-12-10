@@ -5,7 +5,7 @@
 Releases are built on a maintainer's Mac, not on CI. On a fresh Mac you need:
 
 - the Intel Mac target: `rustup target add x86_64-apple-darwin`;
-- dist 0.34.0, the version `dist-workspace.toml` pins: `cargo install cargo-dist --version 0.34.0 --locked`;
+- dist at the version `dist-workspace.toml` pins (`cargo-dist-version`): `cargo install cargo-dist --version <that version> --locked`;
 - Docker that runs both `linux/arm64` and `linux/amd64` images (for example Colima with Rosetta: `colima start --vm-type vz --vz-rosetta`), for the Linux builds and to try the Linux binaries;
 - `jq`, and `gh` logged in.
 

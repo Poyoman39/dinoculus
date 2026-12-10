@@ -14,11 +14,13 @@ dinoculus
 
 Commands run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
 
+With a load command, drafts and the viewed state of files are cached in the system temp directory, keyed on the cwd and the load command, and restored on the next launch of the same review.
+
 - `--load` + `--submit`: Send feedback runs `--submit`; dinoculus exits 0 once it succeeds, and the window stays open on failure.
 - `--load` alone: one-shot (see below).
 - `--submit` without `--load`, or `<file>` with `--load` → usage on stderr, exit 2.
 - No arguments, stdin a TTY or empty, inside a git working tree: the load command is `'<dinoculus exe>' git-diff`, one-shot. Outside a repo → usage on stderr, exit 2.
-- `<file>`, or no arguments with non-empty stdin: raw input, one-shot. A file read failure → `dinoculus: <error>` on stderr, exit 1.
+- `<file>`, or no arguments with non-empty stdin: raw input, one-shot. A file read failure is handled like a `--load` failure at startup: shown in the window, `dinoculus: <error>` on stderr, exit 1 once the window is closed.
 
 Raw input whose first non-whitespace character is `{` is a load JSON (same contract as `--load` stdout). Otherwise it is a unified diff, wrapped with the `git-diff` defaults (mode "Local changes", violet, refs head "working tree" base "HEAD") and title = the file name, or `stdin`. Raw input has no load command: no Refresh button.
 
@@ -30,7 +32,7 @@ Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the
 
 ## `--load`
 
-Run at startup (before the window opens; failure → `dinoculus: <stderr first line>` on stderr, exit 1) and on the Refresh button, shown only when there is a load command (failure → shown in the panel footer, previous content kept).
+Run at startup while the window shows a loading state (failure → shown in the window and `dinoculus: <stderr first line>` on stderr, exit 1 once the window is closed) and on the Refresh button, shown only when there is a load command (failure → shown in the panel footer, previous content kept).
 Exit 0, stdout = one JSON object:
 
 ```json
