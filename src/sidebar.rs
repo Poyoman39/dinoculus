@@ -5,7 +5,7 @@ use gpui::{
 
 use crate::diff::FileStatus;
 use crate::review::ReviewView;
-use crate::rows::VIEWED_OPACITY;
+use crate::rows::{ATTENTION_BAR_WIDTH, VIEWED_OPACITY};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow, flatten_tree};
@@ -102,7 +102,14 @@ impl ReviewView {
                 let diff = &self.review.files[file];
                 let pill_hover = palette.pill_hover;
                 let viewed = self.viewed_files.contains(&diff.path);
-                base.h(px(FILE_ROW_HEIGHT))
+                let level = self
+                    .attention_scores
+                    .iter()
+                    .filter(|((scored_file, _), _)| *scored_file == file)
+                    .map(|(_, scored)| scored.level)
+                    .max();
+                base.relative()
+                    .h(px(FILE_ROW_HEIGHT))
                     .text_size(px(13.))
                     .text_color(rgb(palette.text))
                     .map(|row| {
@@ -115,6 +122,19 @@ impl ReviewView {
                     })
                     .on_click(cx.listener(move |view, _, _, cx| view.reveal_file(file, cx)))
                     .when(viewed, |row| row.opacity(VIEWED_OPACITY))
+                    .when_some(level, |row, level| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .h_full()
+                                .w(px(14.))
+                                .rounded_l(px(7.))
+                                .border_l(px(ATTENTION_BAR_WIDTH))
+                                .border_color(rgba(level.to_rgba(palette.text_muted))),
+                        )
+                    })
                     .child(render_status_mark(diff.status, palette))
                     .child(
                         div()
