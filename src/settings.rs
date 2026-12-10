@@ -68,8 +68,7 @@ fn read_settings() -> Result<Settings, String> {
             .or(user.attention.command)
             .or(repo.attention.command)
             .filter(|command| !command.trim().is_empty()),
-        attention_auto: read_env("DINOCULUS_ATTENTION_AUTO")
-            .map(|value| value == "1")
+        attention_auto: read_env_flag("DINOCULUS_ATTENTION_AUTO")
             .or(user.attention.auto)
             .or(repo.attention.auto)
             .unwrap_or(false),
@@ -118,6 +117,10 @@ fn trust_repo_config() -> Result<bool, String> {
 
 fn read_env(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+pub fn read_env_flag(name: &str) -> Option<bool> {
+    read_env(name).map(|value| value != "0")
 }
 
 fn get_user_config_path() -> Option<PathBuf> {

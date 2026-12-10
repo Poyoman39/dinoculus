@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use axoupdater::{AxoUpdater, AxoupdateError, UpdateRequest};
 use semver::Version;
 
-use crate::settings::get_state_dir;
+use crate::settings::{get_state_dir, read_env_flag};
 
 const REPO: &str = "https://github.com/Poyoman39/dinoculus";
 const BACKGROUND_DEADLINE: Duration = Duration::from_secs(5 * 60);
@@ -108,10 +108,7 @@ pub fn run_background() -> ExitCode {
 }
 
 pub fn start_at_launch() {
-    let opted_out = env::var_os("DINOCULUS_NO_UPDATE")
-        .filter(|value| !value.is_empty())
-        .is_some_and(|value| value != "0");
-    if opted_out {
+    if read_env_flag("DINOCULUS_NO_UPDATE").unwrap_or(false) {
         return;
     }
     let Some(dir) = get_updates_dir() else {
