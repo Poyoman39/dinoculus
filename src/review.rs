@@ -6,10 +6,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Image,
-    ImageFormat, IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled,
-    Subscription, Task, Window, div, img, list, prelude::*, px, rgb, rgba,
+    ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
+    IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window,
+    div, img, list, prelude::*, px, rgb, rgba,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
@@ -31,7 +31,7 @@ use crate::review_keys::{
     SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, StartAttention, Step, ToggleViewed,
 };
 use crate::rows::PULSE_DURATION;
-use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar, render_scrollbar_marks};
+use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
 use crate::search::{SearchMatch, SearchOption};
 use crate::search_bar::{
     OpenSearch, SearchBar, SelectNextMatch, SelectPreviousMatch, ToggleCaseSensitive, ToggleRegex,
@@ -207,7 +207,7 @@ pub struct ReviewView {
     pub viewed_files: HashSet<SharedString>,
     tree_visible: bool,
     pub tree_scroll: ScrollHandle,
-    scroll_drag: Option<ScrollDrag>,
+    pub scroll_drag: Option<ScrollDrag>,
     pub tree_width: f32,
     pub panel_width: f32,
     card_resize: Option<CardResize>,
@@ -482,17 +482,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn drag_scrollbar(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if event.pressed_button == Some(MouseButton::Left) {
-            if let Some(drag) = self.scroll_drag.as_ref() {
-                drag.drag_to(event.position.y);
-                cx.notify();
-            }
-        } else {
-            self.release_scrollbar(cx);
-        }
-    }
-
     fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
         if self.search.matches.is_empty() {
             return Vec::new();
@@ -540,13 +529,6 @@ impl ReviewView {
             .chain(current_row.map(|row| (row, palette.search_current)))
             .map(|(row, color)| (row as f32 / total..(row + 1) as f32 / total, color))
             .collect()
-    }
-
-    fn release_scrollbar(&mut self, cx: &mut Context<Self>) {
-        if let Some(drag) = self.scroll_drag.take() {
-            drag.release();
-            cx.notify();
-        }
     }
 
     fn start_resize(&mut self, card: ResizedCard, start_x: Pixels) {
@@ -1189,23 +1171,6 @@ impl ReviewView {
         }
         self.save_drafts(cx);
     }
-}
-
-pub fn render_scrollbar_for(
-    source: ScrollSource,
-    group: &'static str,
-    palette: &Palette,
-    cx: &mut Context<ReviewView>,
-) -> Option<AnyElement> {
-    render_scrollbar(
-        &source,
-        group,
-        palette.scroll_thumb,
-        cx.processor(|view, drag: ScrollDrag, _, cx| {
-            view.scroll_drag = Some(drag);
-            cx.notify();
-        }),
-    )
 }
 
 fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> impl IntoElement {

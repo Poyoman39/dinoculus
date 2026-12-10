@@ -4,9 +4,9 @@ use gpui::{
 };
 
 use crate::diff::FileStatus;
-use crate::review::{ReviewView, render_scrollbar_for};
+use crate::review::ReviewView;
 use crate::rows::VIEWED_OPACITY;
-use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
+use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette};
 use crate::tree::{TreeEntry, TreeRow, flatten_tree};
 

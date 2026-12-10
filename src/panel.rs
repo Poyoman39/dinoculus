@@ -9,8 +9,8 @@ use crate::badge::render_comment_body;
 use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::load::ThreadComment;
-use crate::review::{PlacedThread, ReviewView, render_comment_input, render_scrollbar_for};
-use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
+use crate::review::{PlacedThread, ReviewView, render_comment_input};
+use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette};
 
 pub const PANEL_WIDTH: f32 = 340.;
