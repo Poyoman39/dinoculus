@@ -10,7 +10,7 @@ use crate::button::{ButtonSize, Segment, render_button, render_segmented, render
 use crate::diff::{DiffLine, LineKind};
 use crate::load::ThreadComment;
 use crate::mode::describe_event;
-use crate::review::{LineRef, PlacedThread, ReviewView, Status, render_comment_input};
+use crate::review::{LineRef, PlacedThread, ReviewView, render_comment_input};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::{self, Palette};
 
@@ -393,9 +393,6 @@ impl ReviewView {
         } else {
             self.review.mode.submit_label.clone()
         };
-        let status = self.status.as_ref().map(|status| match status {
-            Status::Failed(text) => (palette.removed_text, text.clone()),
-        });
         div()
             .flex_none()
             .p_2()
@@ -415,10 +412,9 @@ impl ReviewView {
                             .min_w_0()
                             .text_size(px(12.))
                             .truncate()
-                            .children(
-                                status
-                                    .map(|(color, text)| div().text_color(rgb(color)).child(text)),
-                            ),
+                            .children(self.error.clone().map(|text| {
+                                div().text_color(rgb(palette.removed_text)).child(text)
+                            })),
                     )
                     .child(
                         render_button("submit", ButtonSize::Regular, enabled, palette)
@@ -505,11 +501,11 @@ impl ReviewView {
                         .when(!segments.is_empty(), |card| {
                             card.child(render_segmented("event", segments, palette))
                         })
-                        .children(self.status.as_ref().map(|Status::Failed(text)| {
+                        .children(self.error.clone().map(|text| {
                             div()
                                 .text_size(px(12.))
                                 .text_color(rgb(palette.removed_text))
-                                .child(text.clone())
+                                .child(text)
                         }))
                         .child(
                             div()

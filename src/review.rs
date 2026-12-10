@@ -164,10 +164,6 @@ pub struct Editor {
     _subscription: Subscription,
 }
 
-pub enum Status {
-    Failed(SharedString),
-}
-
 pub struct PlacedThread {
     pub thread: Thread,
     pub file: Option<usize>,
@@ -203,7 +199,7 @@ pub struct ReviewView {
     pub attention_hovered: Option<(usize, (usize, usize))>,
     attention_started: Option<Instant>,
     pub selected_event: usize,
-    pub status: Option<Status>,
+    pub error: Option<SharedString>,
     pub threads: Vec<PlacedThread>,
     pub replies: BTreeMap<String, String>,
     pub tree: Vec<TreeNode>,
@@ -327,7 +323,7 @@ impl ReviewView {
             loading: false,
             attention_started: None,
             selected_event: 0,
-            status: None,
+            error: None,
             threads,
             replies: BTreeMap::new(),
             collapsed_folders: HashSet::new(),
@@ -906,18 +902,17 @@ impl ReviewView {
             self.review.files[anchor.file].path,
             line.new.or(line.old).unwrap_or(1)
         );
+        self.error = None;
         match std::process::Command::new(&get_settings().editor)
             .arg(location)
             .spawn()
         {
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(error) => {
-                self.status = Some(Status::Failed(
-                    format!("cannot run {}: {error}", get_settings().editor).into(),
-                ));
-                cx.notify();
+                self.error = Some(format!("cannot run {}: {error}", get_settings().editor).into())
             }
         }
+        cx.notify();
     }
 
     fn show_editor(
@@ -1086,7 +1081,7 @@ impl ReviewView {
         };
         self.sending = true;
         self.save_drafts(cx);
-        self.status = None;
+        self.error = None;
         cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
@@ -1108,6 +1103,7 @@ impl ReviewView {
             return;
         };
         self.attention_started = Some(Instant::now());
+        self.error = None;
         let files = self.review.files.clone();
         cx.spawn_in(window, async move |view, cx| {
             let result = cx
@@ -1128,7 +1124,7 @@ impl ReviewView {
                 self.attention_scores = build_attention_scores(&self.review.files, &attention);
                 self.attention_hovered = None;
             }
-            Err(error) => self.status = Some(Status::Failed(error.into())),
+            Err(error) => self.error = Some(error.into()),
         }
         cx.notify();
     }
@@ -1159,6 +1155,7 @@ impl ReviewView {
             return;
         };
         self.loading = true;
+        self.error = None;
         cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
@@ -1316,7 +1313,7 @@ impl ReviewView {
                 self.save_drafts(cx);
                 cx.quit();
             }
-            Err(error) => self.status = Some(Status::Failed(error.into())),
+            Err(error) => self.error = Some(error.into()),
         }
         cx.notify();
     }
@@ -1335,7 +1332,7 @@ impl ReviewView {
                     self.start_attention(window, cx);
                 }
             }
-            Err(error) => self.status = Some(Status::Failed(error.into())),
+            Err(error) => self.error = Some(error.into()),
         }
         cx.notify();
     }
@@ -1364,9 +1361,9 @@ impl ReviewView {
             );
             let dropped = drafts - self.comments.len();
             if dropped > 0 {
-                self.status = Some(Status::Failed(
+                self.error = Some(
                     format!("{dropped} draft comment(s) dropped: their lines left the diff").into(),
-                ));
+                );
             }
             self.flash = None;
             self.cursor = self
