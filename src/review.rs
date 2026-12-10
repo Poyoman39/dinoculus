@@ -1,14 +1,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ops::{Range, RangeInclusive};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, IntoElement, ListAlignment,
-    ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels,
-    Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, list, prelude::*,
-    px, rgb,
+    Context, Div, Entity, FocusHandle, Focusable, IntoElement, ListAlignment, ListOffset,
+    ListState, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render,
+    ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, list, prelude::*, px, rgb,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
@@ -28,10 +27,13 @@ use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_sc
 use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
 use crate::sidebar::build_file_tree;
-use crate::theme;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
 use crate::{review_keys, title_strip::format_window_title};
+use crate::{
+    selection::{Selection, TextSelection},
+    theme,
+};
 
 const TREE_WIDTH: f32 = 252.;
 const PANEL_WIDTH: f32 = 340.;
@@ -92,31 +94,6 @@ pub struct Comment {
     pub body: String,
 }
 
-#[derive(Clone, Copy)]
-struct Selection {
-    origin: LineRef,
-    end: LineRef,
-}
-
-impl Selection {
-    fn order(self) -> RangeInclusive<LineRef> {
-        self.origin.min(self.end)..=self.origin.max(self.end)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TextSelection {
-    origin: (LineRef, usize),
-    head: (LineRef, usize),
-    dragging: bool,
-}
-
-impl TextSelection {
-    fn order(self) -> ((LineRef, usize), (LineRef, usize)) {
-        (self.origin.min(self.head), self.origin.max(self.head))
-    }
-}
-
 #[derive(Default)]
 pub struct GapLines {
     pub top: Range<u32>,
@@ -170,8 +147,8 @@ pub struct ReviewView {
     pub list_state: ListState,
     pub comments: BTreeMap<LineRef, Comment>,
     pub editor: Option<Editor>,
-    selection: Option<Selection>,
-    text_selection: Option<TextSelection>,
+    pub selection: Option<Selection>,
+    pub text_selection: Option<TextSelection>,
     pub submit_modal: Option<Entity<InputState>>,
     pub flash: Option<LineRef>,
     pub flash_count: usize,
@@ -505,130 +482,6 @@ impl ReviewView {
             body: String::new(),
         });
         self.show_editor(existing.start, anchor, &existing.body, window, cx);
-    }
-
-    pub fn start_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        self.selection = Some(Selection {
-            origin: anchor,
-            end: anchor,
-        });
-        self.text_selection = None;
-        cx.notify();
-    }
-
-    pub fn start_text_selection(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
-        self.text_selection = Some(TextSelection {
-            origin: (anchor, index),
-            head: (anchor, index),
-            dragging: true,
-        });
-        cx.notify();
-    }
-
-    pub fn drag_over_line(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
-        if self.selection.is_some() {
-            self.extend_selection(anchor, cx);
-        } else if let Some(selection) = self
-            .text_selection
-            .as_mut()
-            .filter(|selection| selection.dragging && selection.head != (anchor, index))
-        {
-            selection.head = (anchor, index);
-            cx.notify();
-        }
-    }
-
-    pub fn release_text_selection(&mut self) {
-        if let Some(selection) = self.text_selection.as_mut() {
-            selection.dragging = false;
-        }
-    }
-
-    pub fn find_selected_range(&self, anchor: LineRef) -> Option<Range<usize>> {
-        let ((start, from), (end, to)) = self.text_selection?.order();
-        (start..=end).contains(&anchor).then(|| {
-            let first = if anchor == start { from } else { 0 };
-            let last = if anchor == end {
-                to
-            } else {
-                self.diff_line(anchor).text.len()
-            };
-            first..last
-        })
-    }
-
-    pub fn find_selected_text(&self) -> Option<String> {
-        let text = self
-            .rows
-            .iter()
-            .filter_map(line_anchor)
-            .filter_map(|anchor| {
-                self.find_selected_range(anchor)
-                    .map(|range| self.diff_line(anchor).text.get(range).unwrap_or_default())
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        Some(text).filter(|text| !text.is_empty())
-    }
-
-    pub fn copy_selected_text(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = self.find_selected_text() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-        }
-    }
-
-    fn extend_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        if let Some(selection) = self.selection.as_mut().filter(|selection| {
-            selection.end != anchor
-                && selection.origin.file == anchor.file
-                && selection.origin.hunk == anchor.hunk
-        }) {
-            selection.end = anchor;
-            cx.notify();
-        }
-    }
-
-    pub fn finish_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(selection) = self.selection.take() else {
-            self.comment_clicked_line(window, cx);
-            return;
-        };
-        let (start, anchor) = selection.order().into_inner();
-        if start == anchor {
-            self.comment_line(anchor, window, cx);
-        } else {
-            let existing = self
-                .comments
-                .get(&anchor)
-                .map(|comment| comment.body.clone())
-                .unwrap_or_default();
-            self.cursor = Some(anchor);
-            self.show_editor(start, anchor, &existing, window, cx);
-        }
-    }
-
-    fn comment_clicked_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(selection) = self
-            .text_selection
-            .filter(|selection| selection.dragging && selection.origin == selection.head)
-        {
-            self.text_selection = None;
-            self.comment_line(selection.origin.0, window, cx);
-        }
-    }
-
-    pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
-        if self.selection.take().is_some() {
-            cx.notify();
-        }
-    }
-
-    pub fn find_selected_lines(&self) -> Option<RangeInclusive<LineRef>> {
-        self.selection.map(Selection::order).or_else(|| {
-            self.editor
-                .as_ref()
-                .map(|editor| editor.start..=editor.anchor)
-        })
     }
 
     pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {

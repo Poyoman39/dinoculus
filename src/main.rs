@@ -20,6 +20,7 @@ mod rows;
 mod scrollbar;
 mod search;
 mod search_bar;
+mod selection;
 mod settings;
 mod sidebar;
 mod submit;
