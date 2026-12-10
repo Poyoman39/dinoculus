@@ -31,10 +31,10 @@ use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
 use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
-use crate::sidebar::{TREE_WIDTH, render_diff_stat, render_sidebar_toggle};
+use crate::sidebar::{TREE_WIDTH, build_file_tree, render_diff_stat, render_sidebar_toggle};
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
-use crate::tree::{TreeNode, build_tree};
+use crate::tree::TreeNode;
 
 const TREE_MIN_WIDTH: f32 = 160.;
 const PANEL_MIN_WIDTH: f32 = 260.;
@@ -198,7 +198,7 @@ pub struct ReviewView {
     pub collapsed_folders: HashSet<String>,
     pub collapsed_files: HashSet<SharedString>,
     pub viewed_files: HashSet<SharedString>,
-    tree_visible: bool,
+    pub tree_visible: bool,
     pub tree_scroll: ScrollHandle,
     pub scroll_drag: Option<ScrollDrag>,
     pub tree_width: f32,
@@ -355,29 +355,6 @@ impl ReviewView {
 
     pub fn pending_count(&self) -> usize {
         self.comments.len() + self.replies.len()
-    }
-
-    pub fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
-        if let Some(row) = self.rows.iter().position(|row| *row == Row::File(file)) {
-            self.list_state.scroll_to(ListOffset {
-                item_ix: row,
-                offset_in_item: px(0.),
-            });
-            cx.notify();
-        }
-    }
-
-    pub fn toggle_folder(&mut self, path: &str, cx: &mut Context<Self>) {
-        if !self.collapsed_folders.remove(path) {
-            self.collapsed_folders.insert(path.to_string());
-        }
-        cx.notify();
-    }
-
-    pub fn toggle_tree(&mut self, cx: &mut Context<Self>) {
-        self.tree_visible = !self.tree_visible;
-        self.remeasure_rows();
-        cx.notify();
     }
 
     pub fn toggle_file_collapsed(&mut self, file: usize, cx: &mut Context<Self>) {
@@ -917,7 +894,7 @@ impl ReviewView {
         self.list_state.scroll_to(top);
     }
 
-    fn remeasure_rows(&self) {
+    pub fn remeasure_rows(&self) {
         let top = self.list_state.logical_scroll_top();
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(top);
@@ -1148,11 +1125,6 @@ fn shift_scroll_top(top: ListOffset, replaced: Range<usize>, inserted: usize) ->
         },
         _ => top,
     }
-}
-
-fn build_file_tree(files: &[FileDiff]) -> Vec<TreeNode> {
-    let paths: Vec<&str> = files.iter().map(|file| file.path.as_ref()).collect();
-    build_tree(&paths)
 }
 
 pub fn render_input(input: &Entity<InputState>) -> Input {

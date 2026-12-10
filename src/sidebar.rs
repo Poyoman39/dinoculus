@@ -1,14 +1,14 @@
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Stateful,
-    Styled, div, prelude::*, px, rgb, rgba,
+    AnyElement, Context, Div, FontWeight, IntoElement, ListOffset, ParentElement, SharedString,
+    Stateful, Styled, div, prelude::*, px, rgb, rgba,
 };
 
-use crate::diff::FileStatus;
-use crate::review::ReviewView;
+use crate::diff::{FileDiff, FileStatus};
+use crate::review::{ReviewView, Row};
 use crate::rows::VIEWED_OPACITY;
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette};
-use crate::tree::{TreeEntry, TreeRow, flatten_tree};
+use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
 
 pub const TREE_WIDTH: f32 = 252.;
 const FOLDER_ROW_HEIGHT: f32 = 24.;
@@ -130,6 +130,29 @@ impl ReviewView {
                 )
             })
             .into_any_element()
+    }
+
+    pub fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
+        if let Some(row) = self.rows.iter().position(|row| *row == Row::File(file)) {
+            self.list_state.scroll_to(ListOffset {
+                item_ix: row,
+                offset_in_item: px(0.),
+            });
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_folder(&mut self, path: &str, cx: &mut Context<Self>) {
+        if !self.collapsed_folders.remove(path) {
+            self.collapsed_folders.insert(path.to_string());
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_tree(&mut self, cx: &mut Context<Self>) {
+        self.tree_visible = !self.tree_visible;
+        self.remeasure_rows();
+        cx.notify();
     }
 }
 
@@ -254,4 +277,9 @@ pub fn render_diff_stat(added: usize, removed: usize, palette: &Palette) -> [Div
             .text_color(rgb(palette.removed_text))
             .child(format!("−{removed}")),
     ]
+}
+
+pub fn build_file_tree(files: &[FileDiff]) -> Vec<TreeNode> {
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_ref()).collect();
+    build_tree(&paths)
 }
