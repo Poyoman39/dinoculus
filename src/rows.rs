@@ -96,7 +96,8 @@ impl ReviewView {
             .map_or(px(0.), |next| {
                 let sticky_height =
                     next.size.height - px(FILE_HEADER_TOP_PADDING) + px(STICKY_HEADER_TOP_PADDING);
-                let pushed = next.top() - viewport_top + px(FILE_HEADER_TOP_PADDING) - sticky_height;
+                let pushed =
+                    next.top() - viewport_top + px(FILE_HEADER_TOP_PADDING) - sticky_height;
                 pushed.min(px(0.))
             });
         Some(
@@ -856,7 +857,11 @@ impl ReviewView {
 }
 
 fn get_header_top_padding(file: usize) -> f32 {
-    if file == 0 { FIRST_FILE_HEADER_TOP_PADDING } else { FILE_HEADER_TOP_PADDING }
+    if file == 0 {
+        FIRST_FILE_HEADER_TOP_PADDING
+    } else {
+        FILE_HEADER_TOP_PADDING
+    }
 }
 
 fn render_note_row() -> gpui::Div {
