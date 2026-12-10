@@ -26,7 +26,9 @@ enum Receipt {
 enum Outcome {
     UpToDate { latest: Option<Version> },
     Updated { from: Version, to: Version },
-    Skipped(Receipt),
+    NoReceipt,
+    OtherReceipt { prefix: String },
+    Homebrew,
 }
 
 pub fn run_foreground() -> ExitCode {
@@ -41,17 +43,17 @@ pub fn run_foreground() -> ExitCode {
             println!("Updated {from} → {to}. The new version runs from the next launch.");
             ExitCode::SUCCESS
         }
-        Ok(Outcome::Skipped(Receipt::Missing | Receipt::Ours)) => print_reinstall(
+        Ok(Outcome::NoReceipt) => print_reinstall(
             "No install receipt was found (a cargo or dev install), so dinoculus cannot update itself.",
             &running,
         ),
-        Ok(Outcome::Skipped(Receipt::Other { prefix })) => print_reinstall(
+        Ok(Outcome::OtherReceipt { prefix }) => print_reinstall(
             &format!(
                 "The install receipt points to {prefix}, not this binary, so dinoculus cannot update itself."
             ),
             &running,
         ),
-        Ok(Outcome::Skipped(Receipt::Homebrew)) => {
+        Ok(Outcome::Homebrew) => {
             println!(
                 "dinoculus was installed with Homebrew. Update it with:\n  brew upgrade poyoman39/tap/dinoculus"
             );
@@ -94,15 +96,11 @@ pub fn run_background() -> ExitCode {
         Ok(Outcome::Updated { from, to }) => {
             format!("updated {from} → {to}; it runs from the next launch")
         }
-        Ok(Outcome::Skipped(Receipt::Missing | Receipt::Ours)) => {
-            "no install receipt: not updating".to_owned()
-        }
-        Ok(Outcome::Skipped(Receipt::Other { prefix })) => {
+        Ok(Outcome::NoReceipt) => "no install receipt: not updating".to_owned(),
+        Ok(Outcome::OtherReceipt { prefix }) => {
             format!("the receipt points to {prefix}: not updating")
         }
-        Ok(Outcome::Skipped(Receipt::Homebrew)) => {
-            "installed with Homebrew: not updating".to_owned()
-        }
+        Ok(Outcome::Homebrew) => "installed with Homebrew: not updating".to_owned(),
         Err(error) => format!("update failed: {error}"),
     };
     println!("[{started}] {line}");
@@ -225,9 +223,11 @@ fn run_update(
     running: &Version,
     output: bool,
 ) -> Result<Outcome, String> {
-    let receipt = get_receipt(updater);
-    if !matches!(receipt, Receipt::Ours) {
-        return Ok(Outcome::Skipped(receipt));
+    match get_receipt(updater) {
+        Receipt::Missing => return Ok(Outcome::NoReceipt),
+        Receipt::Other { prefix } => return Ok(Outcome::OtherReceipt { prefix }),
+        Receipt::Homebrew => return Ok(Outcome::Homebrew),
+        Receipt::Ours => {}
     }
     updater.configure_version_specifier(if running.pre.is_empty() {
         UpdateRequest::Latest
