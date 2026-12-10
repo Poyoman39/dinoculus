@@ -314,9 +314,7 @@ impl ReviewView {
         line: u32,
         palette: &'static Palette,
     ) -> AnyElement {
-        let index = line
-            .checked_sub(1)
-            .and_then(|index| usize::try_from(index).ok());
+        let index = (line as usize).checked_sub(1);
         let source = self.full_sources.get(file).and_then(Option::as_ref);
         let text = source
             .zip(index)

@@ -201,6 +201,5 @@ fn apply_component_theme(palette: &Palette, cx: &mut App) {
 }
 
 pub fn active(cx: &App) -> &'static Palette {
-    cx.try_global::<ActivePalette>()
-        .map_or(&DARK, |palette| palette.0)
+    cx.global::<ActivePalette>().0
 }

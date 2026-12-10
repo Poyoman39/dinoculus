@@ -20,7 +20,9 @@ use crate::attention::{
 };
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, Side, find_gap, get_line_position};
+use crate::diff::{
+    DiffLine, FileDiff, Hunk, LineKind, Side, expand_tabs, find_gap, get_line_position,
+};
 use crate::dim::Dimming;
 use crate::drafts::{
     DraftLine, DraftPosition, Drafts, find_drafts_path, find_viewed_path, read_drafts, read_viewed,
@@ -894,7 +896,9 @@ impl ReviewView {
             .arg(location)
             .spawn()
         {
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+            }
             Err(error) => {
                 self.error = Some(format!("cannot run {}: {error}", get_settings().editor).into())
             }
@@ -1068,11 +1072,10 @@ impl ReviewView {
     }
 
     pub fn start_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(command) = get_settings()
-            .attention_command
-            .as_deref()
-            .filter(|_| self.attention_started.is_none())
-        else {
+        if self.attention_started.is_some() {
+            return;
+        }
+        let Some(command) = get_settings().attention_command.as_deref() else {
             return;
         };
         self.attention_started = Some(Instant::now());
@@ -1632,7 +1635,7 @@ fn spawn_highlighting(
 fn read_source(path: Option<&Path>) -> Option<String> {
     std::fs::read_to_string(path?)
         .ok()
-        .map(|content| content.replace('\t', "    "))
+        .map(|content| expand_tabs(&content))
 }
 
 fn split_gap(

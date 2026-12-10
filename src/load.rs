@@ -132,9 +132,11 @@ fn unexpected_load_output(error: serde_json::Error) -> String {
 
 fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
     let version = output.version.unwrap_or(LOAD_FORMAT);
-    (version <= LOAD_FORMAT)
-        .then_some(())
-        .ok_or_else(|| format!("load format {version} is newer than this dinoculus, update it"))?;
+    if version > LOAD_FORMAT {
+        return Err(format!(
+            "load format {version} is newer than this dinoculus, update it"
+        ));
+    }
     let files: Arc<[FileDiff]> = parse_diff(&output.diff).into();
     let previews = pair_files(&files, &output.images).collect();
     let sources = pair_files(&files, &output.sources).collect();

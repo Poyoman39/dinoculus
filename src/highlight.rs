@@ -87,7 +87,10 @@ impl Highlighter {
                 .iter()
                 .flat_map(|hunk| &hunk.lines)
                 .all(|line| line.text.len() <= MAX_LINE_LENGTH);
-        let syntax = fits.then(|| self.find_syntax(file)).flatten()?;
+        if !fits {
+            return None;
+        }
+        let syntax = self.find_syntax(file)?;
         let old_lines = old.and_then(|content| self.highlight_source(syntax, content));
         let new_lines = new.and_then(|content| self.highlight_source(syntax, content));
         let hunks = file
@@ -127,19 +130,19 @@ impl Highlighter {
     fn highlight_source(&self, syntax: &SyntaxReference, content: &str) -> Option<Vec<LineSpans>> {
         let fits = content.lines().count() <= MAX_LINES
             && content.lines().all(|line| line.len() <= MAX_LINE_LENGTH);
+        if !fits {
+            return None;
+        }
         let mut side = HighlightLines::new(syntax, &self.theme);
-        fits.then(|| {
-            content
-                .lines()
-                .map(|line| {
-                    let text = format!("{line}\n");
-                    side.highlight_line(&text, &self.syntaxes)
-                        .ok()
-                        .map(|pieces| collect_spans(&pieces, line.len()))
-                })
-                .collect()
-        })
-        .flatten()
+        content
+            .lines()
+            .map(|line| {
+                let text = format!("{line}\n");
+                side.highlight_line(&text, &self.syntaxes)
+                    .ok()
+                    .map(|pieces| collect_spans(&pieces, line.len()))
+            })
+            .collect()
     }
 
     fn highlight_hunk(

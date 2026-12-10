@@ -36,9 +36,10 @@ pub fn find_matches(
     } else {
         pattern
     };
-    let regex = &RegexBuilder::new(&bounded)
+    let regex = RegexBuilder::new(&bounded)
         .case_insensitive(!options.contains(&SearchOption::CaseSensitive))
         .build()?;
+    let regex = &regex;
     Ok(files
         .iter()
         .enumerate()

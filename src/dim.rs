@@ -106,9 +106,9 @@ impl ReviewView {
         let accent = self.review.mode.colors(palette).accent;
         let (_, name, knob_left) = DIM_MODES[self.dimming.mode as usize];
         let track = match self.dimming.mode {
-            DimMode::Off => rgba(palette.button_divider << 8 | 0xff),
+            DimMode::Off => rgb(palette.button_divider),
             DimMode::CommentedFiles => rgba(accent << 8 | 0x80),
-            DimMode::AllFiles => rgba(accent << 8 | 0xff),
+            DimMode::AllFiles => rgb(accent),
         };
         div()
             .absolute()

@@ -93,6 +93,10 @@ pub fn find_old_line(hunks: &[Hunk], gap: usize, line: u32) -> Option<u32> {
     }
 }
 
+pub fn expand_tabs(text: &str) -> String {
+    text.replace('\t', "    ")
+}
+
 fn parse_file(chunk: &str) -> FileDiff {
     let (header, hunks) = chunk
         .split_once("\n@@ ")
@@ -162,7 +166,7 @@ fn parse_hunk(text: &str) -> Hunk {
                     kind,
                     old: (kind != LineKind::Added).then_some(*old),
                     new: (kind != LineKind::Removed).then_some(*new),
-                    text: content.replace('\t', "    ").into(),
+                    text: expand_tabs(content).into(),
                     changes: Vec::new(),
                 };
                 *old += u32::from(kind != LineKind::Added);

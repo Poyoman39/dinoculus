@@ -31,9 +31,13 @@ pub enum AttentionLevel {
 
 impl AttentionLevel {
     fn from_score(score: f32) -> Option<Self> {
-        (score >= 0.7)
-            .then_some(Self::High)
-            .or_else(|| (score >= 0.4).then_some(Self::Medium))
+        if score >= 0.7 {
+            Some(Self::High)
+        } else if score >= 0.4 {
+            Some(Self::Medium)
+        } else {
+            None
+        }
     }
 
     fn get_opacity(self) -> f32 {

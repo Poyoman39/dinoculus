@@ -91,11 +91,11 @@ impl ReviewView {
     }
 
     pub fn select_next_match(&mut self, cx: &mut Context<Self>) {
-        self.step_match(1, cx);
+        self.step_match(true, cx);
     }
 
     pub fn select_previous_match(&mut self, cx: &mut Context<Self>) {
-        self.step_match(self.search.matches.len().saturating_sub(1), cx);
+        self.step_match(false, cx);
     }
 
     pub fn toggle_search_option(&mut self, option: SearchOption, cx: &mut Context<Self>) {
@@ -140,12 +140,17 @@ impl ReviewView {
         self.reveal_current_match(cx);
     }
 
-    fn step_match(&mut self, steps: usize, cx: &mut Context<Self>) {
+    fn step_match(&mut self, forward: bool, cx: &mut Context<Self>) {
         let count = self.search.matches.len();
-        if count > 0 {
-            self.search.current = (self.search.current + steps) % count;
-            self.reveal_current_match(cx);
+        if count == 0 {
+            return;
         }
+        self.search.current = if forward {
+            (self.search.current + 1) % count
+        } else {
+            (self.search.current + count - 1) % count
+        };
+        self.reveal_current_match(cx);
     }
 
     fn reveal_current_match(&mut self, cx: &mut Context<Self>) {

@@ -94,7 +94,10 @@ impl ReviewView {
     }
 
     pub fn comment_cursor_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(anchor) = self.cursor.filter(|_| self.cursor_row().is_some()) {
+        if self.cursor_row().is_none() {
+            return;
+        }
+        if let Some(anchor) = self.cursor {
             self.open_editor(anchor, window, cx);
         }
     }

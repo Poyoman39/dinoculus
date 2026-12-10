@@ -60,7 +60,11 @@ impl FrameTrace {
             key: Cell::new(None),
             keys: Cell::new(0),
             key_to_render: Cell::new(None),
-            file: (value != "1").then(|| open_trace_file(&value)).flatten(),
+            file: if value == "1" {
+                None
+            } else {
+                open_trace_file(&value)
+            },
             sections: Default::default(),
             row_mark: Cell::new(None),
             slowest_row: Cell::new(None),
@@ -165,7 +169,9 @@ impl FrameTrace {
             key.unwrap_or_default(),
         );
         match self.file.as_ref() {
-            Some(mut file) => drop(file.write_all(line.as_bytes())),
+            Some(mut file) => {
+                file.write_all(line.as_bytes()).ok();
+            }
             None => eprint!("{line}"),
         }
     }
