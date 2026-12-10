@@ -978,7 +978,6 @@ impl Render for ReviewView {
                         self.render_panel(palette, cx),
                     )),
             )
-            .child(self.render_dim_switch(palette, cx))
             .children(self.trace.clone().map(render_trace_probe))
             .children(self.render_submit_modal(palette, cx))
             .children(self.render_settings_modal(palette, cx))
