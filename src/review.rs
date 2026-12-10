@@ -1148,24 +1148,17 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self
-            .threads
-            .get(thread)
-            .map(|placed| placed.thread.id.clone())
-        else {
-            return;
-        };
+        let id = self.threads[thread].thread.id.clone();
         let body = self.replies.remove(&id).unwrap_or_default();
         let input = create_comment_input("Reply", &body, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
-        if let Some(placed) = self.threads.get_mut(thread) {
-            let slot = if inline {
-                &mut placed.inline_reply
-            } else {
-                &mut placed.reply
-            };
-            *slot = input;
-        }
+        let placed = &mut self.threads[thread];
+        let slot = if inline {
+            &mut placed.inline_reply
+        } else {
+            &mut placed.reply
+        };
+        *slot = input;
         self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();

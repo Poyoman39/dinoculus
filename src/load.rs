@@ -59,7 +59,6 @@ struct LoadOutput {
     images: Vec<ImagePair>,
     #[serde(default)]
     sources: Vec<ImagePair>,
-    #[serde(default)]
     viewer: Option<String>,
     #[serde(default)]
     attention: Vec<Attention>,
@@ -202,9 +201,8 @@ mod tests {
     #[test]
     fn wraps_plain_diff_as_local_changes() {
         let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
-        let Ok(Loaded { review, .. }) = load_raw(diff, "change.patch") else {
-            panic!("plain diff did not load");
-        };
+        let Loaded { review, .. } =
+            load_raw(diff, "change.patch").expect("plain diff did not load");
         let paths: Vec<&str> = review.files.iter().map(|file| file.path.as_ref()).collect();
         assert_eq!(
             (review.title.as_str(), review.mode.label.as_str(), paths),
@@ -243,10 +241,8 @@ mod tests {
     { "path": "logo.png", "old": "/tmp/old/logo.png", "new": null }
   ]
 }"##;
-        let loaded = parse_load_output(text);
-        let Ok(Loaded { review, threads }) = loaded else {
-            panic!("load output did not parse");
-        };
+        let Loaded { review, threads } =
+            parse_load_output(text).expect("load output did not parse");
         assert_eq!(review.title, "#21815 Fix totals");
         assert_eq!(
             review.mode,

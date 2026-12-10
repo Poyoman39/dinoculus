@@ -46,11 +46,12 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let kind = self.rows.get(row).copied();
         if let Some(trace) = &self.trace {
-            trace.count_row(describe_row(self.rows.get(row).copied()));
+            trace.count_row(describe_row(kind));
         }
         let palette = theme::active(cx);
-        let element = match self.rows.get(row).copied() {
+        let element = match kind {
             Some(Row::File(file)) => {
                 self.render_file_header(file, get_header_top_padding(file), palette, cx)
             }
@@ -70,7 +71,7 @@ impl ReviewView {
             Some(Row::Editor) => self.render_editor(palette, cx),
             None => div().into_any_element(),
         };
-        self.wrap_dimmed_row(row, element, cx)
+        self.wrap_dimmed_row(row, kind, element, cx)
     }
 
     pub fn render_sticky_header(
@@ -121,7 +122,6 @@ impl ReviewView {
         let diff = &self.review.files[file];
         let collapsed = self.collapsed_files.contains(&diff.path);
         let viewed = self.viewed_files.contains(&diff.path);
-        let hover = palette.hover;
         div()
             .px(px(SCROLLBAR_GUTTER))
             .pt(px(top_padding))
@@ -151,7 +151,7 @@ impl ReviewView {
                             .rounded_md()
                             .cursor_pointer()
                             .text_color(rgb(palette.text_faint))
-                            .hover(move |style| style.bg(rgb(hover)))
+                            .hover(|style| style.bg(rgb(palette.hover)))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.toggle_file_collapsed(file, cx)
                             }))
@@ -337,10 +337,10 @@ impl ReviewView {
             .child(div().flex_none().w(px(MARKER_WIDTH)))
             .child(render_number(
                 find_old_line(&self.review.files[file].hunks, gap, line),
-                palette.transparent,
+                theme::TRANSPARENT,
                 palette,
             ))
-            .child(render_number(Some(line), palette.transparent, palette))
+            .child(render_number(Some(line), theme::TRANSPARENT, palette))
             .child(div().flex_none().w(px(SIGN_WIDTH)))
             .child(
                 div()
@@ -374,9 +374,9 @@ impl ReviewView {
                 "-",
             ),
             LineKind::Context => (
-                palette.transparent,
-                palette.transparent,
-                palette.transparent,
+                theme::TRANSPARENT,
+                theme::TRANSPARENT,
+                theme::TRANSPARENT,
                 " ",
             ),
         };
@@ -608,7 +608,6 @@ impl ReviewView {
             .map(|comment| comment.body.as_str())
             .unwrap_or_default();
         let accent = self.review.mode.colors(palette).accent;
-        let hover = palette.hover;
         render_note_row()
             .child(
                 div()
@@ -626,7 +625,7 @@ impl ReviewView {
                     .border_l_2()
                     .border_color(rgb(accent))
                     .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(hover)))
+                    .hover(|style| style.bg(rgb(palette.hover)))
                     .on_click(
                         cx.listener(move |view, _, window, cx| {
                             view.open_editor(anchor, window, cx)
@@ -678,10 +677,7 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(placed) = self.threads.get(thread) else {
-            return div().into_any_element();
-        };
-        let hover = palette.hover;
+        let placed = &self.threads[thread];
         render_note_row()
             .child(
                 div()
@@ -699,7 +695,7 @@ impl ReviewView {
                     .border_color(rgb(palette.github_mark))
                     .when(placed.thread.resolved, |block| block.opacity(0.55))
                     .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(hover)))
+                    .hover(|style| style.bg(rgb(palette.hover)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.reveal_card(PanelItem::Thread(thread), cx)
                     }))
@@ -862,7 +858,7 @@ fn get_header_top_padding(file: usize) -> f32 {
     }
 }
 
-fn render_note_row() -> gpui::Div {
+fn render_note_row() -> Div {
     div().pl(px(GUTTER_WIDTH)).pr_4().py_1()
 }
 
@@ -1029,7 +1025,7 @@ fn render_marker(
     id: &'static str,
     target: PanelItem,
     cx: &mut Context<ReviewView>,
-) -> gpui::Stateful<gpui::Div> {
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()

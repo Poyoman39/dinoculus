@@ -7,7 +7,7 @@ use crate::diff::FileStatus;
 use crate::review::ReviewView;
 use crate::rows::VIEWED_OPACITY;
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
-use crate::theme::Palette;
+use crate::theme::{self, Palette};
 use crate::tree::{TreeEntry, TreeRow, flatten_tree};
 
 pub const TREE_WIDTH: f32 = 252.;
@@ -60,10 +60,9 @@ impl ReviewView {
             .px_1p5()
             .rounded_lg()
             .border_1()
-            .border_color(rgba(palette.transparent))
+            .border_color(rgba(theme::TRANSPARENT))
             .cursor_pointer()
             .children((0..row.depth).map(|_| render_indent_guide(palette)));
-        let text = palette.text;
         match row.entry {
             TreeEntry::Folder {
                 name,
@@ -75,7 +74,7 @@ impl ReviewView {
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(palette.text_muted))
-                    .hover(move |style| style.text_color(rgb(text)))
+                    .hover(|style| style.text_color(rgb(palette.text)))
                     .on_click(
                         cx.listener(move |view, _, _, cx| view.toggle_folder(&folder_path, cx)),
                     )
@@ -100,7 +99,6 @@ impl ReviewView {
             }
             TreeEntry::File { name, file } => {
                 let diff = &self.review.files[file];
-                let pill_hover = palette.pill_hover;
                 let viewed = self.viewed_files.contains(&diff.path);
                 base.h(px(FILE_ROW_HEIGHT))
                     .text_size(px(13.))
@@ -110,7 +108,7 @@ impl ReviewView {
                             row.bg(rgb(palette.pill_selected))
                                 .border_color(rgb(palette.pill_border))
                         } else {
-                            row.hover(move |style| style.bg(rgb(pill_hover)))
+                            row.hover(|style| style.bg(rgb(palette.pill_hover)))
                         }
                     })
                     .on_click(cx.listener(move |view, _, _, cx| view.reveal_file(file, cx)))
@@ -170,7 +168,6 @@ pub fn render_sidebar_toggle(
     } else {
         palette.text_faint
     };
-    let hover = palette.hover;
     div()
         .id("sidebar-toggle")
         .flex_none()
@@ -178,7 +175,7 @@ pub fn render_sidebar_toggle(
         .mr_1()
         .rounded_md()
         .cursor_pointer()
-        .hover(move |style| style.bg(rgb(hover)))
+        .hover(|style| style.bg(rgb(palette.hover)))
         .on_click(cx.listener(|view, _, _, cx| {
             cx.stop_propagation();
             view.toggle_tree(cx);

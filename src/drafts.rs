@@ -22,7 +22,6 @@ pub struct DraftLine {
     pub path: String,
     pub side: Side,
     pub line: u32,
-    #[serde(default)]
     pub start: Option<DraftPosition>,
     pub body: String,
 }

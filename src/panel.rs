@@ -130,16 +130,12 @@ impl ReviewView {
             PanelItem::Comment(anchor) => self.render_comment_card(index, anchor, palette, cx),
             PanelItem::ThreadsHeader => self.render_threads_header(palette, cx),
             PanelItem::ThreadsNote => render_note("No review threads".into(), palette),
-            PanelItem::ThreadGroup(thread) => self
-                .threads
-                .get(thread)
-                .map(|placed| render_group(placed.thread.path.clone().into(), palette))
-                .unwrap_or_else(|| div().into_any_element()),
-            PanelItem::Thread(thread) => self
-                .threads
-                .get(thread)
-                .map(|placed| self.render_thread_card(index, thread, placed, palette, cx))
-                .unwrap_or_else(|| div().into_any_element()),
+            PanelItem::ThreadGroup(thread) => {
+                render_group(self.threads[thread].thread.path.clone().into(), palette)
+            }
+            PanelItem::Thread(thread) => {
+                self.render_thread_card(index, thread, &self.threads[thread], palette, cx)
+            }
         }
     }
 
@@ -151,26 +147,20 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let line = self.diff_line(anchor);
-        let comment = self.comments.get(&anchor);
-        let quote = comment
-            .map(|comment| {
-                self.slice_lines(comment.start, anchor)
-                    .iter()
-                    .map(|line| line.text.trim())
-                    .collect::<Vec<&str>>()
-                    .join("\n")
-            })
-            .unwrap_or_default();
+        let comment = &self.comments[&anchor];
+        let quote = self
+            .slice_lines(comment.start, anchor)
+            .iter()
+            .map(|line| line.text.trim())
+            .collect::<Vec<&str>>()
+            .join("\n");
         let quote = quote.trim();
-        let body = comment
-            .map(|comment| comment.body.as_str())
-            .unwrap_or_default();
-        let hover = palette.hover;
+        let body = comment.body.as_str();
         render_card(("comment-card", index), palette)
             .border_l_2()
             .border_color(rgb(self.review.mode.colors(palette).accent))
             .cursor_pointer()
-            .hover(move |style| style.bg(rgb(hover)))
+            .hover(|style| style.bg(rgb(palette.hover)))
             .on_click(cx.listener(move |view, _, _, cx| view.reveal_line(anchor, cx)))
             .child(render_location(
                 format_location(&self.review.files[anchor.file].path, line),
@@ -263,7 +253,6 @@ impl ReviewView {
             .map(|line| format!("{}:{line}", placed.thread.path))
             .unwrap_or_else(|| placed.thread.path.clone());
         let anchor = placed.anchor;
-        let accent = palette.accent;
         render_card(("thread-card", index), palette)
             .child(
                 div()
@@ -285,7 +274,7 @@ impl ReviewView {
                     })
                     .when_some(anchor, |row, anchor| {
                         row.cursor_pointer()
-                            .hover(move |style| style.text_color(rgb(accent)))
+                            .hover(|style| style.text_color(rgb(palette.accent)))
                             .on_click(
                                 cx.listener(move |view, _, _, cx| view.reveal_line(anchor, cx)),
                             )
@@ -397,43 +386,39 @@ impl ReviewView {
             .flex_none()
             .p_2()
             .flex()
-            .flex_col()
+            .items_center()
             .gap_2()
             .border_t_1()
             .border_color(rgb(palette.border_muted))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.))
+                    .truncate()
+                    .children(
+                        self.error
+                            .clone()
+                            .map(|text| div().text_color(rgb(palette.removed_text)).child(text)),
+                    ),
+            )
+            .child(
+                render_button("submit", ButtonSize::Regular, enabled, palette)
+                    .when(enabled, |button| {
+                        button.on_click(
+                            cx.listener(|view, _, window, cx| view.open_submit_modal(window, cx)),
+                        )
+                    })
+                    .child(div().size(px(7.)).rounded_full().bg(rgb(colors.accent)))
+                    .child(label)
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.))
-                            .truncate()
-                            .children(self.error.clone().map(|text| {
-                                div().text_color(rgb(palette.removed_text)).child(text)
-                            })),
-                    )
-                    .child(
-                        render_button("submit", ButtonSize::Regular, enabled, palette)
-                            .when(enabled, |button| {
-                                button.on_click(cx.listener(|view, _, window, cx| {
-                                    view.open_submit_modal(window, cx)
-                                }))
-                            })
-                            .child(div().size(px(7.)).rounded_full().bg(rgb(colors.accent)))
-                            .child(label)
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .rounded_full()
-                                    .bg(rgba(colors.tint))
-                                    .text_color(rgb(colors.accent))
-                                    .text_size(px(11.))
-                                    .child(count.to_string()),
-                            ),
+                            .px_1p5()
+                            .rounded_full()
+                            .bg(rgba(colors.tint))
+                            .text_color(rgb(colors.accent))
+                            .text_size(px(11.))
+                            .child(count.to_string()),
                     ),
             )
     }

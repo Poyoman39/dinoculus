@@ -21,7 +21,6 @@ pub fn render_button(
         ButtonSize::Regular => (28., 14., 12.5),
         ButtonSize::Small => (24., 10., 11.),
     };
-    let hover = palette.button_hover;
     div()
         .id(id)
         .flex_none()
@@ -39,7 +38,7 @@ pub fn render_button(
                 button
                     .text_color(rgb(palette.button_text))
                     .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(hover)))
+                    .hover(|style| style.bg(rgb(palette.button_hover)))
             } else {
                 button.text_color(rgb(palette.text_faint))
             }
@@ -70,9 +69,7 @@ pub fn render_segmented(
     segments: Vec<Segment>,
     palette: &Palette,
 ) -> impl IntoElement {
-    let divider = palette.button_divider;
     let count = segments.len();
-    let hover = palette.button_hover;
     div()
         .flex_none()
         .flex()
@@ -98,7 +95,9 @@ pub fn render_segmented(
                         .cursor_pointer()
                         .map(|button| {
                             if segment.selected {
-                                button.bg(rgb(hover)).text_color(rgb(palette.button_text))
+                                button
+                                    .bg(rgb(palette.button_hover))
+                                    .text_color(rgb(palette.button_text))
                             } else {
                                 button
                                     .text_color(rgb(palette.text_muted))
@@ -114,7 +113,7 @@ pub fn render_segmented(
                             .w(px(1.))
                             .h(px(14.))
                             .mx(px(2.))
-                            .bg(rgb(divider))
+                            .bg(rgb(palette.button_divider))
                             .into_any_element()
                     });
                     std::iter::once(button).chain(separator)

@@ -49,10 +49,10 @@ impl ReviewView {
     pub fn wrap_dimmed_row(
         &self,
         row: usize,
+        kind: Option<Row>,
         element: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let kind = self.rows.get(row).copied();
         let file = get_revealing_file(kind);
         let is_code = matches!(
             kind,

@@ -21,7 +21,7 @@ impl Mode {
     pub fn colors(&self, palette: &Palette) -> ModeColors {
         match self.accent.as_str() {
             "green" => ModeColors {
-                accent: palette.green_accent,
+                accent: palette.added_text,
                 tint: palette.green_tint,
             },
             _ => ModeColors {

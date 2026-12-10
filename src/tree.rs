@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
 
-#[derive(Debug, PartialEq)]
 pub enum TreeNode {
     Folder {
         name: String,
@@ -13,13 +12,11 @@ pub enum TreeNode {
     },
 }
 
-#[derive(Debug, PartialEq)]
 pub struct TreeRow<'a> {
     pub depth: usize,
     pub entry: TreeEntry<'a>,
 }
 
-#[derive(Debug, PartialEq)]
 pub enum TreeEntry<'a> {
     Folder {
         name: &'a str,
