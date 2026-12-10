@@ -130,6 +130,7 @@ impl ReviewView {
             .pb_1()
             .child(
                 div()
+                    .id(("collapse-file", file))
                     .flex()
                     .items_center()
                     .gap_2()
@@ -141,9 +142,12 @@ impl ReviewView {
                     .border_1()
                     .border_color(rgb(palette.border_muted))
                     .text_size(px(12.))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.toggle_file_collapsed(file, cx)
+                    }))
                     .child(
                         div()
-                            .id(("collapse-file", file))
                             .flex_none()
                             .w(px(20.))
                             .h(px(20.))
@@ -151,12 +155,8 @@ impl ReviewView {
                             .items_center()
                             .justify_center()
                             .rounded_md()
-                            .cursor_pointer()
                             .text_color(rgb(palette.text_faint))
                             .hover(move |style| style.bg(rgb(hover)))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.toggle_file_collapsed(file, cx)
-                            }))
                             .child(if collapsed { "▸" } else { "▾" }),
                     )
                     .child(
@@ -972,7 +972,10 @@ fn render_viewed_toggle(
         palette.text_faint
     };
     render_button(("viewed-file", file), ButtonSize::Small, true, palette)
-        .on_click(cx.listener(move |view, _, _, cx| view.toggle_file_viewed(file, cx)))
+        .on_click(cx.listener(move |view, _, _, cx| {
+            cx.stop_propagation();
+            view.toggle_file_viewed(file, cx)
+        }))
         .child(
             div()
                 .size(px(12.))
