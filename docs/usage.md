@@ -74,6 +74,8 @@ command = 'omp -p --no-session "$(cat)"'
 auto = false
 ```
 
+`Cmd+,`, dinoculus > Settings… in the menu bar, or the "Settings" pill at the right of the title strip opens a settings window to change editor command, attention command, and run attention after each load. Save writes the user file (created if missing, other keys preserved, comments dropped) and applies at once without restart; it never writes the repo file. A field set by an environment variable shows "Overridden by <VAR>", since that variable wins over the file.
+
 `attention.auto = true` runs the attention command after each load. A missing file is skipped and unknown keys are ignored. An invalid file prints `dinoculus: <path>: <error>` on stderr and exits 1 before any window opens.
 
 A repo `.dinoculus/config.toml` can set an attention command, which then runs when you trigger the analysis, so it is ignored until you trust it: `dinoculus trust` (needs a terminal) prints the file and asks `Trust it? [y/N]`. Until then, and again whenever the file changes, dinoculus prints `dinoculus: <path> is not trusted, run 'dinoculus trust'` on stderr and opens without the repo layer.

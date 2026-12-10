@@ -31,9 +31,9 @@ use crate::highlight::{FileSpans, Highlighter, LineSpans};
 use crate::load::{Loaded, Preview, Review, Side, Thread, load_review};
 use crate::panel::PANEL_WIDTH;
 use crate::review_keys::{
-    self, CommentLine, Copy, CycleDim, OpenSubmit, SelectNextFile, SelectNextHunk, SelectNextLine,
-    SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine, StartAttention, Step, ToggleViewed,
-    line_anchor,
+    self, CloseSettings, CommentLine, Copy, CycleDim, OpenSettings, OpenSubmit, SelectNextFile,
+    SelectNextHunk, SelectNextLine, SelectPreviousFile, SelectPreviousHunk, SelectPreviousLine,
+    StartAttention, Step, ToggleViewed, line_anchor,
 };
 use crate::rows::PULSE_DURATION;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar, render_scrollbar_marks};
@@ -43,6 +43,7 @@ use crate::search_bar::{
     ToggleWholeWord,
 };
 use crate::settings::get_settings;
+use crate::settings_modal::SettingsModal;
 use crate::sidebar::{TREE_WIDTH, render_sidebar_toggle};
 use crate::submit::{DraftComment, DraftReply, build_submission};
 use crate::theme::{self, Palette};
@@ -193,6 +194,7 @@ pub struct ReviewView {
     selection: Option<Selection>,
     text_selection: Option<TextSelection>,
     pub submit_modal: Option<SubmitModal>,
+    pub settings_modal: Option<SettingsModal>,
     pub flash: Option<LineRef>,
     pub flash_count: usize,
     flash_task: Option<Task<()>>,
@@ -320,6 +322,7 @@ impl ReviewView {
             selection: None,
             text_selection: None,
             submit_modal: None,
+            settings_modal: None,
             flash: None,
             flash_count: 0,
             flash_task: None,
@@ -1141,7 +1144,7 @@ impl ReviewView {
     pub fn start_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(command) = get_settings()
             .attention_command
-            .as_deref()
+            .clone()
             .filter(|_| self.attention_started.is_none())
         else {
             return;
@@ -1151,7 +1154,7 @@ impl ReviewView {
         cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { run_attention(command, &files) })
+                .spawn(async move { run_attention(&command, &files) })
                 .await;
             view.update(cx, |view, cx| view.finish_attention(result, cx))
                 .ok();
@@ -1920,6 +1923,7 @@ impl Render for ReviewView {
         );
         let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
         let search_marks = render_scrollbar_marks(self.build_search_marks(palette));
+        let modals_closed = self.submit_modal.is_none() && self.settings_modal.is_none();
         div()
             .relative()
             .size_full()
@@ -1935,7 +1939,7 @@ impl Render for ReviewView {
             .key_context(review_keys::KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .when(self.submit_modal.is_none(), |root| {
+            .when(modals_closed, |root| {
                 root.on_action(
                     cx.listener(|view, _: &OpenSearch, window, cx| view.open_search(window, cx)),
                 )
@@ -1986,6 +1990,14 @@ impl Render for ReviewView {
                     view.start_attention(window, cx)
                 }))
                 .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selected_text(cx)))
+                .on_action(cx.listener(|view, _: &OpenSettings, window, cx| {
+                    view.open_settings_modal(window, cx)
+                }))
+            })
+            .when(self.settings_modal.is_some(), |root| {
+                root.on_action(
+                    cx.listener(|view, _: &CloseSettings, _, cx| view.close_settings_modal(cx)),
+                )
             })
             .on_mouse_up(
                 MouseButton::Left,
@@ -2054,6 +2066,7 @@ impl Render for ReviewView {
             .child(self.render_dim_switch(palette, cx))
             .children(self.trace.clone().map(render_trace_probe))
             .children(self.render_submit_modal(palette, cx))
+            .children(self.render_settings_modal(palette, cx))
     }
 }
 
@@ -2155,6 +2168,16 @@ impl ReviewView {
                 div()
                     .text_color(rgb(palette.removed_text))
                     .child(format!("−{removed}")),
+            )
+            .child(
+                render_pill(palette)
+                    .id("settings")
+                    .cursor_pointer()
+                    .hover(|style| style.border_color(rgb(palette.accent)))
+                    .on_click(
+                        cx.listener(|view, _, window, cx| view.open_settings_modal(window, cx)),
+                    )
+                    .child("Settings"),
             )
     }
 
