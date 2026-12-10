@@ -673,7 +673,11 @@ impl ReviewView {
                 .or_else(|| file_rows.get(&found.anchor.file))
                 .copied()
         };
-        let current_row = self.search.matches.get(self.search.current).and_then(find_row);
+        let current_row = self
+            .search
+            .matches
+            .get(self.search.current)
+            .and_then(find_row);
         let other_rows: BTreeSet<usize> = self
             .search
             .matches
@@ -1091,7 +1095,8 @@ impl ReviewView {
                 .background_executor()
                 .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
                 .await;
-            view.update(cx, |view, cx| view.finish_submit(result, sent, cx)).ok();
+            view.update(cx, |view, cx| view.finish_submit(result, sent, cx))
+                .ok();
         })
         .detach();
         cx.notify();
