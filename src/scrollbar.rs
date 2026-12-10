@@ -1,10 +1,11 @@
 use std::cell::Cell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Context, IntoElement, ListState, MouseButton, Pixels, RenderOnce,
-    ScrollHandle, Styled, Task, Window, div, point, prelude::*, px, rgba,
+    ScrollHandle, Styled, Task, Window, div, point, prelude::*, px, relative, rgba,
 };
 
 const INSET: f32 = 4.;
@@ -214,6 +215,25 @@ pub fn render_scrollbar(
         }
         .into_any_element(),
     )
+}
+
+pub fn render_scrollbar_marks(marks: Vec<(Range<f32>, u32)>) -> impl IntoElement {
+    div()
+        .absolute()
+        .top(px(INSET))
+        .bottom(px(INSET))
+        .right(px(SCROLLBAR_GAP))
+        .w(px(WIDTH))
+        .children(marks.into_iter().map(|(span, color)| {
+            div()
+                .absolute()
+                .left_0()
+                .w_full()
+                .top(relative(span.start))
+                .h(relative(span.end - span.start))
+                .min_h(px(2.))
+                .bg(rgba(color))
+        }))
 }
 
 fn measure_thumb(metrics: &ScrollMetrics) -> Option<Thumb> {

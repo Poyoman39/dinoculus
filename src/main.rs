@@ -1,3 +1,4 @@
+mod attention;
 mod badge;
 mod button;
 mod command;
@@ -18,6 +19,7 @@ mod rows;
 mod scrollbar;
 mod search;
 mod search_bar;
+mod settings;
 mod sidebar;
 mod submit;
 mod theme;
@@ -41,7 +43,7 @@ use gpui::{
 };
 use gpui_component::Root;
 
-use crate::command::run_shell;
+use crate::command::{TIMEOUT, run_shell};
 use crate::load::{Loaded, load_raw, load_review, local_changes_load};
 use crate::loading::LoadingView;
 use crate::review::{Commands, ReviewView};
@@ -82,6 +84,8 @@ enum Command {
     },
     #[command(about = "Print the local git diff as load JSON")]
     GitDiff,
+    #[command(about = "Trust this repo's .dinoculus/config.toml")]
+    Trust,
 }
 
 enum Source {
@@ -96,6 +100,7 @@ fn main() -> ExitCode {
         Some(Command::Update { background: true }) => update::run_background(),
         Some(Command::Update { background: false }) => update::run_foreground(),
         Some(Command::GitDiff) => print_git_diff_load(),
+        Some(Command::Trust) => settings::run_trust(),
         None => open_review(cli.load, cli.submit, cli.file),
     }
 }
@@ -114,6 +119,10 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
                 )
                 .exit()
         });
+    if let Err(error) = settings::check_settings() {
+        eprintln!("dinoculus: {error}");
+        return ExitCode::FAILURE;
+    }
     update::start_at_launch();
     let failed = Rc::new(Cell::new(false));
     let failed_flag = failed.clone();
@@ -155,7 +164,7 @@ fn file_title(path: &Path) -> String {
 }
 
 fn default_load_command() -> Option<String> {
-    run_shell("git rev-parse --is-inside-work-tree", None)
+    run_shell("git rev-parse --is-inside-work-tree", None, Some(TIMEOUT))
         .ok()
         .filter(|inside| inside.trim() == "true")?;
     let executable = env::current_exe().ok()?;
@@ -164,9 +173,15 @@ fn default_load_command() -> Option<String> {
 }
 
 fn print_git_diff_load() -> ExitCode {
-    let loaded = run_shell("git rev-parse --show-toplevel", None).and_then(|toplevel| {
-        run_shell("git diff HEAD --no-color --no-ext-diff", None).map(|diff| (toplevel, diff))
-    });
+    let loaded =
+        run_shell("git rev-parse --show-toplevel", None, Some(TIMEOUT)).and_then(|toplevel| {
+            run_shell(
+                "git diff HEAD --no-color --no-ext-diff",
+                None,
+                Some(TIMEOUT),
+            )
+            .map(|diff| (toplevel, diff))
+        });
     match loaded {
         Ok((toplevel, diff)) => {
             println!(

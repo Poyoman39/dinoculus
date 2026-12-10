@@ -15,6 +15,7 @@ actions!(
         ToggleViewed,
         OpenSubmit,
         CycleDim,
+        StartAttention,
     ]
 );
 
@@ -36,6 +37,7 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("v", ToggleViewed, Some(BINDING_CONTEXT)),
         KeyBinding::new("d", CycleDim, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-enter", OpenSubmit, Some(BINDING_CONTEXT)),
+        KeyBinding::new("a", StartAttention, Some(BINDING_CONTEXT)),
     ]);
 }
 

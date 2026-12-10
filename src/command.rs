@@ -4,9 +4,13 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-const TIMEOUT: Duration = Duration::from_secs(60);
+pub const TIMEOUT: Duration = Duration::from_secs(60);
 
-pub fn run_shell(command: &str, input: Option<&str>) -> Result<String, String> {
+pub fn run_shell(
+    command: &str,
+    input: Option<&str>,
+    timeout: Option<Duration>,
+) -> Result<String, String> {
     let mut child = Command::new("sh")
         .arg("-c")
         .arg(command)
@@ -29,24 +33,31 @@ pub fn run_shell(command: &str, input: Option<&str>) -> Result<String, String> {
         }
         sender.send(child.wait_with_output()).ok()
     });
-    match receiver.recv_timeout(TIMEOUT) {
-        Ok(Ok(output)) if output.status.success() => {
+    let received = match timeout {
+        Some(limit) => receiver.recv_timeout(limit).ok(),
+        None => receiver.recv().ok(),
+    };
+    match received {
+        Some(Ok(output)) if output.status.success() => {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         }
-        Ok(Ok(output)) => Err(
+        Some(Ok(output)) => Err(
             first_line(&String::from_utf8_lossy(&output.stderr)).map_or_else(
                 || format!("command failed ({})", output.status),
                 str::to_string,
             ),
         ),
-        Ok(Err(error)) => Err(format!("command failed: {error}")),
-        Err(_) => {
+        Some(Err(error)) => Err(format!("command failed: {error}")),
+        None => {
             Command::new("kill")
                 .arg("-9")
                 .arg(pid.to_string())
                 .status()
                 .ok();
-            Err(format!("command timed out after {}s", TIMEOUT.as_secs()))
+            Err(format!(
+                "command timed out after {}s",
+                timeout.unwrap_or_default().as_secs()
+            ))
         }
     }
 }
