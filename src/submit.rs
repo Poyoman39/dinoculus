@@ -18,6 +18,7 @@ pub fn build_submission<'a>(
     body: Option<&str>,
     comments: impl IntoIterator<Item = DraftComment<'a>>,
     replies: impl IntoIterator<Item = DraftReply<'a>>,
+    resolve: impl IntoIterator<Item = &'a str>,
 ) -> Value {
     json!({
         "event": event,
@@ -27,6 +28,7 @@ pub fn build_submission<'a>(
             .into_iter()
             .map(|reply| json!({ "thread": reply.thread, "body": reply.body }))
             .collect::<Vec<Value>>(),
+        "resolve": resolve.into_iter().collect::<Vec<&str>>(),
     })
 }
 
@@ -136,6 +138,7 @@ mod tests {
                 thread: "PRRT_xxx",
                 body: "Fixed in abc123",
             }],
+            ["PRRT_yyy"],
         );
         assert_eq!(
             submission,
@@ -150,6 +153,7 @@ mod tests {
                 "replies": [
                     { "thread": "PRRT_xxx", "body": "Fixed in abc123" },
                 ],
+                "resolve": ["PRRT_yyy"],
             })
         );
     }

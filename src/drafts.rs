@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -13,6 +13,8 @@ pub struct Drafts {
     pub comments: Vec<DraftLine>,
     pub replies: BTreeMap<String, String>,
     pub reply_boxes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub resolves: BTreeSet<String>,
     pub editor: Option<DraftLine>,
     pub message: Option<String>,
 }

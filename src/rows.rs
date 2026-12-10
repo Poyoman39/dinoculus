@@ -699,29 +699,39 @@ impl ReviewView {
                     .bg(rgb(palette.surface))
                     .border_l_2()
                     .border_color(rgb(palette.github_mark))
-                    .when(placed.thread.resolved, |block| block.opacity(0.55))
                     .cursor_pointer()
                     .hover(move |style| style.bg(rgb(hover)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.reveal_card(PanelItem::Thread(thread), cx)
                     }))
                     .children(self.render_pulse(placed.anchor, palette))
-                    .children(placed.thread.comments.iter().map(|comment| {
+                    .child(
                         div()
                             .flex()
-                            .gap_2()
-                            .text_size(px(12.))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(comment.author.clone()),
+                            .flex_col()
+                            .gap_1()
+                            .when(
+                                placed.thread.resolved
+                                    || self.resolves.contains(&placed.thread.id),
+                                |comments| comments.opacity(0.55),
                             )
-                            .child(render_comment_body(
-                                &comment.body,
-                                div().flex_1().min_w_0().text_color(rgb(palette.text_muted)),
-                            ))
-                    }))
+                            .children(placed.thread.comments.iter().map(|comment| {
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .text_size(px(12.))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(comment.author.clone()),
+                                    )
+                                    .child(render_comment_body(
+                                        &comment.body,
+                                        div().flex_1().min_w_0().text_color(rgb(palette.text_muted)),
+                                    ))
+                            })),
+                    )
                     .child(
                         div()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
