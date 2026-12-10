@@ -492,7 +492,7 @@ impl ReviewView {
                                 .rounded_lg()
                                 .bg(rgb(palette.surface))
                                 .child(render_comment_input(
-                                    &modal.input,
+                                    modal,
                                     |view, window, cx| view.submit(window, cx),
                                     |view, _, cx| view.close_submit_modal(cx),
                                     cx,

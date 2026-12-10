@@ -166,7 +166,6 @@ pub struct Editor {
     pub anchor: LineRef,
     pub input: Entity<InputState>,
     pub badge: Option<Badge>,
-    _subscription: Subscription,
 }
 
 pub struct PlacedThread {
@@ -175,11 +174,6 @@ pub struct PlacedThread {
     pub anchor: Option<LineRef>,
     pub reply: Entity<InputState>,
     pub inline_reply: Entity<InputState>,
-}
-
-pub struct SubmitModal {
-    pub input: Entity<InputState>,
-    _subscription: Subscription,
 }
 
 pub struct ReviewView {
@@ -191,7 +185,7 @@ pub struct ReviewView {
     pub editor: Option<Editor>,
     selection: Option<Selection>,
     text_selection: Option<TextSelection>,
-    pub submit_modal: Option<SubmitModal>,
+    pub submit_modal: Option<Entity<InputState>>,
     pub flash: Option<LineRef>,
     pub flash_count: usize,
     flash_task: Option<Task<()>>,
@@ -250,8 +244,8 @@ impl ReviewView {
                 (
                     id.clone(),
                     (
-                        create_reply_input(text, window, cx),
-                        create_reply_input("", window, cx),
+                        create_comment_input("Reply", text, window, cx),
+                        create_comment_input("Reply", "", window, cx),
                     ),
                 )
             })
@@ -409,7 +403,7 @@ impl ReviewView {
             message: self
                 .submit_modal
                 .as_ref()
-                .map(|modal| modal.input.read(cx).text().to_string()),
+                .map(|modal| modal.read(cx).text().to_string()),
         };
         write_drafts(path, &drafts);
     }
@@ -919,18 +913,12 @@ impl ReviewView {
         let (badge, text) =
             parse_badge(existing).map_or((None, existing), |(badge, rest)| (Some(badge), rest));
         let input = create_comment_input("Leave a comment", text, window, cx);
-        let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                view.save_drafts(cx);
-            }
-        });
         window.focus(&input.read(cx).focus_handle(cx));
         self.editor = Some(Editor {
             start,
             anchor,
             input,
             badge,
-            _subscription: subscription,
         });
         self.sync_rows();
         self.pending_reveal = self.rows.iter().position(|row| *row == Row::Editor);
@@ -1017,16 +1005,8 @@ impl ReviewView {
             return;
         }
         let input = create_comment_input("Leave a comment (optional)", message, window, cx);
-        let subscription = cx.subscribe(&input, |view: &mut Self, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                view.save_drafts(cx);
-            }
-        });
         window.focus(&input.read(cx).focus_handle(cx));
-        self.submit_modal = Some(SubmitModal {
-            input,
-            _subscription: subscription,
-        });
+        self.submit_modal = Some(input);
         self.save_drafts(cx);
         cx.notify();
     }
@@ -1044,7 +1024,7 @@ impl ReviewView {
         let body = self
             .submit_modal
             .as_ref()
-            .map(|modal| modal.input.read(cx).value().trim().to_string())
+            .map(|modal| modal.read(cx).value().trim().to_string())
             .filter(|body| !body.is_empty());
         let comments = self.comments.iter().map(|(anchor, comment)| DraftComment {
             path: &self.review.files[anchor.file].path,
@@ -1176,7 +1156,7 @@ impl ReviewView {
             return;
         };
         let body = self.replies.remove(&id).unwrap_or_default();
-        let input = create_reply_input(&body, window, cx);
+        let input = create_comment_input("Reply", &body, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
         if let Some(placed) = self.threads.get_mut(thread) {
             let slot = if inline {
@@ -1551,21 +1531,13 @@ fn create_comment_input(
     window: &mut Window,
     cx: &mut Context<ReviewView>,
 ) -> Entity<InputState> {
-    cx.new(|cx| {
+    let input = cx.new(|cx| {
         let mut input = InputState::new(window, cx)
             .auto_grow(1, COMMENT_MAX_ROWS)
             .placeholder(placeholder);
         input.insert(content.to_string(), window, cx);
         input
-    })
-}
-
-fn create_reply_input(
-    content: &str,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
-) -> Entity<InputState> {
-    let input = create_comment_input("Reply", content, window, cx);
+    });
     cx.subscribe(&input, |view: &mut ReviewView, _, event, cx| {
         if matches!(event, InputEvent::Change) {
             view.save_drafts(cx);
@@ -1593,8 +1565,8 @@ fn place_threads(
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
             let (reply, inline_reply) = previous_replies.remove(&thread.id).unwrap_or_else(|| {
                 (
-                    create_reply_input("", window, cx),
-                    create_reply_input("", window, cx),
+                    create_comment_input("Reply", "", window, cx),
+                    create_comment_input("Reply", "", window, cx),
                 )
             });
             PlacedThread {
