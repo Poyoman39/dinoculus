@@ -10,7 +10,9 @@ use crate::button::{ButtonSize, Segment, render_button, render_segmented, render
 use crate::diff::{DiffLine, Side, get_line_position};
 use crate::load::ThreadComment;
 use crate::mode::describe_event;
-use crate::review::{LineRef, PlacedThread, ReviewView, render_comment_input};
+use crate::review::{
+    LineRef, PlacedThread, ReviewView, render_comment_input, render_scrollbar_for,
+};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::{self, Palette};
 
@@ -74,7 +76,7 @@ impl ReviewView {
                                 self.render_panel_item(index, *item, palette, cx)
                             })),
                     )
-                    .children(self.render_scrollbar_for(
+                    .children(render_scrollbar_for(
                         ScrollSource::Element(self.panel_scroll.clone()),
                         "panel-card",
                         palette,
@@ -205,7 +207,7 @@ impl ReviewView {
                         .text_size(px(12.))
                         .text_color(rgb(palette.accent))
                         .cursor_pointer()
-                        .hover(|style| style.underline())
+                        .hover(Styled::underline)
                         .on_click(cx.listener(|view, _, window, cx| view.reload(window, cx)))
                         .child(refresh_label),
                 )
@@ -221,11 +223,10 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let location = placed
-            .thread
-            .line
-            .map(|line| format!("{}:{line}", placed.thread.path))
-            .unwrap_or_else(|| placed.thread.path.clone());
+        let location = placed.thread.line.map_or_else(
+            || placed.thread.path.clone(),
+            |line| format!("{}:{line}", placed.thread.path),
+        );
         let anchor = placed.anchor;
         render_card(("thread-card", index), palette)
             .child(

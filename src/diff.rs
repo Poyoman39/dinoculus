@@ -255,8 +255,9 @@ fn parse_range(field: &str, sign: char) -> Range<u32> {
     let (start, count) = field
         .strip_prefix(sign)
         .map(|range| range.split_once(',').unwrap_or((range, "1")))
-        .map(|(start, count)| (start.parse().unwrap_or(0), count.parse().unwrap_or(0)))
-        .unwrap_or((0, 0));
+        .map_or((0, 0), |(start, count)| {
+            (start.parse().unwrap_or(0), count.parse().unwrap_or(0))
+        });
     let first = start + u32::from(count == 0);
     first..first + count
 }

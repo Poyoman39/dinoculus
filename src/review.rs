@@ -589,24 +589,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn render_scrollbar_for(
-        &self,
-        source: ScrollSource,
-        group: &'static str,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        render_scrollbar(
-            &source,
-            group,
-            palette.scroll_thumb,
-            cx.processor(|view, drag: ScrollDrag, _, cx| {
-                view.scroll_drag = Some(drag);
-                cx.notify();
-            }),
-        )
-    }
-
     fn drag_scrollbar(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if event.pressed_button == Some(MouseButton::Left) {
             if let Some(drag) = self.scroll_drag.as_ref() {
@@ -743,20 +725,6 @@ impl ReviewView {
             self.remeasure_rows();
         }
         cx.notify();
-    }
-
-    fn render_resize_handle(&self, card: ResizedCard, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex_none()
-            .w(px(theme::GAP))
-            .h_full()
-            .cursor_col_resize()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |view, event: &MouseDownEvent, _, _| {
-                    view.start_resize(card, event.position.x)
-                }),
-            )
     }
 
     pub fn open_editor(&mut self, anchor: LineRef, window: &mut Window, cx: &mut Context<Self>) {
@@ -1493,6 +1461,37 @@ impl ReviewView {
     }
 }
 
+pub fn render_scrollbar_for(
+    source: ScrollSource,
+    group: &'static str,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> Option<AnyElement> {
+    render_scrollbar(
+        &source,
+        group,
+        palette.scroll_thumb,
+        cx.processor(|view, drag: ScrollDrag, _, cx| {
+            view.scroll_drag = Some(drag);
+            cx.notify();
+        }),
+    )
+}
+
+fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> impl IntoElement {
+    div()
+        .flex_none()
+        .w(px(theme::GAP))
+        .h_full()
+        .cursor_col_resize()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |view, event: &MouseDownEvent, _, _| {
+                view.start_resize(card, event.position.x)
+            }),
+        )
+}
+
 fn format_window_title(title: &str) -> String {
     format!("dinoculus — {title}")
 }
@@ -1817,7 +1816,7 @@ impl Render for ReviewView {
             .size_full()
             .into_any_element()
         };
-        let diff_scrollbar = self.render_scrollbar_for(
+        let diff_scrollbar = render_scrollbar_for(
             ScrollSource::List(self.list_state.clone()),
             "diff-card",
             palette,
@@ -1918,7 +1917,7 @@ impl Render for ReviewView {
                                 Section::Tree,
                                 self.render_tree(palette, cx),
                             ))
-                            .child(self.render_resize_handle(ResizedCard::Tree, cx))
+                            .child(render_resize_handle(ResizedCard::Tree, cx))
                     })
                     .child(
                         div()
@@ -1947,7 +1946,7 @@ impl Render for ReviewView {
                                     .children(diff_scrollbar),
                             ),
                     )
-                    .child(self.render_resize_handle(ResizedCard::Panel, cx))
+                    .child(render_resize_handle(ResizedCard::Panel, cx))
                     .child(time_section(
                         self.trace.as_ref(),
                         Section::Panel,
@@ -2018,7 +2017,7 @@ impl ReviewView {
                         .id("link")
                         .text_color(rgb(palette.accent))
                         .cursor_pointer()
-                        .hover(|style| style.underline())
+                        .hover(Styled::underline)
                         .on_click(move |_, _, cx| cx.open_url(&url))
                         .child(link.label.clone()),
                 )

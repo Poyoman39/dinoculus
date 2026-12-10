@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::diff::FileStatus;
-use crate::review::ReviewView;
+use crate::review::{ReviewView, render_scrollbar_for};
 use crate::rows::VIEWED_OPACITY;
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource};
 use crate::theme::{self, Palette};
@@ -37,7 +37,7 @@ impl ReviewView {
                         self.render_tree_row(index, row, current, palette, cx)
                     })),
             )
-            .children(self.render_scrollbar_for(
+            .children(render_scrollbar_for(
                 ScrollSource::Element(self.tree_scroll.clone()),
                 "tree-card",
                 palette,

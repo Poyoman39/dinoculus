@@ -551,7 +551,7 @@ impl ReviewView {
                         .line_height(px(14.))
                         .text_color(rgb(palette.text_muted))
                         .invisible()
-                        .group_hover("line", |style| style.visible())
+                        .group_hover("line", Styled::visible)
                         .child("+"),
                 )
             })
@@ -594,7 +594,7 @@ impl ReviewView {
                         render_comment_actions(anchor, palette, cx)
                             .flex_none()
                             .invisible()
-                            .group_hover("inline-comment", |style| style.visible()),
+                            .group_hover("inline-comment", Styled::visible),
                     ),
             )
             .into_any_element()
@@ -760,7 +760,7 @@ impl ReviewView {
                 .with_animation(
                     ("pulse", self.flash_count),
                     Animation::new(PULSE_DURATION).with_easing(bounce(ease_in_out)),
-                    |pulse, delta| pulse.opacity(delta),
+                    Styled::opacity,
                 )
         })
     }
@@ -988,7 +988,7 @@ fn render_open_button(
         .flex()
         .items_center()
         .invisible()
-        .group_hover("line", |style| style.visible())
+        .group_hover("line", Styled::visible)
         .child(
             render_button(("open-line", row), ButtonSize::Small, true, palette)
                 .h(px(16.))

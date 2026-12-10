@@ -125,7 +125,7 @@ impl ScrollFade {
     fn schedule_hide(&mut self, delay: Duration, cx: &mut Context<Self>) {
         self.hide_task = Some(cx.spawn(async move |fade, cx| {
             cx.background_executor().timer(delay).await;
-            fade.update(cx, |fade, cx| fade.settle(cx)).ok();
+            fade.update(cx, ScrollFade::settle).ok();
         }));
     }
 

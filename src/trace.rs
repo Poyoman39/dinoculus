@@ -203,7 +203,7 @@ fn open_trace_file(path: &OsStr) -> Option<File> {
         .create(true)
         .append(true)
         .open(path)
-        .inspect_err(|error| eprintln!("dinoculus trace: cannot open {path:?}: {error}"))
+        .inspect_err(|error| eprintln!("dinoculus trace: cannot open {}: {error}", path.display()))
         .ok()
 }
 
