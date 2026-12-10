@@ -445,7 +445,7 @@ impl ReviewView {
         let label = if self.sending {
             "Sending…".to_string()
         } else {
-            self.review.mode.submit_label.clone()
+            self.get_submit_label()
         };
         let status = self.status.as_ref().map(|status| match status {
             Status::Failed(text) => (palette.removed_text, text.clone()),
@@ -496,6 +496,13 @@ impl ReviewView {
             )
     }
 
+    fn get_submit_label(&self) -> String {
+        self.commands
+            .submit
+            .as_ref()
+            .map_or_else(|| "Print to stdout".to_string(), |_| self.review.mode.submit_label.clone())
+    }
+
     pub fn render_submit_modal(
         &self,
         palette: &'static Palette,
@@ -541,7 +548,7 @@ impl ReviewView {
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.review.mode.submit_label.clone()),
+                                .child(self.get_submit_label()),
                         )
                         .child(
                             div()
