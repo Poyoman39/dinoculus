@@ -87,10 +87,9 @@ pub fn run_trust() -> ExitCode {
 }
 
 fn trust_repo_config() -> Result<bool, String> {
-    io::stdin()
-        .is_terminal()
-        .then_some(())
-        .ok_or("trust needs a terminal")?;
+    if !io::stdin().is_terminal() {
+        return Err("trust needs a terminal".to_string());
+    }
     let (toplevel, path) = find_repo_config().ok_or(NO_REPO_CONFIG)?;
     let content = read_config(&path)?.ok_or(NO_REPO_CONFIG)?;
     print!(

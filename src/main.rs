@@ -148,14 +148,16 @@ fn read_source(source: Source) -> Result<(Option<String>, Loaded), String> {
 
 fn piped_stdin() -> Option<String> {
     let stdin = io::stdin();
-    (!stdin.is_terminal()).then_some(())?;
-    stdin
-        .lock()
-        .bytes()
-        .collect::<io::Result<Vec<u8>>>()
-        .ok()
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .filter(|content| !content.trim().is_empty())
+    if stdin.is_terminal() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    stdin.lock().read_to_end(&mut bytes).ok()?;
+    let content = String::from_utf8_lossy(&bytes).into_owned();
+    if content.trim().is_empty() {
+        return None;
+    }
+    Some(content)
 }
 
 fn file_title(path: &Path) -> String {
