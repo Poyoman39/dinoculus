@@ -11,6 +11,7 @@ use crate::review::{ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::sidebar::render_diff_stat;
 use crate::theme::{self, Palette, VIEWED_OPACITY};
+
 const PREVIEW_HEIGHT: f32 = 360.;
 const FIRST_FILE_HEADER_TOP_PADDING: f32 = 8.;
 const FILE_HEADER_TOP_PADDING: f32 = 16.;

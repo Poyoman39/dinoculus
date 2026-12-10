@@ -9,7 +9,6 @@ use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
 use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
 
-pub const TREE_WIDTH: f32 = 252.;
 const FOLDER_ROW_HEIGHT: f32 = 24.;
 const FILE_ROW_HEIGHT: f32 = 28.;
 const INDENT: f32 = 14.;

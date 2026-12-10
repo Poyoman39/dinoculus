@@ -25,16 +25,17 @@ use crate::drafts::{
 };
 use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Review, Thread, load_review};
-use crate::panel::PANEL_WIDTH;
 use crate::review_keys;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
 use crate::search_bar::SearchBar;
 use crate::settings::get_settings;
-use crate::sidebar::{TREE_WIDTH, build_file_tree, render_diff_stat, render_sidebar_toggle};
+use crate::sidebar::{build_file_tree, render_diff_stat, render_sidebar_toggle};
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
 
+const TREE_WIDTH: f32 = 252.;
+const PANEL_WIDTH: f32 = 340.;
 const TREE_MIN_WIDTH: f32 = 160.;
 const PANEL_MIN_WIDTH: f32 = 260.;
 const DIFF_MIN_WIDTH: f32 = 320.;

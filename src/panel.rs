@@ -13,8 +13,6 @@ use crate::review::{PlacedThread, ReviewView, render_comment_input};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette};
 
-pub const PANEL_WIDTH: f32 = 340.;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PanelItem {
     CommentsHeader,
