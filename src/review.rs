@@ -151,7 +151,7 @@ pub struct ReviewView {
     pub highlights: Vec<Option<FileSpans>>,
     pub full_sources: Vec<Option<FullSource>>,
     expanded_gaps: HashMap<(usize, usize), (u32, u32)>,
-    _highlighting: Task<()>,
+    highlighting: Task<()>,
     _appearance: Subscription,
     _bounds: Subscription,
     pub search: SearchBar,
@@ -215,7 +215,7 @@ impl ReviewView {
             highlights: Vec::new(),
             full_sources: Vec::new(),
             expanded_gaps: HashMap::new(),
-            _highlighting: Task::ready(()),
+            highlighting: Task::ready(()),
             attention_scores: build_attention_scores(&review.files, &review.attention),
             attention_hovered: None,
             review,
@@ -273,9 +273,9 @@ impl ReviewView {
     fn snap_diff_scroll(&self, scale_factor: f32) {
         let top = self.list_state.logical_scroll_top();
         let scrolled = -self.list_state.scroll_px_offset_for_scrollbar().y;
-        let shift = (scrolled * scale_factor).round() / scale_factor - scrolled;
-        if shift != px(0.) {
-            let offset = top.offset_in_item + shift;
+        let snap = (scrolled * scale_factor).round() / scale_factor - scrolled;
+        if snap != px(0.) {
+            let offset = top.offset_in_item + snap;
             self.list_state.scroll_to(ListOffset {
                 item_ix: top.item_ix,
                 offset_in_item: if offset < px(0.) {
@@ -551,7 +551,7 @@ impl ReviewView {
         self.highlights = files.iter().map(|_| None).collect();
         self.full_sources = files.iter().map(|_| None).collect();
         self.expanded_gaps = HashMap::new();
-        self._highlighting = spawn_highlighting(files.clone(), self.review.sources.clone(), cx);
+        self.highlighting = spawn_highlighting(files.clone(), self.review.sources.clone(), cx);
     }
 
     pub fn find_next_header(&self, header: usize) -> Option<usize> {

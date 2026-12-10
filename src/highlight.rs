@@ -84,14 +84,14 @@ impl Highlighter {
         new: Option<&str>,
     ) -> Option<Highlighted> {
         let line_count: usize = file.hunks.iter().map(|hunk| hunk.lines.len()).sum();
-        let fits = !file.binary
+        let short_enough = !file.binary
             && (1..=MAX_LINES).contains(&line_count)
             && file
                 .hunks
                 .iter()
                 .flat_map(|hunk| &hunk.lines)
                 .all(|line| line.text.len() <= MAX_LINE_LENGTH);
-        if !fits {
+        if !short_enough {
             return None;
         }
         let syntax = self.find_syntax(file)?;
@@ -132,9 +132,9 @@ impl Highlighter {
     }
 
     fn highlight_source(&self, syntax: &SyntaxReference, content: &str) -> Option<Vec<LineSpans>> {
-        let fits = content.lines().count() <= MAX_LINES
+        let short_enough = content.lines().count() <= MAX_LINES
             && content.lines().all(|line| line.len() <= MAX_LINE_LENGTH);
-        if !fits {
+        if !short_enough {
             return None;
         }
         let mut side = HighlightLines::new(syntax, &self.theme);

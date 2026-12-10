@@ -176,7 +176,7 @@ impl ReviewView {
         let highlighted =
             self.build_line_text(anchor, word_background, line_matches.clone(), palette);
         let layout = highlighted.layout().clone();
-        let press_layout = layout.clone();
+        let press_text_layout = layout.clone();
         let selected = self
             .find_selected_lines()
             .is_some_and(|lines| lines.contains(&anchor));
@@ -249,7 +249,7 @@ impl ReviewView {
                         cx.listener(move |view, event: &MouseDownEvent, _, cx| {
                             view.start_text_selection(
                                 anchor,
-                                find_text_index(&press_layout, event.position),
+                                find_text_index(&press_text_layout, event.position),
                                 cx,
                             )
                         }),

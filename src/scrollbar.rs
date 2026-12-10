@@ -133,18 +133,18 @@ impl ScrollFade {
     }
 
     fn settle(&mut self, cx: &mut Context<Self>) {
-        let wait = if self.dragging.get() {
+        let delay = if self.dragging.get() {
             FADE_DELAY
         } else {
             self.shown_at
                 .map_or(Duration::ZERO, |at| FADE_DELAY.saturating_sub(at.elapsed()))
         };
-        if wait.is_zero() {
+        if delay.is_zero() {
             self.shown_at = None;
             self.hide_task = None;
             cx.notify();
         } else {
-            self.schedule_hide(wait, cx);
+            self.schedule_hide(delay, cx);
         }
     }
 }

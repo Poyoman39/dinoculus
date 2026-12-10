@@ -32,11 +32,11 @@ pub fn run_shell(
     }
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || sender.send(child.wait_with_output()).ok());
-    let received = match timeout {
+    let outcome = match timeout {
         Some(limit) => receiver.recv_timeout(limit).ok(),
         None => receiver.recv().ok(),
     };
-    match received {
+    match outcome {
         Some(Ok(output)) if output.status.success() => {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         }
