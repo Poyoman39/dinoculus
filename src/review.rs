@@ -12,7 +12,6 @@ use gpui::{
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
 use crate::attention::{HunkScore, build_attention_scores};
-use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::diff::{
     DiffLine, FileDiff, Hunk, LineRef, find_file_index, find_gap, find_line, get_line_position,
 };
@@ -29,7 +28,11 @@ use crate::settings::get_settings;
 use crate::sidebar::build_file_tree;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
-use crate::{review_keys, title_strip::format_window_title};
+use crate::{
+    comments::{Comment, Editor},
+    review_keys,
+    title_strip::format_window_title,
+};
 use crate::{
     selection::{Selection, TextSelection},
     theme,
@@ -88,12 +91,6 @@ pub fn get_hunk_key(row: Row) -> Option<(usize, usize)> {
     }
 }
 
-#[derive(Clone, PartialEq)]
-pub struct Comment {
-    pub start: LineRef,
-    pub body: String,
-}
-
 #[derive(Default)]
 pub struct GapLines {
     pub top: Range<u32>,
@@ -111,13 +108,6 @@ impl GapLines {
 pub enum Direction {
     Down,
     Up,
-}
-
-pub struct Editor {
-    pub start: LineRef,
-    pub anchor: LineRef,
-    pub input: Entity<InputState>,
-    pub badge: Option<Badge>,
 }
 
 pub struct PlacedThread {
@@ -154,7 +144,7 @@ pub struct ReviewView {
     pub flash_count: usize,
     flash_task: Option<Task<()>>,
     pub cursor: Option<LineRef>,
-    pending_reveal: Option<usize>,
+    pub pending_reveal: Option<usize>,
     pub panel_scroll: ScrollHandle,
     pub sending: bool,
     pub loading: bool,
@@ -469,21 +459,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    pub fn open_editor(&mut self, anchor: LineRef, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.anchor == anchor)
-        {
-            return;
-        }
-        let existing = self.comments.get(&anchor).cloned().unwrap_or(Comment {
-            start: anchor,
-            body: String::new(),
-        });
-        self.show_editor(existing.start, anchor, &existing.body, window, cx);
-    }
-
     pub fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         let (_, line) = get_line_position(self.diff_line(anchor));
         let location = format!(
@@ -504,63 +479,6 @@ impl ReviewView {
             }
         }
         cx.notify();
-    }
-
-    pub fn show_editor(
-        &mut self,
-        start: LineRef,
-        anchor: LineRef,
-        existing: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (badge, text) =
-            parse_badge(existing).map_or((None, existing), |(badge, rest)| (Some(badge), rest));
-        let input = create_comment_input("Leave a comment", text, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx));
-        self.editor = Some(Editor {
-            start,
-            anchor,
-            input,
-            badge,
-        });
-        self.sync_rows();
-        self.pending_reveal = self.rows.iter().position(|row| *row == Row::Editor);
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn delete_comment(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
-        self.comments.remove(&anchor);
-        self.sync_rows();
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn toggle_badge_label(&mut self, label: Tag, cx: &mut Context<Self>) {
-        if let Some(editor) = self.editor.as_mut() {
-            editor.badge = match editor.badge {
-                Some(badge) if badge.label.name == label.name => None,
-                badge => Some(Badge {
-                    label,
-                    decoration: badge.and_then(|badge| badge.decoration),
-                }),
-            };
-            self.save_drafts(cx);
-            cx.notify();
-        }
-    }
-
-    pub fn toggle_badge_decoration(&mut self, decoration: Tag, cx: &mut Context<Self>) {
-        if let Some(editor) = self.editor.as_mut() {
-            editor.badge = editor.badge.map(|badge| Badge {
-                decoration: (badge.decoration.map(|tag| tag.name) != Some(decoration.name))
-                    .then_some(decoration),
-                ..badge
-            });
-            self.save_drafts(cx);
-            cx.notify();
-        }
     }
 
     fn locate_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> Option<usize> {
@@ -688,33 +606,6 @@ impl ReviewView {
         let input = placed.get_reply(inline).clone();
         input.update(cx, |input, cx| input.set_value("", window, cx));
         self.save_drafts(cx);
-    }
-
-    pub fn close_editor(&mut self, cx: &mut Context<Self>) {
-        self.editor = None;
-        self.sync_rows();
-        self.save_drafts(cx);
-        cx.notify();
-    }
-
-    pub fn save_editor(&mut self, cx: &mut Context<Self>) {
-        if let Some(editor) = self.editor.as_ref() {
-            let value = editor.input.read(cx).value();
-            let text = value.trim();
-            if text.is_empty() {
-                self.comments.remove(&editor.anchor);
-            } else {
-                let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
-                self.comments.insert(
-                    editor.anchor,
-                    Comment {
-                        start: editor.start,
-                        body: format!("{badge}{text}"),
-                    },
-                );
-            }
-        }
-        self.close_editor(cx);
     }
 
     pub fn sync_rows(&mut self) {

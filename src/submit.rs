@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 
 use crate::button::{Segment, render_segmented, render_small_button};
 use crate::command::{TIMEOUT, run_shell};
+use crate::comments::Comment;
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::drafts::{Drafts, write_drafts};
-use crate::review::{Comment, ReviewView, create_comment_input, render_comment_input};
+use crate::review::{ReviewView, create_comment_input, render_comment_input};
 use crate::theme::{self, Palette};
 
 pub struct DraftComment<'a> {

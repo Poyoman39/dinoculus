@@ -2,6 +2,7 @@ mod attention;
 mod badge;
 mod button;
 mod command;
+mod comments;
 mod diff;
 mod diff_lines;
 mod dim;
