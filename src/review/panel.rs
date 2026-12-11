@@ -233,6 +233,7 @@ impl ReviewView {
             |line| format!("{}:{line}", placed.thread.path),
         );
         let anchor = placed.anchor;
+        let file = placed.file;
         let marked = self.resolves.contains(&placed.thread.id);
         render_card(("thread-card", index), palette)
             .child(
@@ -253,12 +254,12 @@ impl ReviewView {
                                 .child(if marked { "To resolve" } else { "Resolved" }),
                         )
                     })
-                    .when_some(anchor, |row, anchor| {
+                    .when(file.is_some(), |row| {
                         row.cursor_pointer()
                             .hover(|style| style.text_color(rgb(palette.accent)))
-                            .on_click(
-                                cx.listener(move |view, _, _, cx| view.pulse_line(anchor, cx)),
-                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.reveal_thread(anchor, file, cx)
+                            }))
                     }),
             )
             .child(
@@ -279,6 +280,20 @@ impl ReviewView {
             )
             .child(self.render_reply_box(thread, placed, false, palette, cx))
             .into_any_element()
+    }
+
+    fn reveal_thread(
+        &mut self,
+        anchor: Option<LineRef>,
+        file: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(anchor) = anchor {
+            self.pulse_line(anchor, cx);
+        } else if let Some(file) = file {
+            self.set_file_collapsed(file, false, cx);
+            self.reveal_file(file, cx);
+        }
     }
 
     pub(super) fn render_reply_box(

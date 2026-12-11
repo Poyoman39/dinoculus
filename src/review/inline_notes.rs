@@ -8,6 +8,7 @@ use crate::button::{ButtonSize, render_button, render_divider};
 use crate::diff::LineRef;
 use crate::review::diff_lines::GUTTER_WIDTH;
 use crate::review::panel::{PanelItem, render_comment_actions};
+use crate::review::threads::PlacedThread;
 use crate::review::{PULSE_DURATION, ReviewView, render_comment_input};
 use crate::theme::{self, Palette};
 
@@ -72,42 +73,48 @@ impl ReviewView {
                         view.reveal_card(PanelItem::Thread(thread), cx)
                     }))
                     .children(self.render_pulse(placed.anchor, palette))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .when(
-                                placed.thread.resolved || self.resolves.contains(&placed.thread.id),
-                                |comments| comments.opacity(theme::RESOLVED_OPACITY),
-                            )
-                            .children(placed.thread.comments.iter().map(|comment| {
-                                div()
-                                    .flex()
-                                    .gap_2()
-                                    .text_size(px(12.))
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(comment.author.clone()),
-                                    )
-                                    .child(render_comment_body(
-                                        &comment.body,
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_color(rgb(palette.text_muted)),
-                                    ))
-                            })),
-                    )
-                    .child(
-                        div()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(self.render_reply_box(thread, placed, true, palette, cx)),
-                    ),
+                    .child(self.render_thread_messages(placed, palette))
+                    .child(self.render_thread_reply(thread, palette, cx)),
             )
             .into_any_element()
+    }
+
+    pub(super) fn render_thread_messages(&self, placed: &PlacedThread, palette: &Palette) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .when(
+                placed.thread.resolved || self.resolves.contains(&placed.thread.id),
+                |comments| comments.opacity(theme::RESOLVED_OPACITY),
+            )
+            .children(placed.thread.comments.iter().map(|comment| {
+                div()
+                    .flex()
+                    .gap_2()
+                    .text_size(px(12.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(comment.author.clone()),
+                    )
+                    .child(render_comment_body(
+                        &comment.body,
+                        div().flex_1().min_w_0().text_color(rgb(palette.text_muted)),
+                    ))
+            }))
+    }
+
+    pub(super) fn render_thread_reply(
+        &self,
+        thread: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.render_reply_box(thread, &self.threads[thread], true, palette, cx))
     }
 
     pub(super) fn render_editor(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -201,7 +208,11 @@ impl ReviewView {
             .into_any_element()
     }
 
-    fn render_pulse(&self, anchor: Option<LineRef>, palette: &Palette) -> Option<impl IntoElement> {
+    pub(super) fn render_pulse(
+        &self,
+        anchor: Option<LineRef>,
+        palette: &Palette,
+    ) -> Option<impl IntoElement> {
         self.flash.filter(|flash| Some(*flash) == anchor).map(|_| {
             div()
                 .absolute()
@@ -217,11 +228,11 @@ impl ReviewView {
     }
 }
 
-fn render_note_row() -> Div {
+pub(super) fn render_note_row() -> Div {
     div().pl(px(GUTTER_WIDTH)).pr_4().py_1()
 }
 
-fn render_note_card(
+pub(super) fn render_note_card(
     id: impl Into<ElementId>,
     border_color: u32,
     palette: &Palette,

@@ -99,7 +99,9 @@ impl ReviewView {
 
     fn has_comments(&self, file: usize) -> bool {
         self.comments.keys().any(|anchor| anchor.file == file)
-            || self.threads.iter().any(|placed| placed.file == Some(file))
+            || self.threads.iter().any(|placed| {
+                !placed.thread.resolved && placed.anchor.is_some_and(|anchor| anchor.file == file)
+            })
     }
 
     pub(super) fn render_dim_switch(
@@ -159,6 +161,7 @@ fn get_row_file(row: Option<Row>) -> Option<usize> {
         | Row::Expanded(file, ..)
         | Row::Tail(file) => Some(file),
         Row::Line(anchor) => Some(anchor.file),
-        Row::Thread(_) | Row::Comment(_) | Row::Editor => None,
+        Row::UnplacedThreads(file) => Some(file),
+        Row::Thread(_) | Row::ResolvedThread(_) | Row::Comment(_) | Row::Editor => None,
     }
 }

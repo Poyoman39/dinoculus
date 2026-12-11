@@ -45,6 +45,7 @@ mod rows;
 pub(crate) mod search_bar;
 mod selection;
 mod settings_modal;
+mod thread_markers;
 mod threads;
 pub(crate) mod title_strip;
 mod tree_card;
@@ -83,6 +84,8 @@ pub enum Row {
     Expanded(usize, usize, u32),
     Tail(usize),
     Thread(usize),
+    ResolvedThread(usize),
+    UnplacedThreads(usize),
     Comment(LineRef),
     Editor,
 }
@@ -174,6 +177,7 @@ pub struct ReviewView {
     pub drafts_path: Option<PathBuf>,
     pub viewed_path: Option<PathBuf>,
     dimming: Dimming,
+    expanded_threads: HashSet<String>,
 }
 
 impl ReviewView {
@@ -272,6 +276,7 @@ impl ReviewView {
             focus_handle,
             _focus_lost: focus_lost,
             dimming: Dimming::default(),
+            expanded_threads: HashSet::new(),
             drafts_path,
             viewed_path,
         };
@@ -601,6 +606,7 @@ impl ReviewView {
         if self.collapsed_files.contains(&diff.path) {
             return rows;
         }
+        rows.extend(self.build_unplaced_rows(file));
         if self.review.previews.get(file).is_some_and(Option::is_some) {
             rows.push(Row::Preview(file));
         }
@@ -654,8 +660,7 @@ impl ReviewView {
                 .get(&anchor)
                 .into_iter()
                 .flatten()
-                .copied()
-                .map(Row::Thread),
+                .map(|thread| self.get_thread_row(*thread)),
         );
         if self
             .editor
@@ -892,6 +897,7 @@ impl Render for ReviewView {
         let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
         let search_marks = render_scrollbar_marks(self.build_search_marks(palette));
         let cursor_marks = render_scrollbar_marks(self.build_cursor_marks(palette));
+        let comment_marks = render_scrollbar_marks(self.build_comment_marks(palette));
         let modals_closed = self.submit_modal.is_none() && self.settings_modal.is_none();
         div()
             .relative()
@@ -971,6 +977,7 @@ impl Render for ReviewView {
                                     .child(attention_marks)
                                     .child(search_marks)
                                     .child(cursor_marks)
+                                    .child(comment_marks)
                                     .children(diff_scrollbar),
                             ),
                     )

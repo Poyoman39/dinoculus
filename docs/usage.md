@@ -67,7 +67,7 @@ The comment editor offers [conventional comment](https://conventionalcomments.or
 
 ## Threads and replies
 
-Review threads appear under their lines and in the panel's Threads section. Cmd+Enter in a thread's Reply box, or its Submit button, saves a draft reply; Resolve marks the thread, resolved when you submit; drafts and replies go out together with the submit button.
+Review threads appear under their lines and in the panel's Threads section. A resolved thread shows as a one-line summary under its line; click it to expand the thread. Threads whose line is no longer in the diff are counted in a line under the file header ("2 comments outside the diff"); click it to show them there. Every draft comment and thread also has a mark on the diff scrollbar. Cmd+Enter in a thread's Reply box, or its Submit button, saves a draft reply; Resolve marks the thread, resolved when you submit; drafts and replies go out together with the submit button.
 
 ## Refresh
 
