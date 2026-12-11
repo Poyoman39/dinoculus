@@ -1,10 +1,13 @@
 use gpui::{
-    AnyElement, Context, Div, FontWeight, IntoElement, ListOffset, ParentElement, SharedString,
-    Stateful, Styled, div, prelude::*, px, rgb, rgba,
+    AlignSelf, AnyElement, Context, Div, FontWeight, IntoElement, ListOffset, ParentElement,
+    SharedString, Stateful, Styled, div, prelude::*, px, rgb, rgba,
 };
+
+use gpui_component::Icon;
 
 use crate::attention::ATTENTION_BAR_WIDTH;
 use crate::diff::{FileDiff, FileStatus};
+use crate::file_icons::{FOLDER_ICON, FOLDER_OPEN_ICON, get_file_icon};
 use crate::review::{ReviewView, Row};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
@@ -97,6 +100,7 @@ impl ReviewView {
     ) -> AnyElement {
         let diff = &self.review.files[file];
         let viewed = self.viewed_files.contains(&diff.path);
+        let (icon, color) = get_file_icon(&diff.path);
         let level = self
             .attention_scores
             .iter()
@@ -131,6 +135,14 @@ impl ReviewView {
                 )
             })
             .child(render_status_mark(diff.status, palette))
+            .child(
+                Icon::empty()
+                    .path(icon)
+                    .flex_none()
+                    .ml_1p5()
+                    .size(px(13.))
+                    .text_color(rgb(color)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -213,6 +225,18 @@ fn render_folder_row(
                 .child(if collapsed { "▸" } else { "▾" }),
         )
         .child(
+            Icon::empty()
+                .path(if collapsed {
+                    FOLDER_ICON
+                } else {
+                    FOLDER_OPEN_ICON
+                })
+                .flex_none()
+                .mr_1p5()
+                .size(px(13.))
+                .text_color(rgb(palette.text_muted)),
+        )
+        .child(
             div()
                 .flex_1()
                 .min_w_0()
@@ -267,7 +291,11 @@ fn render_indent_guide(palette: &Palette) -> impl IntoElement {
     div()
         .flex_none()
         .w(px(INDENT))
-        .h_full()
+        .map(|mut guide| {
+            guide.style().align_self = Some(AlignSelf::Stretch);
+            guide
+        })
+        .my(px(-1.))
         .flex()
         .justify_center()
         .child(div().w(px(1.)).h_full().bg(rgb(palette.guide)))

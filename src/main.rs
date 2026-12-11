@@ -6,6 +6,7 @@ mod diff;
 #[cfg(target_os = "macos")]
 mod dock_icon;
 mod drafts;
+mod file_icons;
 mod highlight;
 mod load;
 mod loading;
@@ -129,7 +130,7 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
     let failed = Rc::new(Cell::new(false));
     let failed_flag = failed.clone();
     Application::new()
-        .with_assets(gpui_component_assets::Assets)
+        .with_assets(file_icons::Assets)
         .run(move |cx| open_review_window(source, submit, failed_flag, cx));
     if failed.get() {
         ExitCode::FAILURE
