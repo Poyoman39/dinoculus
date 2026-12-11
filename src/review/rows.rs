@@ -6,9 +6,11 @@ use gpui::{
     Resource, Styled, StyledImage, Window, div, img, prelude::*, px, rgb,
 };
 
+use gpui_component::Icon;
 use gpui_component::tooltip::Tooltip;
 
 use crate::button::{ButtonSize, render_button};
+use crate::file_icons::get_file_icon;
 use crate::review::path_label::render_path_label;
 use crate::review::tree_card::render_diff_stat;
 use crate::review::{ReviewView, Row};
@@ -109,6 +111,7 @@ impl ReviewView {
         let diff = &self.review.files[file];
         let collapsed = self.collapsed_files.contains(&diff.path);
         let viewed = self.viewed_files.contains(&diff.path);
+        let (icon, color) = get_file_icon(&diff.path);
         div()
             .px(px(SCROLLBAR_GUTTER))
             .pt(px(top_padding))
@@ -155,17 +158,31 @@ impl ReviewView {
                             .when(viewed, |title| title.opacity(VIEWED_OPACITY))
                             .child(
                                 div()
-                                    .id(("file-path", file))
                                     .min_w_0()
-                                    .font_family(theme::MONO_FONT)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .tooltip({
-                                        let path = diff.path.clone();
-                                        move |window, cx| {
-                                            Tooltip::new(path.clone()).build(window, cx)
-                                        }
-                                    })
-                                    .child(render_path_label(diff.path.clone())),
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        Icon::empty()
+                                            .path(icon)
+                                            .flex_none()
+                                            .size(px(13.))
+                                            .text_color(rgb(color)),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(("file-path", file))
+                                            .min_w_0()
+                                            .font_family(theme::MONO_FONT)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .tooltip({
+                                                let path = diff.path.clone();
+                                                move |window, cx| {
+                                                    Tooltip::new(path.clone()).build(window, cx)
+                                                }
+                                            })
+                                            .child(render_path_label(diff.path.clone())),
+                                    ),
                             )
                             .when(!diff.binary, |title| {
                                 title.children(render_diff_stat(diff.added, diff.removed, palette))
