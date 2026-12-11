@@ -1,29 +1,74 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use gpui::{
     Context, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
-    Window, div, rgb,
+    Task, Window, div, rgb,
 };
 
+use crate::load::LoadStep;
 use crate::theme;
 
+const TICK_INTERVAL: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+pub struct LoadProgress(Mutex<Option<LoadStep>>);
+
+impl LoadProgress {
+    pub fn report(&self, step: LoadStep) {
+        if let Ok(mut current) = self.0.lock() {
+            *current = Some(step);
+        }
+    }
+
+    fn describe(&self) -> Option<String> {
+        self.0.lock().ok()?.as_ref().map(describe_step)
+    }
+}
+
+fn describe_step(step: &LoadStep) -> String {
+    match step {
+        LoadStep::Running { command, started } => {
+            format!("Running `{command}`… {}s", started.elapsed().as_secs())
+        }
+        LoadStep::Reading(name) => format!("Reading {name}…"),
+        LoadStep::ParsingOutput => "Parsing load output…".to_string(),
+        LoadStep::ParsingFiles { parsed, total } => {
+            let noun = if *total == 1 { "file" } else { "files" };
+            format!("Parsing {total} {noun} ({}%)", parsed * 100 / total)
+        }
+    }
+}
+
 pub struct LoadingView {
+    progress: Arc<LoadProgress>,
     error: Option<SharedString>,
+    ticker: Option<Task<()>>,
     _appearance: Subscription,
 }
 
 impl LoadingView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(progress: Arc<LoadProgress>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
         });
+        let ticker = cx.spawn(async move |view, cx| {
+            while view.update(cx, |_, cx| cx.notify()).is_ok() {
+                cx.background_executor().timer(TICK_INTERVAL).await;
+            }
+        });
         Self {
+            progress,
             error: None,
+            ticker: Some(ticker),
             _appearance: appearance,
         }
     }
 
     pub fn show_error(&mut self, error: SharedString, cx: &mut Context<Self>) {
         self.error = Some(error);
+        self.ticker = None;
         cx.notify();
     }
 }
@@ -33,8 +78,17 @@ impl Render for LoadingView {
         let palette = theme::get_palette(cx);
         let content = match &self.error {
             None => div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_1()
                 .text_color(rgb(palette.text_muted))
-                .child("Loading review…"),
+                .child("Loading review…")
+                .children(
+                    self.progress
+                        .describe()
+                        .map(|step| div().text_sm().child(step)),
+                ),
             Some(error) => div()
                 .flex()
                 .flex_col()

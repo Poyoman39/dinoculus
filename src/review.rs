@@ -565,7 +565,7 @@ impl ReviewView {
         cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { load_review(&command) })
+                .spawn(async move { load_review(&command, &|_| {}) })
                 .await;
             view.update_in(cx, |view, window, cx| view.apply_load(result, window, cx))
                 .ok();

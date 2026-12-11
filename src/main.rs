@@ -29,6 +29,7 @@ use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
 use gpui::{
@@ -38,8 +39,8 @@ use gpui::{
 use gpui_component::Root;
 
 use crate::command::{TIMEOUT, run_shell};
-use crate::load::{Loaded, build_local_changes_load, load_raw, load_review};
-use crate::loading::LoadingView;
+use crate::load::{LoadStep, Loaded, build_local_changes_load, load_raw, load_review};
+use crate::loading::{LoadProgress, LoadingView};
 use crate::review::file_finder::bind_file_finder_keys;
 use crate::review::review_keys::{OpenSettings, bind_review_keys};
 use crate::review::search_bar::bind_search_keys;
@@ -137,14 +138,23 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
     }
 }
 
-fn read_source(source: Source) -> Result<(Option<String>, Loaded), String> {
+fn read_source(
+    source: Source,
+    report: &dyn Fn(LoadStep),
+) -> Result<(Option<String>, Loaded), String> {
     match source {
-        Source::Command(command) => load_review(&command).map(|loaded| (Some(command), loaded)),
-        Source::File(path) => fs::read(&path)
-            .map_err(|error| format!("{}: {error}", path.display()))
-            .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &get_file_title(&path)))
-            .map(|loaded| (None, loaded)),
-        Source::Stdin(content) => load_raw(&content, "stdin").map(|loaded| (None, loaded)),
+        Source::Command(command) => {
+            load_review(&command, report).map(|loaded| (Some(command), loaded))
+        }
+        Source::File(path) => {
+            let title = get_file_title(&path);
+            report(LoadStep::Reading(title.clone()));
+            fs::read(&path)
+                .map_err(|error| format!("{}: {error}", path.display()))
+                .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &title, report))
+                .map(|loaded| (None, loaded))
+        }
+        Source::Stdin(content) => load_raw(&content, "stdin", report).map(|loaded| (None, loaded)),
     }
 }
 
@@ -234,13 +244,14 @@ fn open_review_window(
         ))),
         ..WindowOptions::default()
     };
+    let progress = Arc::new(LoadProgress::default());
     match cx.open_window(options, |window, cx| {
         theme::apply_appearance(window.appearance(), cx);
-        cx.new(|cx| LoadingView::new(window, cx))
+        cx.new(|cx| LoadingView::new(progress.clone(), window, cx))
     }) {
         Ok(handle) => {
             cx.activate(true);
-            start_load(source, submit, failed, handle, cx);
+            start_load(source, submit, failed, progress, handle, cx);
         }
         Err(error) => {
             eprintln!("dinoculus: cannot open window: {error}");
@@ -253,13 +264,14 @@ fn start_load(
     source: Source,
     submit: Option<String>,
     failed: Rc<Cell<bool>>,
+    progress: Arc<LoadProgress>,
     handle: WindowHandle<LoadingView>,
     cx: &mut App,
 ) {
     cx.spawn(async move |cx| {
         let result = cx
             .background_executor()
-            .spawn(async move { read_source(source) })
+            .spawn(async move { read_source(source, &|step| progress.report(step)) })
             .await;
         handle
             .update(cx, |view, window, cx| match result {

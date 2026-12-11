@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::SharedString;
 use serde::Deserialize;
@@ -8,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::attention::Attention;
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{FileDiff, Side, find_file_index, parse_diff};
+use crate::diff::{FileDiff, Side, find_file_index, parse_file, split_diff};
 
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct Mode {
@@ -139,6 +140,13 @@ pub struct Diff {
     pub threads: Vec<Thread>,
 }
 
+pub enum LoadStep {
+    Running { command: String, started: Instant },
+    Reading(String),
+    ParsingOutput,
+    ParsingFiles { parsed: usize, total: usize },
+}
+
 pub struct Loaded {
     pub title: String,
     pub mode: Mode,
@@ -147,17 +155,21 @@ pub struct Loaded {
     pub diffs: Vec<Diff>,
 }
 
-pub fn load_review(command: &str) -> Result<Loaded, String> {
-    parse_load_output(&run_shell(command, None, Some(TIMEOUT))?)
+pub fn load_review(command: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
+    report(LoadStep::Running {
+        command: command.to_string(),
+        started: Instant::now(),
+    });
+    parse_load_output(&run_shell(command, None, Some(TIMEOUT))?, report)
 }
 
-pub fn load_raw(content: &str, title: &str) -> Result<Loaded, String> {
+pub fn load_raw(content: &str, title: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
     if content.trim_start().starts_with('{') {
-        parse_load_output(content)
+        parse_load_output(content, report)
     } else {
         serde_json::from_value(build_local_changes_load(title, content))
             .map_err(format_load_error)
-            .and_then(read_load_output)
+            .and_then(|output| read_load_output(output, report))
     }
 }
 
@@ -179,17 +191,18 @@ pub fn build_local_changes_load(title: &str, diff: &str) -> Value {
 
 const LOAD_FORMAT: u64 = 2;
 
-fn parse_load_output(text: &str) -> Result<Loaded, String> {
+fn parse_load_output(text: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
+    report(LoadStep::ParsingOutput);
     serde_json::from_str(text)
         .map_err(format_load_error)
-        .and_then(read_load_output)
+        .and_then(|output| read_load_output(output, report))
 }
 
 fn format_load_error(error: serde_json::Error) -> String {
     format!("unexpected load output: {error}")
 }
 
-fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
+fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
     let version = output.version.unwrap_or(LOAD_FORMAT);
     if version > LOAD_FORMAT {
         return Err(format!(
@@ -228,13 +241,22 @@ fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
         viewer: output.viewer,
         diffs: outputs
             .into_iter()
-            .map(|(name, content)| read_diff(name, content))
+            .map(|(name, content)| read_diff(name, content, report))
             .collect(),
     })
 }
 
-fn read_diff(name: Option<String>, output: DiffOutput) -> Diff {
-    let files: Arc<[FileDiff]> = parse_diff(&output.diff).into();
+fn read_diff(name: Option<String>, output: DiffOutput, report: &dyn Fn(LoadStep)) -> Diff {
+    let chunks: Vec<&str> = split_diff(&output.diff).collect();
+    let total = chunks.len();
+    let files: Arc<[FileDiff]> = chunks
+        .into_iter()
+        .enumerate()
+        .map(|(parsed, chunk)| {
+            report(LoadStep::ParsingFiles { parsed, total });
+            parse_file(chunk)
+        })
+        .collect();
     let previews = pair_files(&files, &output.images).collect();
     let sources = pair_files(&files, &output.sources).collect();
     let origins = build_origins(&files, &output.origins);
@@ -290,7 +312,7 @@ mod tests {
             r#""version": 3,"#,
         ]
         .iter()
-        .map(|version| parse_load_output(&format!("{{{version} {body}}}")).map(|_| ()))
+        .map(|version| parse_load_output(&format!("{{{version} {body}}}"), &|_| {}).map(|_| ()))
         .collect();
         assert_eq!(
             results,
@@ -307,7 +329,7 @@ mod tests {
     fn detects_load_json_after_leading_whitespace() {
         let text = r#"
   {"title": "from json", "mode": { "label": "l", "accent": "green", "empty_hint": "h", "submit_label": "s", "events": [] }, "refs": { "head": "h", "base": "b" }, "diff": ""}"#;
-        let title = load_raw(text, "stdin").map(|loaded| loaded.title);
+        let title = load_raw(text, "stdin", &|_| {}).map(|loaded| loaded.title);
         assert_eq!(title, Ok("from json".to_string()));
     }
 
@@ -316,7 +338,7 @@ mod tests {
         let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
         let Loaded {
             title, mode, diffs, ..
-        } = load_raw(diff, "change.patch").expect("plain diff did not load");
+        } = load_raw(diff, "change.patch", &|_| {}).expect("plain diff did not load");
         let paths: Vec<&str> = diffs
             .iter()
             .flat_map(|diff| diff.files.iter())
@@ -365,7 +387,7 @@ mod tests {
             link,
             diffs,
             ..
-        } = parse_load_output(text).expect("load output did not parse");
+        } = parse_load_output(text, &|_| {}).expect("load output did not parse");
         let [diff] = diffs.as_slice() else {
             panic!("expected one diff, got {}", diffs.len());
         };
@@ -445,7 +467,8 @@ mod tests {
   {{ "name": "PR", "refs": {{ "head": "review-tool", "base": "origin/main" }}, "diff": "", "threads": [{{ "id": "PRRT_1", "path": "a.rs", "line": null, "side": "RIGHT", "resolved": false, "comments": [] }}] }}
 ]}}"#
         );
-        let Loaded { diffs, .. } = parse_load_output(&named).expect("named diffs did not parse");
+        let Loaded { diffs, .. } =
+            parse_load_output(&named, &|_| {}).expect("named diffs did not parse");
         let summary: Vec<(Option<&str>, &str, usize)> = diffs
             .iter()
             .map(|diff| {
@@ -465,7 +488,7 @@ mod tests {
             format!(r#"{{{globals}, "diffs": []}}"#),
         ]
         .iter()
-        .map(|text| parse_load_output(text).err())
+        .map(|text| parse_load_output(text, &|_| {}).err())
         .collect();
         let error = Some(
             "unexpected load output: expected `refs` and `diff`, or a non-empty `diffs`"
