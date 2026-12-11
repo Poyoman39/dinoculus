@@ -1,7 +1,10 @@
+use std::ops::Range;
+
 use gpui::{App, Context, Div, KeyBinding, Window, actions, prelude::*};
 
 use crate::diff::LineRef;
 use crate::review::{ReviewView, Row, get_line_anchor};
+use crate::theme::Palette;
 
 actions!(
     review,
@@ -134,6 +137,19 @@ impl ReviewView {
     fn find_cursor_row(&self) -> Option<usize> {
         let cursor = self.cursor?;
         self.rows.iter().position(|row| *row == Row::Line(cursor))
+    }
+
+    pub(super) fn build_cursor_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
+        let total = self.rows.len().max(1) as f32;
+        self.find_cursor_row()
+            .map(|row| {
+                (
+                    row as f32 / total..(row + 1) as f32 / total,
+                    (palette.accent << 8) | 0xff,
+                )
+            })
+            .into_iter()
+            .collect()
     }
 
     fn move_cursor(&mut self, anchor: Option<LineRef>, cx: &mut Context<Self>) {

@@ -10,6 +10,8 @@ mod highlight;
 mod load;
 mod loading;
 mod markdown;
+#[cfg(target_os = "macos")]
+mod native_menu;
 mod review;
 mod scrollbar;
 mod search;
@@ -124,7 +126,9 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
     update::start_at_launch();
     let failed = Rc::new(Cell::new(false));
     let failed_flag = failed.clone();
-    Application::new().run(move |cx| open_review_window(source, submit, failed_flag, cx));
+    Application::new()
+        .with_assets(gpui_component_assets::Assets)
+        .run(move |cx| open_review_window(source, submit, failed_flag, cx));
     if failed.get() {
         ExitCode::FAILURE
     } else {

@@ -38,6 +38,7 @@ pub(crate) mod comments;
 mod diff_lines;
 mod dim;
 mod inline_notes;
+mod line_menu;
 mod panel;
 pub(crate) mod review_keys;
 mod rows;
@@ -890,6 +891,7 @@ impl Render for ReviewView {
         );
         let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
         let search_marks = render_scrollbar_marks(self.build_search_marks(palette));
+        let cursor_marks = render_scrollbar_marks(self.build_cursor_marks(palette));
         let modals_closed = self.submit_modal.is_none() && self.settings_modal.is_none();
         div()
             .relative()
@@ -968,6 +970,7 @@ impl Render for ReviewView {
                                     .children(self.render_sticky_header(palette, cx))
                                     .child(attention_marks)
                                     .child(search_marks)
+                                    .child(cursor_marks)
                                     .children(diff_scrollbar),
                             ),
                     )
