@@ -43,7 +43,6 @@ impl ReviewView {
         let input = create_reply_input(&body, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
         self.replace_reply_input(&id, inline, &input);
-        self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
     }
@@ -53,7 +52,6 @@ impl ReviewView {
             return;
         };
         self.replies.remove(&placed.thread.id);
-        self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
     }
@@ -62,7 +60,6 @@ impl ReviewView {
         if !self.resolves.remove(thread_id) {
             self.resolves.insert(thread_id.to_string());
         }
-        self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
     }
@@ -84,7 +81,6 @@ impl ReviewView {
         }
         self.replies.insert(placed.thread.id.clone(), body);
         input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
     }

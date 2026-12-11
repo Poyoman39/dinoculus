@@ -361,9 +361,7 @@ impl ReviewView {
     }
 
     pub(super) fn cache_search_marks(&mut self) {
-        let Some(tops) = self.row_tops.clone() else {
-            return;
-        };
+        let tops = self.row_tops.clone();
         if self
             .search
             .marks
