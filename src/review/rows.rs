@@ -6,7 +6,10 @@ use gpui::{
     Resource, Styled, StyledImage, Window, div, img, prelude::*, px, rgb,
 };
 
+use gpui_component::tooltip::Tooltip;
+
 use crate::button::{ButtonSize, render_button};
+use crate::review::path_label::render_path_label;
 use crate::review::tree_card::render_diff_stat;
 use crate::review::{ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
@@ -152,11 +155,17 @@ impl ReviewView {
                             .when(viewed, |title| title.opacity(VIEWED_OPACITY))
                             .child(
                                 div()
+                                    .id(("file-path", file))
                                     .min_w_0()
-                                    .truncate()
                                     .font_family(theme::MONO_FONT)
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(diff.path.clone()),
+                                    .tooltip({
+                                        let path = diff.path.clone();
+                                        move |window, cx| {
+                                            Tooltip::new(path.clone()).build(window, cx)
+                                        }
+                                    })
+                                    .child(render_path_label(diff.path.clone())),
                             )
                             .when(!diff.binary, |title| {
                                 title.children(render_diff_stat(diff.added, diff.removed, palette))
