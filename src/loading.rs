@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::load::LoadStep;
+use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme;
 
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
@@ -83,6 +84,7 @@ impl Render for LoadingView {
                 .items_center()
                 .gap_1()
                 .text_color(rgb(palette.text_muted))
+                .child(render_spinner("loading-spinner", SpinnerSize::Large))
                 .child("Loading review…")
                 .children(
                     self.progress
