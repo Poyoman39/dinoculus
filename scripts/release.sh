@@ -18,6 +18,8 @@ cd "$(dirname "$0")/.."
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "not on main" >&2; exit 1; }
 current=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 [ "$current" = "$version" ] || { echo "Cargo.toml is at $current, not $version" >&2; exit 1; }
+name=$(cat RELEASE_NAME)
+[ -n "$name" ] || { echo "RELEASE_NAME is empty" >&2; exit 1; }
 git fetch -q origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "main is not in sync with origin/main" >&2; exit 1; }
 ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "tag $tag already exists" >&2; exit 1; }
@@ -59,15 +61,15 @@ body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 { cat "$notes"; echo; jq -r .announcement_github_body target/distrib/dist-manifest.json; } > "$body"
 
-git tag -m "dinoculus $version" "$tag"
+git tag -m "dinoculus $version ($name)" "$tag"
 git push -q origin "$tag"
 case "$version" in
 *-*)
-  gh release create "$tag" --title "$tag" --notes-file "$body" --prerelease $files
+  gh release create "$tag" --title "$tag — $name" --notes-file "$body" --prerelease $files
   installer="https://github.com/Poyoman39/dinoculus/releases/download/$tag/dinoculus-installer.sh"
   ;;
 *)
-  gh release create "$tag" --title "$tag" --notes-file "$body" $files
+  gh release create "$tag" --title "$tag — $name" --notes-file "$body" $files
   installer="https://github.com/Poyoman39/dinoculus/releases/latest/download/dinoculus-installer.sh"
   tap=$(mktemp -d)
   gh repo clone Poyoman39/homebrew-tap "$tap" -- -q

@@ -48,7 +48,7 @@ use crate::settings::get_repo_root;
 actions!(dinoculus, [Quit]);
 
 #[derive(Parser)]
-#[command(version, about, args_conflicts_with_subcommands = true)]
+#[command(version = env!("DINOCULUS_VERSION"), about, args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
