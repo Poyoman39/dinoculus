@@ -40,6 +40,7 @@ use gpui_component::Root;
 use crate::command::{TIMEOUT, run_shell};
 use crate::load::{Loaded, build_local_changes_load, load_raw, load_review};
 use crate::loading::LoadingView;
+use crate::review::file_finder::bind_file_finder_keys;
 use crate::review::review_keys::{OpenSettings, bind_review_keys};
 use crate::review::search_bar::bind_search_keys;
 use crate::review::{Commands, ReviewView};
@@ -207,6 +208,7 @@ fn open_review_window(
     dock_icon::set_dock_icon();
     gpui_component::init(cx);
     bind_search_keys(cx);
+    bind_file_finder_keys(cx);
     bind_review_keys(cx);
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
