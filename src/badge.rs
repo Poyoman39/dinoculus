@@ -62,7 +62,7 @@ pub const DECORATIONS: [Tag; 3] = [
     },
     Tag {
         name: "blocking",
-        color: 0x374151,
+        color: 0x991b1b,
     },
     Tag {
         name: "if-minor",
