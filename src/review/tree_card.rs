@@ -163,7 +163,7 @@ impl ReviewView {
             .into_any_element()
     }
 
-    fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
+    pub(super) fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
         if let Some(row) = self.rows.iter().position(|row| *row == Row::File(file)) {
             self.list_state.scroll_to(ListOffset {
                 item_ix: row,

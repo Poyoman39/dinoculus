@@ -45,6 +45,12 @@ impl ReviewView {
                     .into_any_element()
             }
             Some(Row::Thread(thread)) => self.render_inline_thread(row, thread, palette, cx),
+            Some(Row::ResolvedThread(thread)) => {
+                self.render_resolved_thread(row, thread, palette, cx)
+            }
+            Some(Row::UnplacedThreads(file)) => {
+                self.render_unplaced_threads(row, file, palette, cx)
+            }
             Some(Row::Comment(anchor)) => self.render_inline_comment(row, anchor, palette, cx),
             Some(Row::Editor) => self.render_editor(palette, cx),
             None => div().into_any_element(),
@@ -306,6 +312,8 @@ fn describe_row(row: Option<Row>) -> &'static str {
         Some(Row::Expanded(..)) => "expanded",
         Some(Row::Tail(_)) => "tail",
         Some(Row::Thread(_)) => "thread",
+        Some(Row::ResolvedThread(_)) => "resolved thread",
+        Some(Row::UnplacedThreads(_)) => "unplaced threads",
         Some(Row::Comment(_)) => "comment",
         Some(Row::Editor) => "editor",
         None => "none",

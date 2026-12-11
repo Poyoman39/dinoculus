@@ -90,11 +90,11 @@ All the details: [Usage](docs/usage.md).
 
 - **Text selection and search.** Drag over code or double-click a word to select, Cmd+C copies; Cmd+F searches (the selection, if any), with matches marked on the diff scrollbar and matching rows highlighted. Right-click a line to open it in your editor, comment it or search the word under the mouse. → [Commenting](docs/usage.md#commenting)
 
-- **Code dimming.** `d` (or the switch) cycles Off / Commented files only (default) / All files, dimming code so comments stand out; hovering a file's code shows it at full brightness.
+- **Code dimming.** `d` (or the switch) cycles Off / Commented files only (default) / All files, dimming code so comments stand out; a file counts as commented when it has a draft comment or an open thread on one of its lines. Hovering a file's code shows it at full brightness.
 
 - **Conventional comment badges.** Pick a label and decoration; badges show as colored pills. → [Badges](docs/usage.md#conventional-comment-badges)
 
-- **Review threads and replies.** Threads show under their lines and in the side panel, replies as sub-cards; a thread's Submit button saves your reply as a draft, Resolve marks the thread, applied when you submit. → [Threads](docs/usage.md#threads-and-replies)
+- **Review threads and replies.** Threads show under their lines and in the side panel, replies as sub-cards; resolved threads fold to a one-line summary, threads outside the diff are listed under their file header, and every comment has a mark on the diff scrollbar. A thread's Submit button saves your reply as a draft, Resolve marks the thread, applied when you submit. → [Threads](docs/usage.md#threads-and-replies)
 
 - **Refresh keeps your drafts.** Drafts stay on their lines; one whose line left the diff is dropped with a notice. → [Refresh](docs/usage.md#refresh)
 
