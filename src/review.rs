@@ -40,6 +40,7 @@ mod dim;
 mod inline_notes;
 mod line_menu;
 mod panel;
+mod path_label;
 pub(crate) mod review_keys;
 mod rows;
 pub(crate) mod search_bar;
