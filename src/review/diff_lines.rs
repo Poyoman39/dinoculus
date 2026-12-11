@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, Div, HighlightStyle, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    Stateful, StyledText, TextLayout, combine_highlights, div, prelude::*, px, rgb, rgba,
+    Stateful, StyledText, TextLayout, UnderlineStyle, combine_highlights, div, prelude::*, px, rgb,
+    rgba,
 };
 
 use crate::button::{ButtonSize, render_button};
@@ -10,6 +11,7 @@ use crate::diff::{LineKind, LineRef, find_old_line};
 use crate::highlight::Token;
 use crate::review::line_menu::attach_line_menu;
 use crate::review::panel::PanelItem;
+use crate::review::selection::find_word_range;
 use crate::review::title_strip::render_pill;
 use crate::review::{Direction, EXPAND_STEP, ReviewView};
 use crate::search::find_line_matches;
@@ -180,11 +182,19 @@ impl ReviewView {
         };
         let on_cursor = self.cursor == Some(anchor);
         let line_matches = find_line_matches(&self.search.matches, anchor);
-        let highlighted =
-            self.build_line_text(anchor, word_background, line_matches.clone(), palette);
+        let underlined = self.find_underlined_word(anchor);
+        let pointer = underlined.is_some();
+        let highlighted = self.build_line_text(
+            anchor,
+            word_background,
+            line_matches.clone(),
+            underlined,
+            palette,
+        );
         let layout = highlighted.layout().clone();
         let press_text_layout = layout.clone();
         let menu_text_layout = layout.clone();
+        let hover_text_layout = layout.clone();
         let selected = self
             .find_selected_lines()
             .is_some_and(|lines| lines.contains(&anchor));
@@ -259,15 +269,50 @@ impl ReviewView {
             )
             .child(
                 div()
+                    .id("line-text")
                     .flex_1()
                     .min_w_0()
                     .pr_4()
-                    .cursor_text()
+                    .map(|cell| {
+                        if pointer {
+                            cell.cursor_pointer()
+                        } else {
+                            cell.cursor_text()
+                        }
+                    })
+                    .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
+                        let word = find_word_under(
+                            &view.get_diff_line(anchor).text,
+                            &hover_text_layout,
+                            event.position,
+                        )
+                        .map(|range| (anchor, range));
+                        view.track_command(event.modifiers.platform, cx);
+                        view.track_hovered_word(word, cx)
+                    }))
+                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                        if !hovered
+                            && view
+                                .hovered_word
+                                .as_ref()
+                                .is_some_and(|(line, _)| *line == anchor)
+                        {
+                            view.track_hovered_word(None, cx)
+                        }
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                        cx.listener(move |view, event: &MouseDownEvent, window, cx| {
                             let index = find_text_index(&press_text_layout, event.position);
-                            if event.click_count == 2 {
+                            if event.modifiers.platform {
+                                let text = &view.get_diff_line(anchor).text;
+                                if let Some(query) =
+                                    find_word_under(text, &press_text_layout, event.position)
+                                        .map(|range| text[range].to_string())
+                                {
+                                    view.open_search(Some(query), window, cx)
+                                }
+                            } else if event.click_count == 2 {
                                 view.select_word(anchor, index, cx)
                             } else {
                                 view.start_text_selection(anchor, index, cx)
@@ -290,11 +335,39 @@ impl ReviewView {
             .into_any_element()
     }
 
+    pub(super) fn track_command(&mut self, held: bool, cx: &mut Context<Self>) {
+        if self.command_held != held {
+            self.command_held = held;
+            cx.notify();
+        }
+    }
+
+    fn track_hovered_word(
+        &mut self,
+        word: Option<(LineRef, Range<usize>)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hovered_word != word {
+            self.hovered_word = word;
+            if self.command_held {
+                cx.notify();
+            }
+        }
+    }
+
+    fn find_underlined_word(&self, anchor: LineRef) -> Option<Range<usize>> {
+        self.hovered_word
+            .as_ref()
+            .filter(|(line, _)| self.command_held && *line == anchor)
+            .map(|(_, range)| range.clone())
+    }
+
     fn build_line_text(
         &self,
         anchor: LineRef,
         word_background: u32,
         line_matches: Range<usize>,
+        underlined: Option<Range<usize>>,
         palette: &Palette,
     ) -> StyledText {
         let line = self.get_diff_line(anchor);
@@ -307,8 +380,20 @@ impl ReviewView {
             .find_selected_range(anchor)
             .filter(|range| !range.is_empty())
             .map(|range| to_background_highlight(range, palette.accent_subtle));
+        let underline = underlined.map(|range| {
+            (
+                range,
+                HighlightStyle {
+                    underline: Some(UnderlineStyle {
+                        thickness: px(1.),
+                        ..UnderlineStyle::default()
+                    }),
+                    ..HighlightStyle::default()
+                },
+            )
+        });
         let text = StyledText::new(line.text.clone());
-        if line_matches.is_empty() && selection.is_none() {
+        if line_matches.is_empty() && selection.is_none() && underline.is_none() {
             return text.with_highlights(spans);
         }
         let marks = self.search.matches[line_matches.clone()]
@@ -322,7 +407,10 @@ impl ReviewView {
                 };
                 to_background_highlight(occurrence.range.clone(), color)
             });
-        text.with_highlights(combine_highlights(spans, marks.chain(selection)))
+        text.with_highlights(combine_highlights(
+            spans,
+            marks.chain(selection).chain(underline),
+        ))
     }
 
     fn get_line_spans(&self, anchor: LineRef) -> &[(Range<usize>, Token)] {
@@ -446,6 +534,15 @@ fn style_tokens(
             },
         )
     })
+}
+
+fn find_word_under(
+    text: &str,
+    layout: &TextLayout,
+    position: Point<Pixels>,
+) -> Option<Range<usize>> {
+    let index = layout.index_for_position(position).ok()?;
+    find_word_range(text, index).filter(|range| range.contains(&index))
 }
 
 fn find_text_index(layout: &TextLayout, position: Point<Pixels>) -> usize {

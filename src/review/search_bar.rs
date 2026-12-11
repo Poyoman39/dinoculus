@@ -78,12 +78,14 @@ impl SearchBar {
 }
 
 impl ReviewView {
-    pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_search(
+        &mut self,
+        query: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.search.visible = true;
-        if let Some(query) = self
-            .find_selected_text()
-            .filter(|text| !text.contains('\n'))
-        {
+        if let Some(query) = query.filter(|text| !text.contains('\n')) {
             self.search
                 .input
                 .update(cx, |input, cx| input.set_value(query, window, cx));
@@ -275,8 +277,10 @@ impl ReviewView {
     }
 
     pub(super) fn bind_search_actions(root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|view, _: &OpenSearch, window, cx| view.open_search(window, cx)))
-            .on_action(cx.listener(|view, _: &SelectNextMatch, _, cx| view.select_next_match(cx)))
+        root.on_action(cx.listener(|view, _: &SelectNextMatch, _, cx| view.select_next_match(cx)))
+            .on_action(cx.listener(|view, _: &OpenSearch, window, cx| {
+                view.open_search(view.find_selected_text(), window, cx)
+            }))
             .on_action(
                 cx.listener(|view, _: &SelectPreviousMatch, _, cx| view.select_previous_match(cx)),
             )
