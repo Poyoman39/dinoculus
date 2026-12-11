@@ -7,6 +7,7 @@ mod diff;
 mod dock_icon;
 mod drafts;
 mod file_icons;
+mod folder;
 mod highlight;
 mod load;
 mod loading;
@@ -74,7 +75,7 @@ struct Cli {
         help = "Print the submission JSON to stdout instead of running --submit"
     )]
     stdout: bool,
-    #[arg(help = "Unified diff or load JSON file")]
+    #[arg(help = "Unified diff or load JSON file, or a folder to review")]
     file: Option<PathBuf>,
 }
 
@@ -87,6 +88,8 @@ enum Command {
     },
     #[command(about = "Print the local git diff as load JSON")]
     GitDiff,
+    #[command(about = "Print a folder's files as load JSON")]
+    Folder { dir: PathBuf },
     #[command(about = "Trust this repo's .dinoculus/config.toml")]
     Trust,
 }
@@ -103,6 +106,7 @@ fn main() -> ExitCode {
         Some(Command::Update { background: true }) => update::run_background(),
         Some(Command::Update { background: false }) => update::run_foreground(),
         Some(Command::GitDiff) => print_git_diff_load(),
+        Some(Command::Folder { dir }) => folder::print_folder_load(&dir),
         Some(Command::Trust) => settings::run_trust(),
         None => open_review(cli.load, cli.submit.filter(|_| !cli.stdout), cli.file),
     }
@@ -111,7 +115,7 @@ fn main() -> ExitCode {
 fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBuf>) -> ExitCode {
     let source = load
         .map(Source::Command)
-        .or_else(|| file.map(Source::File))
+        .or_else(|| file.map(get_file_source))
         .or_else(|| read_piped_stdin().map(Source::Stdin))
         .or_else(|| get_default_load_command().map(Source::Command))
         .unwrap_or_else(|| {
@@ -179,11 +183,28 @@ fn get_file_title(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+fn get_file_source(path: PathBuf) -> Source {
+    get_folder_load_command(&path).map_or(Source::File(path), Source::Command)
+}
+
+fn get_folder_load_command(path: &Path) -> Option<String> {
+    let dir = fs::canonicalize(path).ok().filter(|dir| dir.is_dir())?;
+    let executable = env::current_exe().ok()?;
+    Some(format!(
+        "{} folder {}",
+        quote_path(&executable),
+        quote_path(&dir)
+    ))
+}
+
 fn get_default_load_command() -> Option<String> {
     get_repo_root()?;
     let executable = env::current_exe().ok()?;
-    let quoted = executable.to_string_lossy().replace('\'', r"'\''");
-    Some(format!("'{quoted}' git-diff"))
+    Some(format!("{} git-diff", quote_path(&executable)))
+}
+
+fn quote_path(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
 }
 
 fn build_git_diff_load() -> Result<serde_json::Value, String> {

@@ -3,8 +3,7 @@ use std::ops::Range;
 
 use gpui::{AnyElement, div, prelude::*, px, rgb, rgba};
 
-use crate::diff::LineRef;
-use crate::review::inline_notes::{render_note_card, render_note_row};
+use crate::review::inline_notes::render_note_card;
 use crate::review::panel::PanelItem;
 use crate::review::threads::PlacedThread;
 use crate::review::{ReviewView, Row};
@@ -35,39 +34,37 @@ impl ReviewView {
     }
 
     pub(super) fn build_comment_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
-        let accent = self.review.mode.get_mode_colors(palette).accent;
-        let thread_lines: BTreeSet<LineRef> = self
+        let colors = [
+            self.review.mode.get_mode_colors(palette).accent,
+            palette.github_mark,
+        ];
+        let find_mark_row = |file: usize, row: Row| {
+            if self.collapsed_files.contains(&self.review.files[file].path) {
+                self.find_row(Row::File(file))
+            } else {
+                self.find_row(row)
+            }
+        };
+        let drafts = self
+            .comments
+            .keys()
+            .filter_map(|anchor| find_mark_row(anchor.file, Row::Line(*anchor)))
+            .map(|row| (row, 0));
+        let threads = self
             .threads
             .iter()
-            .filter_map(|placed| placed.anchor)
-            .collect();
-        let total = self.rows.len().max(1) as f32;
-        self.rows
-            .iter()
-            .enumerate()
-            .flat_map(|(index, row)| {
-                let (draft, thread) = match *row {
-                    Row::Line(anchor) => (
-                        self.comments.contains_key(&anchor),
-                        thread_lines.contains(&anchor),
-                    ),
-                    Row::UnplacedThreads(_) => (false, true),
-                    Row::File(file)
-                        if self.collapsed_files.contains(&self.review.files[file].path) =>
-                    {
-                        (
-                            self.comments.keys().any(|anchor| anchor.file == file),
-                            self.threads.iter().any(|placed| placed.file == Some(file)),
-                        )
-                    }
-                    _ => (false, false),
-                };
-                let span = index as f32 / total..(index + 1) as f32 / total;
-                [(draft, accent), (thread, palette.github_mark)]
-                    .into_iter()
-                    .filter(|(present, _)| *present)
-                    .map(move |(_, color)| (span.clone(), color << 8 | 0xff))
+            .filter_map(|placed| {
+                let file = placed.file?;
+                find_mark_row(
+                    file,
+                    placed.anchor.map_or(Row::UnplacedThreads(file), Row::Line),
+                )
             })
+            .map(|row| (row, 1));
+        let marks: BTreeSet<(usize, usize)> = drafts.chain(threads).collect();
+        marks
+            .into_iter()
+            .map(|(row, kind)| (self.get_row_span(row), colors[kind] << 8 | 0xff))
             .collect()
     }
 
@@ -87,7 +84,7 @@ impl ReviewView {
             .unwrap_or_default();
         let replies = placed.thread.comments.len().saturating_sub(1);
         let expanded = self.is_thread_expanded(thread);
-        render_note_row()
+        self.render_note_row()
             .child(
                 render_note_card(("resolved-thread", row), palette.github_mark, palette)
                     .flex_col()

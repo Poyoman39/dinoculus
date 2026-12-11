@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::path::Path;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gpui::{Context, SharedString, Task};
 use syntect::easy::HighlightLines;
@@ -14,6 +14,7 @@ use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, expand_tabs};
 use crate::load::Preview;
 use crate::review::ReviewView;
 
+static HIGHLIGHTER: LazyLock<Highlighter> = LazyLock::new(Highlighter::load);
 const MAX_LINES: usize = 5000;
 const MAX_LINE_LENGTH: usize = 2000;
 const SCOPE_TOKENS: [(&str, Token); 7] = [
@@ -283,9 +284,7 @@ pub fn spawn_highlighting(
 ) -> Task<()> {
     cx.spawn(async move |view, cx| {
         let background = cx.background_executor().clone();
-        let highlighter = Arc::new(background.spawn(async { Highlighter::load() }).await);
         for file in 0..files.len() {
-            let highlighter = highlighter.clone();
             let diffs = files.clone();
             let sources = sources.clone();
             let (spans, full_source) = background
@@ -294,7 +293,7 @@ pub fn spawn_highlighting(
                     let source = sources[file].as_ref().filter(|_| !diff.hunks.is_empty());
                     let old = source.and_then(|source| read_full_source(source.old.as_deref()));
                     let new = source.and_then(|source| read_full_source(source.new.as_deref()));
-                    let (spans, source_spans) = highlighter
+                    let (spans, source_spans) = HIGHLIGHTER
                         .highlight_file(diff, old.as_deref(), new.as_deref())
                         .map_or((None, None), |highlighted| {
                             (Some(highlighted.hunks), highlighted.source)
@@ -324,6 +323,28 @@ pub fn spawn_highlighting(
                 return;
             }
         }
+    })
+}
+
+pub fn spawn_file_highlighting(
+    files: Arc<[FileDiff]>,
+    file: usize,
+    cx: &mut Context<ReviewView>,
+) -> Task<()> {
+    cx.spawn(async move |view, cx| {
+        let spans = cx
+            .background_executor()
+            .spawn(async move {
+                HIGHLIGHTER
+                    .highlight_file(&files[file], None, None)
+                    .map(|highlighted| highlighted.hunks)
+            })
+            .await;
+        view.update(cx, |view, cx| {
+            view.highlights[file] = spans;
+            cx.notify();
+        })
+        .ok();
     })
 }
 

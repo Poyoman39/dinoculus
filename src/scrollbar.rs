@@ -4,8 +4,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Context, IntoElement, ListState, MouseButton, MouseMoveEvent, Pixels,
-    RenderOnce, ScrollHandle, Styled, Task, Window, div, point, prelude::*, px, relative, rgba,
+    AnyElement, App, Context, IntoElement, ListOffset, ListState, MouseButton, MouseMoveEvent,
+    Pixels, RenderOnce, ScrollHandle, Styled, Task, Window, div, point, prelude::*, px, relative,
+    rgba,
 };
 
 use crate::review::ReviewView;
@@ -21,6 +22,7 @@ pub const SCROLLBAR_GUTTER: f32 = SCROLLBAR_GAP + WIDTH + SCROLLBAR_GAP;
 #[derive(Clone)]
 pub enum ScrollSource {
     List(ListState),
+    Model(ListState, Rc<[Pixels]>),
     Element(ScrollHandle),
 }
 
@@ -71,6 +73,16 @@ impl ScrollSource {
                 max: state.max_offset_for_scrollbar().height,
                 viewport: state.viewport_bounds().size.height,
             },
+            Self::Model(state, tops) => {
+                let top = state.logical_scroll_top();
+                let viewport = state.viewport_bounds().size.height;
+                let total = tops.last().copied().unwrap_or(Pixels::ZERO);
+                ScrollMetrics {
+                    offset: tops.get(top.item_ix).copied().unwrap_or(total) + top.offset_in_item,
+                    max: (total - viewport).max(Pixels::ZERO),
+                    viewport,
+                }
+            }
             Self::Element(handle) => ScrollMetrics {
                 offset: -handle.offset().y,
                 max: handle.max_offset().height,
@@ -82,6 +94,7 @@ impl ScrollSource {
     fn set_offset(&self, offset: Pixels) {
         match self {
             Self::List(state) => state.set_offset_from_scrollbar(point(px(0.), offset)),
+            Self::Model(state, tops) => state.scroll_to(find_list_offset(tops, offset)),
             Self::Element(handle) => handle.set_offset(point(px(0.), -offset)),
         }
     }
@@ -237,6 +250,14 @@ pub fn render_scrollbar_marks(marks: Vec<(Range<f32>, u32)>) -> impl IntoElement
                 .min_h(px(2.))
                 .bg(rgba(color))
         }))
+}
+
+fn find_list_offset(tops: &[Pixels], offset: Pixels) -> ListOffset {
+    let item_ix = tops.partition_point(|top| *top <= offset).saturating_sub(1);
+    ListOffset {
+        item_ix,
+        offset_in_item: offset - tops.get(item_ix).copied().unwrap_or(Pixels::ZERO),
+    }
 }
 
 fn measure_thumb(metrics: &ScrollMetrics) -> Option<Thumb> {

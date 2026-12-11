@@ -1,14 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
-    App, Context, Div, Entity, Focusable, IntoElement, KeyBinding, ParentElement, SharedString,
-    Styled, Subscription, Window, actions, div, prelude::*, px, rgb, rgba,
+    App, Context, Div, Entity, Focusable, IntoElement, KeyBinding, ParentElement, Pixels,
+    SharedString, Styled, Subscription, Window, actions, div, prelude::*, px, rgb, rgba,
 };
 use gpui_component::input::{Escape, InputEvent, InputState};
 
 use crate::button::{ButtonSize, render_button};
-use crate::diff::LineRef;
 use crate::review::{ReviewView, Row, get_line_anchor, render_input};
 use crate::search::{SearchMatch, SearchOption, find_matches};
 use crate::theme::{self, Palette};
@@ -27,6 +27,7 @@ actions!(
 
 pub(super) const KEY_CONTEXT: &str = "SearchBar";
 const INPUT_WIDTH: f32 = 320.;
+const MARK_BUCKETS: f32 = 1000.;
 const OPTION_LABELS: [(SearchOption, &str); 3] = [
     (SearchOption::CaseSensitive, "Aa"),
     (SearchOption::WholeWord, "ab"),
@@ -53,6 +54,7 @@ pub(super) struct SearchBar {
     pub(super) matches: Vec<SearchMatch>,
     invalid: bool,
     pub(super) current: usize,
+    marks: Option<(Rc<[Pixels]>, Vec<Range<f32>>)>,
     _subscription: Subscription,
 }
 
@@ -72,6 +74,7 @@ impl SearchBar {
             matches: Vec::new(),
             invalid: false,
             current: 0,
+            marks: None,
             _subscription: subscription,
         }
     }
@@ -122,6 +125,7 @@ impl ReviewView {
         let first_line = self.rows.iter().skip(top).find_map(get_line_anchor);
         self.search.invalid = results.is_err();
         self.search.matches = results.unwrap_or_default();
+        self.search.marks = None;
         self.search.current = first_line
             .map(|anchor| {
                 self.search
@@ -135,6 +139,7 @@ impl ReviewView {
     fn close_search(&mut self, cx: &mut Context<Self>) {
         self.search.visible = false;
         self.search.matches = Vec::new();
+        self.search.marks = None;
         self.search.invalid = false;
         cx.notify();
     }
@@ -231,49 +236,63 @@ impl ReviewView {
         if self.search.matches.is_empty() {
             return Vec::new();
         }
-        let total = self.rows.len().max(1) as f32;
-        let line_rows: BTreeMap<LineRef, usize> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| match row {
-                Row::Line(anchor) => Some((*anchor, index)),
-                _ => None,
-            })
-            .collect();
-        let file_rows: HashMap<usize, usize> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| match row {
-                Row::File(file) => Some((*file, index)),
-                _ => None,
-            })
-            .collect();
-        let find_row = |found: &SearchMatch| {
-            line_rows
-                .get(&found.anchor)
-                .or_else(|| file_rows.get(&found.anchor.file))
-                .copied()
-        };
         let current_row = self
             .search
             .matches
             .get(self.search.current)
-            .and_then(find_row);
-        let other_rows: BTreeSet<usize> = self
+            .and_then(|found| self.find_match_row(found));
+        let others: Vec<Range<f32>> = self.search.marks.as_ref().map_or_else(
+            || {
+                let other_rows: BTreeSet<usize> = self
+                    .search
+                    .matches
+                    .iter()
+                    .filter_map(|found| self.find_match_row(found))
+                    .filter(|row| Some(*row) != current_row)
+                    .collect();
+                other_rows
+                    .into_iter()
+                    .map(|row| self.get_row_span(row))
+                    .collect()
+            },
+            |(_, spans)| spans.clone(),
+        );
+        others
+            .into_iter()
+            .map(|span| (span, palette.search_match))
+            .chain(current_row.map(|row| (self.get_row_span(row), palette.search_current)))
+            .collect()
+    }
+
+    pub(super) fn cache_search_marks(&mut self) {
+        let Some(tops) = self.row_tops.clone() else {
+            return;
+        };
+        if self
+            .search
+            .marks
+            .as_ref()
+            .is_some_and(|(cached, _)| Rc::ptr_eq(cached, &tops))
+        {
+            return;
+        }
+        let buckets: BTreeSet<usize> = self
             .search
             .matches
-            .iter()
-            .filter_map(find_row)
-            .filter(|row| Some(*row) != current_row)
+            .chunk_by(|previous, next| previous.anchor == next.anchor)
+            .filter_map(|line| self.find_match_row(&line[0]))
+            .map(|row| (self.get_row_span(row).start * MARK_BUCKETS) as usize)
             .collect();
-        other_rows
+        let spans = buckets
             .into_iter()
-            .map(|row| (row, palette.search_match))
-            .chain(current_row.map(|row| (row, palette.search_current)))
-            .map(|(row, color)| (row as f32 / total..(row + 1) as f32 / total, color))
-            .collect()
+            .map(|bucket| bucket as f32 / MARK_BUCKETS..(bucket + 1) as f32 / MARK_BUCKETS)
+            .collect();
+        self.search.marks = Some((tops, spans));
+    }
+
+    fn find_match_row(&self, found: &SearchMatch) -> Option<usize> {
+        self.find_row(Row::Line(found.anchor))
+            .or_else(|| self.find_row(Row::File(found.anchor.file)))
     }
 
     pub(super) fn bind_search_actions(root: Div, cx: &mut Context<Self>) -> Div {

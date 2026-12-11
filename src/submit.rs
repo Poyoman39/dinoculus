@@ -32,7 +32,8 @@ struct SubmittedComment<'a> {
     diff: Option<&'a str>,
     path: &'a str,
     line: Option<u32>,
-    side: Side,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    side: Option<Side>,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -42,6 +43,7 @@ struct SubmittedComment<'a> {
 }
 
 pub fn build_submission<'a>(
+    folder: bool,
     event: Option<&str>,
     body: Option<&str>,
     comments: impl IntoIterator<Item = SentComment<'a>>,
@@ -51,13 +53,16 @@ pub fn build_submission<'a>(
     json!({
         "event": event,
         "body": body,
-        "comments": comments.into_iter().filter_map(build_comment).collect::<Vec<_>>(),
+        "comments": comments
+            .into_iter()
+            .filter_map(|comment| build_comment(comment, folder))
+            .collect::<Vec<_>>(),
         "replies": replies.into_iter().collect::<Vec<_>>(),
         "resolve": resolve.into_iter().collect::<Vec<&str>>(),
     })
 }
 
-fn build_comment(comment: SentComment) -> Option<SubmittedComment> {
+fn build_comment(comment: SentComment, folder: bool) -> Option<SubmittedComment> {
     let first = comment.lines.first()?;
     let (side, line) = get_line_position(comment.lines.last()?);
     let (start_side, start_line) = if comment.lines.len() > 1 {
@@ -76,9 +81,9 @@ fn build_comment(comment: SentComment) -> Option<SubmittedComment> {
         diff: comment.diff,
         path: comment.path,
         line,
-        side,
+        side: (!folder).then_some(side),
         start_line,
-        start_side,
+        start_side: start_side.filter(|_| !folder),
         quote,
         body: comment.body,
     })
@@ -147,6 +152,7 @@ impl ReviewView {
             .get(self.selected_event)
             .map(String::as_str);
         let payload = build_submission(
+            self.review.folder,
             event,
             body.as_deref(),
             comments,
@@ -364,6 +370,7 @@ mod tests {
             },
         ];
         let submission = build_submission(
+            false,
             Some("REQUEST_CHANGES"),
             Some("Looks good overall"),
             [

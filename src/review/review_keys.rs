@@ -126,28 +126,19 @@ impl ReviewView {
         self.toggle_file_viewed(file, cx);
         if self.viewed_files.contains(&self.review.files[file].path) {
             let next = self
-                .rows
-                .iter()
-                .skip_while(|row| **row != Row::File(file))
-                .find_map(get_line_anchor);
+                .find_row(Row::File(file))
+                .and_then(|header| self.rows[header..].iter().find_map(get_line_anchor));
             self.move_cursor(next, cx);
         }
     }
 
     fn find_cursor_row(&self) -> Option<usize> {
-        let cursor = self.cursor?;
-        self.rows.iter().position(|row| *row == Row::Line(cursor))
+        self.find_row(Row::Line(self.cursor?))
     }
 
     pub(super) fn build_cursor_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
-        let total = self.rows.len().max(1) as f32;
         self.find_cursor_row()
-            .map(|row| {
-                (
-                    row as f32 / total..(row + 1) as f32 / total,
-                    (palette.accent << 8) | 0xff,
-                )
-            })
+            .map(|row| (self.get_row_span(row), (palette.accent << 8) | 0xff))
             .into_iter()
             .collect()
     }

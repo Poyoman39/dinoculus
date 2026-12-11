@@ -80,6 +80,7 @@ impl ReviewView {
         let viewport_top = self.list_state.viewport_bounds().top();
         let offset = self
             .find_next_header(header)
+            .filter(|next| self.is_row_in_reach(*next))
             .and_then(|next| self.list_state.bounds_for_item(next))
             .map_or(px(0.), |next| {
                 let sticky_height =
@@ -184,10 +185,10 @@ impl ReviewView {
                                             .child(render_path_label(diff.path.clone())),
                                     ),
                             )
-                            .when(!diff.binary, |title| {
+                            .when(!diff.binary && !self.review.folder, |title| {
                                 title.children(render_diff_stat(diff.added, diff.removed, palette))
                             })
-                            .when(diff.hunks.is_empty(), |title| {
+                            .when(diff.hunks.is_empty() && !self.review.folder, |title| {
                                 title.child(
                                     div()
                                         .text_color(rgb(palette.text_muted))
@@ -231,7 +232,7 @@ impl ReviewView {
     }
 }
 
-fn get_header_top_padding(file: usize) -> f32 {
+pub(super) fn get_header_top_padding(file: usize) -> f32 {
     if file == 0 {
         FIRST_FILE_HEADER_TOP_PADDING
     } else {

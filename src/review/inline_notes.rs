@@ -6,7 +6,6 @@ use gpui::{
 use crate::badge::{DECORATIONS, LABELS, render_badge_chip, render_comment_body};
 use crate::button::{ButtonSize, render_button, render_divider};
 use crate::diff::LineRef;
-use crate::review::diff_lines::GUTTER_WIDTH;
 use crate::review::panel::{PanelItem, render_comment_actions};
 use crate::review::threads::PlacedThread;
 use crate::review::{PULSE_DURATION, ReviewView, render_comment_input};
@@ -28,7 +27,7 @@ impl ReviewView {
             .map(|comment| comment.body.as_str())
             .unwrap_or_default();
         let accent = self.review.mode.get_mode_colors(palette).accent;
-        render_note_row()
+        self.render_note_row()
             .child(
                 render_note_card(("inline-comment", row), accent, palette)
                     .group("inline-comment")
@@ -64,7 +63,7 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let placed = &self.threads[thread];
-        render_note_row()
+        self.render_note_row()
             .child(
                 render_note_card(("inline-thread", row), palette.github_mark, palette)
                     .flex_col()
@@ -126,7 +125,7 @@ impl ReviewView {
         let selected_decoration = badge
             .and_then(|badge| badge.decoration)
             .map(|decoration| decoration.name);
-        render_note_row()
+        self.render_note_row()
             .child(
                 div()
                     .max_w(px(NOTE_WIDTH))
@@ -226,10 +225,10 @@ impl ReviewView {
                 )
         })
     }
-}
 
-pub(super) fn render_note_row() -> Div {
-    div().pl(px(GUTTER_WIDTH)).pr_4().py_1()
+    pub(super) fn render_note_row(&self) -> Div {
+        div().pl(px(self.get_gutter_width())).pr_4().py_1()
+    }
 }
 
 pub(super) fn render_note_card(

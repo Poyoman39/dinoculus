@@ -168,7 +168,7 @@ impl ReviewView {
         self.pending_reveal = None;
         self.attention_hovered = None;
         self.reset_file_state(cx);
-        self.rows = self.build_rows();
+        self.replace_rows(self.build_rows());
         self.list_state.reset(self.rows.len());
         self.update_search_matches(cx);
         cx.notify();

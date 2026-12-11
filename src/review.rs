@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::iter::once;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -31,7 +32,7 @@ use crate::review::selection::{Selection, TextSelection};
 use crate::review::settings_modal::SettingsModal;
 use crate::review::threads::{PlacedThread, ReplyInputs, create_reply_input};
 use crate::review::title_strip::format_window_title;
-use crate::review::tree_card::build_file_tree;
+use crate::review::tree_card::{FlatTree, build_file_tree};
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
 use crate::settings::get_settings;
 use crate::theme;
@@ -48,6 +49,7 @@ pub(crate) mod named_diffs;
 mod panel;
 mod path_label;
 pub(crate) mod review_keys;
+mod row_model;
 mod rows;
 pub(crate) mod search_bar;
 mod selection;
@@ -63,6 +65,7 @@ const TREE_MIN_WIDTH: f32 = 160.;
 const PANEL_MIN_WIDTH: f32 = 260.;
 const DIFF_MIN_WIDTH: f32 = 320.;
 const REVEAL_CONTEXT_ROWS: usize = 4;
+const LIST_OVERDRAW: f32 = 600.;
 const EXPAND_STEP: u32 = 20;
 const COMMENT_MAX_ROWS: usize = 12;
 #[derive(Clone, Copy)]
@@ -163,6 +166,7 @@ pub struct ReviewView {
     pub replies: BTreeMap<String, String>,
     pub resolves: BTreeSet<String>,
     tree: Vec<TreeNode>,
+    flat_tree: FlatTree,
     collapsed_folders: HashSet<String>,
     collapsed_files: HashSet<SharedString>,
     pub viewed_files: HashSet<SharedString>,
@@ -178,6 +182,8 @@ pub struct ReviewView {
     pub full_sources: Vec<Option<FullSource>>,
     expanded_gaps: HashMap<(usize, usize), (u32, u32)>,
     highlighting: Task<()>,
+    highlight_tasks: HashMap<usize, Task<()>>,
+    row_tops: Option<Rc<[Pixels]>>,
     _appearance: Subscription,
     _bounds: Subscription,
     search: SearchBar,
@@ -206,6 +212,7 @@ impl ReviewView {
             link,
             viewer,
             diffs,
+            folder,
         } = loaded;
         let drafts_path = find_drafts_path(commands.load.as_deref());
         let drafts = drafts_path.as_deref().map(read_drafts).unwrap_or_default();
@@ -248,13 +255,17 @@ impl ReviewView {
             install_trace(trace.clone(), cx);
         }
         window.set_window_title(&format_window_title(&title));
+        let list_state = ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW));
         let mut view = Self {
             commands,
             tree: Vec::new(),
+            flat_tree: FlatTree::default(),
             highlights: Vec::new(),
             full_sources: Vec::new(),
             expanded_gaps: HashMap::new(),
             highlighting: Task::ready(()),
+            highlight_tasks: HashMap::new(),
+            row_tops: None,
             attention_scores: HashMap::new(),
             attention_hovered: None,
             review: Review {
@@ -267,9 +278,14 @@ impl ReviewView {
                 sources: Arc::default(),
                 origins: HashMap::new(),
                 viewer,
+                folder,
             },
             rows: Vec::new(),
-            list_state: ListState::new(0, ListAlignment::Top, px(600.)).measure_all(),
+            list_state: if folder {
+                list_state
+            } else {
+                list_state.measure_all()
+            },
             comments: BTreeMap::new(),
             editor: None,
             selection: None,
@@ -320,8 +336,7 @@ impl ReviewView {
         view.activate_diff(0);
         view.retain_thread_drafts();
         view.reset_file_state(cx);
-        view.rows = view.build_rows();
-        view.remeasure_rows();
+        view.reset_rows();
         view.restore_drafts(editor, shared.message, window, cx);
         if get_settings().attention_auto {
             view.start_attention(cx);
@@ -393,7 +408,7 @@ impl ReviewView {
         {
             self.save_editor(cx);
         }
-        let Some(header) = self.rows.iter().position(|row| *row == Row::File(file)) else {
+        let Some(header) = self.find_row(Row::File(file)) else {
             return;
         };
         let body_end = self.find_next_header(header).unwrap_or(self.rows.len());
@@ -409,15 +424,8 @@ impl ReviewView {
 
     fn find_top_header(&self) -> Option<(usize, usize)> {
         let top = self.list_state.logical_scroll_top().item_ix;
-        self.rows
-            .get(..=top)?
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(index, row)| match row {
-                Row::File(file) => Some((index, *file)),
-                _ => None,
-            })
+        let file = self.get_owning_file(*self.rows.get(top)?);
+        self.find_row(Row::File(file)).map(|header| (header, file))
     }
 
     fn get_top_file(&self) -> Option<usize> {
@@ -523,7 +531,7 @@ impl ReviewView {
 
     fn expand_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> Option<usize> {
         self.set_file_collapsed(anchor.file, false, cx);
-        self.rows.iter().position(|row| *row == Row::Line(anchor))
+        self.find_row(Row::Line(anchor))
     }
 
     fn scroll_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
@@ -588,17 +596,46 @@ impl ReviewView {
             .zip(rows[prefix..].iter().rev())
             .take_while(|(old, new)| old == new)
             .count();
-        let top = shift_scroll_top(
-            self.list_state.logical_scroll_top(),
-            prefix..self.rows.len() - suffix,
-            rows.len() - prefix - suffix,
-        );
+        let replaced = prefix..self.rows.len() - suffix;
+        let inserted = rows.len() - prefix - suffix;
+        if self.review.folder {
+            self.list_state.splice(replaced, inserted);
+        } else {
+            let top = shift_scroll_top(self.list_state.logical_scroll_top(), replaced, inserted);
+            self.list_state.reset(rows.len());
+            self.list_state.scroll_to(top);
+        }
+        self.replace_rows(rows);
+    }
+
+    fn replace_rows(&mut self, rows: Vec<Row>) {
         self.rows = rows;
-        self.list_state.reset(self.rows.len());
-        self.list_state.scroll_to(top);
+        self.row_tops = self.review.folder.then(|| self.build_row_tops());
+    }
+
+    fn reveal_row(&self, row: usize) {
+        if self.is_row_in_reach(row) {
+            self.list_state.scroll_to_reveal_item(row);
+        } else {
+            self.list_state.scroll_to(ListOffset {
+                item_ix: row.saturating_sub(REVEAL_CONTEXT_ROWS),
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
+    fn reset_rows(&mut self) {
+        self.replace_rows(self.build_rows());
+        self.reset_list();
     }
 
     fn remeasure_rows(&self) {
+        if !self.review.folder {
+            self.reset_list();
+        }
+    }
+
+    fn reset_list(&self) {
         let top = self.list_state.logical_scroll_top();
         self.list_state.reset(self.rows.len());
         self.list_state.scroll_to(top);
@@ -610,14 +647,17 @@ impl ReviewView {
         self.highlights = files.iter().map(|_| None).collect();
         self.full_sources = files.iter().map(|_| None).collect();
         self.expanded_gaps = HashMap::new();
-        self.highlighting = spawn_highlighting(files.clone(), self.review.sources.clone(), cx);
+        self.highlight_tasks = HashMap::new();
+        self.highlighting = if self.review.folder {
+            Task::ready(())
+        } else {
+            spawn_highlighting(files.clone(), self.review.sources.clone(), cx)
+        };
+        self.refresh_tree_rows();
     }
 
     fn find_next_header(&self, header: usize) -> Option<usize> {
-        self.rows[header + 1..]
-            .iter()
-            .position(|row| matches!(row, Row::File(_)))
-            .map(|next| header + 1 + next)
+        self.find_row(Row::File(self.get_owning_file(self.rows[header]) + 1))
     }
 
     fn build_rows(&self) -> Vec<Row> {
@@ -653,7 +693,7 @@ impl ReviewView {
             (0..diff.hunks.len()).flat_map(|hunk| self.build_hunk_rows(file, hunk, thread_rows)),
         );
         let tail = diff.hunks.len();
-        if tail > 0 {
+        if tail > 0 && !self.review.folder {
             let GapLines { top, hidden, .. } = self.get_gap_lines(file, tail).unwrap_or_default();
             rows.extend(top.map(|line| Row::Expanded(file, tail, line)));
             if !hidden.is_empty() {
@@ -669,6 +709,12 @@ impl ReviewView {
         hunk: usize,
         thread_rows: &BTreeMap<LineRef, Vec<usize>>,
     ) -> Vec<Row> {
+        let line_count = self.review.files[file].hunks[hunk].lines.len();
+        let line_rows = (0..line_count)
+            .flat_map(|line| self.build_line_rows(LineRef { file, hunk, line }, thread_rows));
+        if self.review.folder {
+            return line_rows.collect();
+        }
         let GapLines {
             top,
             hidden,
@@ -680,11 +726,7 @@ impl ReviewView {
             rows.push(Row::Hunk(file, hunk));
         }
         rows.extend(bottom.map(|line| Row::Expanded(file, hunk, line)));
-        let line_count = self.review.files[file].hunks[hunk].lines.len();
-        rows.extend(
-            (0..line_count)
-                .flat_map(|line| self.build_line_rows(LineRef { file, hunk, line }, thread_rows)),
-        );
+        rows.extend(line_rows);
         rows
     }
 
@@ -692,25 +734,27 @@ impl ReviewView {
         &self,
         anchor: LineRef,
         thread_rows: &BTreeMap<LineRef, Vec<usize>>,
-    ) -> Vec<Row> {
-        let mut rows = vec![Row::Line(anchor)];
-        rows.extend(
-            thread_rows
-                .get(&anchor)
-                .into_iter()
-                .flatten()
-                .map(|thread| self.get_thread_row(*thread)),
-        );
-        if self
+    ) -> impl Iterator<Item = Row> {
+        let note = if self
             .editor
             .as_ref()
             .is_some_and(|editor| editor.anchor == anchor)
         {
-            rows.push(Row::Editor);
-        } else if self.comments.contains_key(&anchor) {
-            rows.push(Row::Comment(anchor));
-        }
-        rows
+            Some(Row::Editor)
+        } else {
+            self.comments
+                .contains_key(&anchor)
+                .then_some(Row::Comment(anchor))
+        };
+        once(Row::Line(anchor))
+            .chain(
+                thread_rows
+                    .get(&anchor)
+                    .into_iter()
+                    .flatten()
+                    .map(|thread| self.get_thread_row(*thread)),
+            )
+            .chain(note)
     }
 
     fn apply_load(
@@ -740,6 +784,7 @@ impl ReviewView {
             link,
             viewer,
             diffs,
+            folder,
         } = loaded;
         let active_name = self.get_active_name();
         let next_active = diffs
@@ -778,12 +823,12 @@ impl ReviewView {
         self.review.mode = mode;
         self.review.link = link;
         self.review.viewer = viewer;
+        self.review.folder = folder;
         if same_diff {
             self.sync_rows();
         } else {
             self.reset_file_state(cx);
-            self.rows = self.build_rows();
-            self.remeasure_rows();
+            self.reset_rows();
             self.update_search_matches(cx);
         }
         self.save_viewed();
@@ -897,10 +942,11 @@ impl Render for ReviewView {
         self.snap_diff_scroll(window.scale_factor());
         if let Some(row) = self.pending_reveal.take() {
             cx.on_next_frame(window, move |view, _, cx| {
-                view.list_state.scroll_to_reveal_item(row);
+                view.reveal_row(row);
                 cx.notify();
             });
         }
+        self.highlight_visible_files(window, cx);
         let palette = theme::get_palette(cx);
         let diff = if self.rows.is_empty() {
             div()
@@ -909,7 +955,11 @@ impl Render for ReviewView {
                 .items_center()
                 .justify_center()
                 .text_color(rgb(palette.text_muted))
-                .child(format!("No changes against {}", self.review.refs.base))
+                .child(if self.review.folder {
+                    "No files".to_string()
+                } else {
+                    format!("No changes against {}", self.review.refs.base)
+                })
                 .into_any_element()
         } else {
             list(
@@ -919,13 +969,13 @@ impl Render for ReviewView {
             .size_full()
             .into_any_element()
         };
-        let diff_scrollbar = render_scrollbar_for(
-            ScrollSource::List(self.list_state.clone()),
-            "diff-card",
-            palette,
-            cx,
+        let diff_source = self.row_tops.clone().map_or_else(
+            || ScrollSource::List(self.list_state.clone()),
+            |tops| ScrollSource::Model(self.list_state.clone(), tops),
         );
+        let diff_scrollbar = render_scrollbar_for(diff_source, "diff-card", palette, cx);
         let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
+        self.cache_search_marks();
         let search_marks = render_scrollbar_marks(self.build_search_marks(palette));
         let cursor_marks = render_scrollbar_marks(self.build_cursor_marks(palette));
         let comment_marks = render_scrollbar_marks(self.build_comment_marks(palette));
@@ -985,7 +1035,7 @@ impl Render for ReviewView {
                             .child(time_section(
                                 self.trace.as_ref(),
                                 Section::Tree,
-                                self.render_tree(palette, cx),
+                                self.render_tree(palette, window, cx),
                             ))
                             .child(render_resize_handle(ResizedCard::Tree, cx))
                     })
