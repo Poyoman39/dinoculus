@@ -5,11 +5,13 @@ use gpui::{
     App, Context, Div, Entity, Focusable, HighlightStyle, IntoElement, KeyBinding, ParentElement,
     ScrollHandle, Styled, StyledText, Subscription, Window, actions, div, prelude::*, px, rgb,
 };
+use gpui_component::Icon;
 use gpui_component::input::{Escape, InputEvent, InputState, MoveDown, MoveUp};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 use crate::diff::FileDiff;
+use crate::file_icons::get_file_icon;
 use crate::review::{ReviewView, render_input};
 use crate::theme::{self, Palette};
 
@@ -151,12 +153,15 @@ impl ReviewView {
             .map(|(index, found, diff)| {
                 let file = found.file;
                 let selected = index == self.file_finder.selected;
+                let (icon, color) = get_file_icon(&diff.path);
                 div()
                     .id(("file-finder-row", index))
                     .px_2()
                     .py_0p5()
                     .rounded(px(6.))
-                    .truncate()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
                     .when(selected, |row| row.bg(rgb(palette.pill_selected)))
                     .when(!selected, |row| {
                         row.hover(|row| row.bg(rgb(palette.pill_hover)))
@@ -165,12 +170,19 @@ impl ReviewView {
                         view.open_found_file(file, window, cx)
                     }))
                     .child(
+                        Icon::empty()
+                            .path(icon)
+                            .flex_none()
+                            .size(px(13.))
+                            .text_color(rgb(color)),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(
                         StyledText::new(diff.path.clone()).with_highlights(build_highlights(
                             &diff.path,
                             &found.indices,
                             palette.accent,
                         )),
-                    )
+                    ))
             })
             .collect();
         Some(
