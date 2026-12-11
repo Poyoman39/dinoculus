@@ -5,12 +5,13 @@ use gpui::{Context, Div, Focusable, FontWeight, Stateful, Window, div, prelude::
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::button::{Segment, render_segmented, render_small_button};
+use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
 use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::drafts::{Drafts, write_drafts};
 use crate::review::comments::Comment;
 use crate::review::{ReviewView, create_comment_input, render_comment_input, slice_lines};
+use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::{self, Palette};
 
 pub struct SentComment<'a> {
@@ -304,12 +305,26 @@ impl ReviewView {
                                     palette,
                                     cx.listener(|view, _, _, cx| view.close_submit_modal(cx)),
                                 ))
-                                .child(render_small_button(
-                                    "submit-modal-submit",
-                                    "Submit",
-                                    palette,
-                                    cx.listener(|view, _, _, cx| view.submit(cx)),
-                                )),
+                                .child(
+                                    render_button(
+                                        "submit-modal-submit",
+                                        ButtonSize::Small,
+                                        !self.sending,
+                                        palette,
+                                    )
+                                    .when(!self.sending, |button| {
+                                        button.on_click(
+                                            cx.listener(|view, _, _, cx| view.submit(cx)),
+                                        )
+                                    })
+                                    .when(self.sending, |button| {
+                                        button.child(render_spinner(
+                                            "submit-modal-spinner",
+                                            SpinnerSize::Small,
+                                        ))
+                                    })
+                                    .child(if self.sending { "Sending…" } else { "Submit" }),
+                                ),
                         ),
                 ),
         )
