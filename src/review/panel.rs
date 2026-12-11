@@ -12,6 +12,7 @@ use crate::load::ThreadComment;
 use crate::review::threads::PlacedThread;
 use crate::review::{ReviewView, render_comment_input, slice_lines};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
+use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::{self, Palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -208,11 +209,17 @@ impl ReviewView {
                     div()
                         .id("refresh")
                         .px_1()
+                        .flex()
+                        .items_center()
+                        .gap_1()
                         .text_size(px(12.))
                         .text_color(rgb(palette.accent))
                         .cursor_pointer()
                         .hover(Styled::underline)
                         .on_click(cx.listener(|view, _, window, cx| view.reload(window, cx)))
+                        .when(self.loading, |link| {
+                            link.child(render_spinner("refresh-spinner", SpinnerSize::Small))
+                        })
                         .child(refresh_label),
                 )
             })

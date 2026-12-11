@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui::{
-    Animation, AnimationExt, Context, Corner, Div, FontWeight, IntoElement, Stateful, anchored,
-    deferred, div, point, prelude::*, px, rgb, rgba,
+    Context, Corner, Div, FontWeight, IntoElement, Stateful, anchored, deferred, div, point,
+    prelude::*, px, rgb, rgba,
 };
 use serde::Deserialize;
 
@@ -13,6 +13,7 @@ use crate::diff::{FileDiff, Hunk, LineKind, find_file_index};
 use crate::review::title_strip::render_pill;
 use crate::review::{ReviewView, get_hunk_key};
 use crate::settings::get_settings;
+use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::Palette;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -169,7 +170,6 @@ fn format_hunk(path: &str, index: usize, hunk: &Hunk) -> String {
 pub const ATTENTION_BAR_WIDTH: f32 = 4.;
 const ATTENTION_SEGMENTS: usize = 3;
 const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
-const SPINNER_FRAMES: [&str; 4] = ["◐", "◓", "◑", "◒"];
 
 impl ReviewView {
     pub fn build_attention_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
@@ -270,11 +270,7 @@ impl ReviewView {
             .on_click(cx.listener(|view, _, _, cx| view.start_attention(cx)))
             .child("Attention")
             .when_some(self.attention_started, |pill, started| {
-                pill.child(div().text_color(rgb(palette.accent)).with_animation(
-                    "attention-spinner",
-                    Animation::new(Duration::from_secs(1)).repeat(),
-                    |spinner, delta| spinner.child(SPINNER_FRAMES[(delta * 4.) as usize % 4]),
-                ))
+                pill.child(render_spinner("attention-spinner", SpinnerSize::Small))
                 .child(
                     div()
                         .text_color(rgb(palette.text_muted))
