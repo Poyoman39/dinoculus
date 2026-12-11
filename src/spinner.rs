@@ -51,7 +51,8 @@ fn build_frames(size: SpinnerSize) -> Vec<Arc<RenderImage>> {
     (0..FRAME_COUNT)
         .map(|index| get_pupil_offset(index as f32 / FRAME_COUNT as f32))
         .map(|offset| rasterize_frame(&build_frame_svg(offset, raster), raster))
-        .collect()
+        .collect::<Option<_>>()
+        .unwrap_or_default()
 }
 
 fn get_pupil_offset(progress: f32) -> f32 {
@@ -67,10 +68,9 @@ fn get_pupil_offset(progress: f32) -> f32 {
         })
 }
 
-fn rasterize_frame(svg: &str, raster: u32) -> Arc<RenderImage> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default())
-        .expect("spinner frame SVG is valid");
-    let mut pixmap = tiny_skia::Pixmap::new(raster, raster).expect("spinner frame size is valid");
+fn rasterize_frame(svg: &str, raster: u32) -> Option<Arc<RenderImage>> {
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
+    let mut pixmap = tiny_skia::Pixmap::new(raster, raster)?;
     resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
     let bgra = pixmap
         .pixels()
@@ -78,9 +78,8 @@ fn rasterize_frame(svg: &str, raster: u32) -> Arc<RenderImage> {
         .map(|pixel| pixel.demultiply())
         .flat_map(|color| [color.blue(), color.green(), color.red(), color.alpha()])
         .collect();
-    let buffer = ImageBuffer::from_raw(raster, raster, bgra)
-        .expect("spinner frame buffer matches its size");
-    Arc::new(RenderImage::new(vec![Frame::new(buffer)]))
+    let buffer = ImageBuffer::from_raw(raster, raster, bgra)?;
+    Some(Arc::new(RenderImage::new(vec![Frame::new(buffer)])))
 }
 
 fn build_frame_svg(offset: f32, raster: u32) -> String {
@@ -96,8 +95,8 @@ pub fn render_spinner(id: impl Into<ElementId>, size: SpinnerSize) -> impl IntoE
         id,
         Animation::new(CYCLE).repeat(),
         move |spinner, delta| {
-            let frame = &frames[(delta * FRAME_COUNT as f32) as usize % FRAME_COUNT];
-            spinner.child(img(frame.clone()).size(side))
+            let frame = frames.get((delta * FRAME_COUNT as f32) as usize % FRAME_COUNT);
+            spinner.children(frame.map(|frame| img(frame.clone()).size(side)))
         },
     )
 }

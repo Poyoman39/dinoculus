@@ -51,6 +51,8 @@ pub fn bind_search_keys(cx: &mut App) {
     ]);
 }
 
+type SearchMarks = (Rc<[Pixels]>, Vec<Range<f32>>);
+
 pub(super) struct SearchBar {
     input: Entity<InputState>,
     pub(super) visible: bool,
@@ -58,7 +60,7 @@ pub(super) struct SearchBar {
     pub(super) matches: Vec<SearchMatch>,
     invalid: bool,
     pub(super) current: usize,
-    marks: Option<(Rc<[Pixels]>, Vec<Range<f32>>)>,
+    marks: Option<SearchMarks>,
     pub(super) filtering: bool,
     pub(super) full_list: Option<(Vec<Row>, ListState)>,
     pending_refresh: Task<()>,
