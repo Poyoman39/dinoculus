@@ -173,6 +173,9 @@ const SPINNER_FRAMES: [&str; 4] = ["◐", "◓", "◑", "◒"];
 
 impl ReviewView {
     pub fn build_attention_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
+        if self.attention_scores.is_empty() {
+            return Vec::new();
+        }
         let total = self.rows.len().max(1) as f32;
         let scored: Vec<(usize, (usize, usize), AttentionLevel)> = self
             .rows
@@ -198,7 +201,7 @@ impl ReviewView {
     }
 
     pub fn start_attention(&mut self, cx: &mut Context<Self>) {
-        if self.attention_started.is_some() {
+        if self.review.folder || self.attention_started.is_some() {
             return;
         }
         let Some(command) = get_settings().attention_command.clone() else {

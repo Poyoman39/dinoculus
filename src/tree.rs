@@ -1,30 +1,32 @@
 use std::collections::{BTreeMap, HashSet};
 
+use gpui::SharedString;
+
 pub enum TreeNode {
     Folder {
-        name: String,
-        path: String,
+        name: SharedString,
+        path: SharedString,
         children: Vec<TreeNode>,
     },
     File {
-        name: String,
+        name: SharedString,
         file: usize,
     },
 }
 
-pub struct TreeRow<'a> {
+pub struct TreeRow {
     pub depth: usize,
-    pub entry: TreeEntry<'a>,
+    pub entry: TreeEntry,
 }
 
-pub enum TreeEntry<'a> {
+pub enum TreeEntry {
     Folder {
-        name: &'a str,
-        path: &'a str,
+        name: SharedString,
+        path: SharedString,
         collapsed: bool,
     },
     File {
-        name: &'a str,
+        name: SharedString,
         file: usize,
     },
 }
@@ -41,7 +43,7 @@ pub fn build_tree(paths: &[&str]) -> Vec<TreeNode> {
     build_level("", entries)
 }
 
-pub fn flatten_tree<'a>(nodes: &'a [TreeNode], collapsed: &HashSet<String>) -> Vec<TreeRow<'a>> {
+pub fn flatten_tree(nodes: &[TreeNode], collapsed: &HashSet<String>) -> Vec<TreeRow> {
     flatten_level(nodes, collapsed, 0)
 }
 
@@ -65,17 +67,17 @@ fn build_level(prefix: &str, entries: Vec<Entry>) -> Vec<TreeNode> {
     let folders = groups.into_iter().map(|(name, group)| {
         let path = format!("{prefix}{name}/");
         let children = build_level(&path, group);
-        compact_folder(name.to_string(), path, children)
+        compact_folder(name.to_string().into(), path.into(), children)
     });
     folders
         .chain(files.into_iter().map(|(name, file)| TreeNode::File {
-            name: name.to_string(),
+            name: name.to_string().into(),
             file,
         }))
         .collect()
 }
 
-fn compact_folder(name: String, path: String, children: Vec<TreeNode>) -> TreeNode {
+fn compact_folder(name: SharedString, path: SharedString, children: Vec<TreeNode>) -> TreeNode {
     match <[TreeNode; 1]>::try_from(children) {
         Ok(
             [
@@ -86,7 +88,7 @@ fn compact_folder(name: String, path: String, children: Vec<TreeNode>) -> TreeNo
                 },
             ],
         ) => TreeNode::Folder {
-            name: format!("{name}/{child_name}"),
+            name: format!("{name}/{child_name}").into(),
             path: child_path,
             children,
         },
@@ -103,11 +105,7 @@ fn compact_folder(name: String, path: String, children: Vec<TreeNode>) -> TreeNo
     }
 }
 
-fn flatten_level<'a>(
-    nodes: &'a [TreeNode],
-    collapsed: &HashSet<String>,
-    depth: usize,
-) -> Vec<TreeRow<'a>> {
+fn flatten_level(nodes: &[TreeNode], collapsed: &HashSet<String>, depth: usize) -> Vec<TreeRow> {
     nodes
         .iter()
         .flat_map(|node| match node {
@@ -116,12 +114,12 @@ fn flatten_level<'a>(
                 path,
                 children,
             } => {
-                let is_collapsed = collapsed.contains(path);
+                let is_collapsed = collapsed.contains(path.as_ref());
                 let row = TreeRow {
                     depth,
                     entry: TreeEntry::Folder {
-                        name,
-                        path,
+                        name: name.clone(),
+                        path: path.clone(),
                         collapsed: is_collapsed,
                     },
                 };
@@ -134,7 +132,10 @@ fn flatten_level<'a>(
             }
             TreeNode::File { name, file } => vec![TreeRow {
                 depth,
-                entry: TreeEntry::File { name, file: *file },
+                entry: TreeEntry::File {
+                    name: name.clone(),
+                    file: *file,
+                },
             }],
         })
         .collect()

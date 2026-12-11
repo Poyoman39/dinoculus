@@ -1,6 +1,8 @@
+use std::iter::once;
+
 use gpui::{
     AlignSelf, AnyElement, Context, Div, FontWeight, IntoElement, ListOffset, ParentElement,
-    SharedString, Stateful, Styled, div, prelude::*, px, rgb, rgba,
+    Pixels, SharedString, Stateful, Styled, Window, div, prelude::*, px, rgb, rgba,
 };
 
 use gpui_component::Icon;
@@ -16,15 +18,46 @@ use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
 const FOLDER_ROW_HEIGHT: f32 = 24.;
 const FILE_ROW_HEIGHT: f32 = 28.;
 const INDENT: f32 = 14.;
+const TREE_OVERDRAW: f32 = 200.;
+
+#[derive(Default)]
+pub(super) struct FlatTree {
+    rows: Vec<TreeRow>,
+    tops: Vec<Pixels>,
+}
 
 impl ReviewView {
+    pub(super) fn refresh_tree_rows(&mut self) {
+        let rows = flatten_tree(&self.tree, &self.collapsed_folders);
+        let tops = once(0.)
+            .chain(rows.iter().scan(0., |top: &mut f32, row| {
+                *top += get_tree_row_height(row);
+                Some(*top)
+            }))
+            .map(px)
+            .collect();
+        self.flat_tree = FlatTree { rows, tops };
+    }
+
     pub(super) fn render_tree(
         &self,
         palette: &Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let rows = flatten_tree(&self.tree, &self.collapsed_folders);
+        let FlatTree { rows, tops } = &self.flat_tree;
         let current = self.get_top_file();
+        let scrolled = -self.tree_scroll.offset().y;
+        let end = tops
+            .partition_point(|top| {
+                *top < scrolled + window.viewport_size().height + px(TREE_OVERDRAW)
+            })
+            .min(rows.len());
+        let start = tops
+            .partition_point(|top| *top <= scrolled - px(TREE_OVERDRAW))
+            .saturating_sub(1)
+            .min(end);
+        let total = tops.last().copied().unwrap_or_default();
         div()
             .flex_none()
             .w(px(self.tree_width))
@@ -45,9 +78,11 @@ impl ReviewView {
                             .pt_1()
                             .pr(px(SCROLLBAR_GUTTER))
                             .pb_2()
-                            .children(rows.iter().enumerate().map(|(index, row)| {
+                            .child(div().h(tops[start]))
+                            .children(rows[start..end].iter().zip(start..).map(|(row, index)| {
                                 self.render_tree_row(index, row, current, palette, cx)
-                            })),
+                            }))
+                            .child(div().h(total - tops[end])),
                     )
                     .children(render_scrollbar_for(
                         ScrollSource::Element(self.tree_scroll.clone()),
@@ -77,14 +112,14 @@ impl ReviewView {
             .border_color(rgba(theme::TRANSPARENT))
             .cursor_pointer()
             .children((0..row.depth).map(|_| render_indent_guide(palette)));
-        match row.entry {
+        match &row.entry {
             TreeEntry::Folder {
                 name,
                 path,
                 collapsed,
-            } => render_folder_row(base, name, path, collapsed, palette, cx),
+            } => render_folder_row(base, name, path, *collapsed, palette, cx),
             TreeEntry::File { name, file } => {
-                self.render_file_row(base, name, file, current, palette, cx)
+                self.render_file_row(base, name, *file, current, palette, cx)
             }
         }
     }
@@ -92,7 +127,7 @@ impl ReviewView {
     fn render_file_row(
         &self,
         base: Stateful<Div>,
-        name: &str,
+        name: &SharedString,
         file: usize,
         current: Option<usize>,
         palette: &Palette,
@@ -134,7 +169,9 @@ impl ReviewView {
                         .border_color(rgba(level.to_rgba(palette.text_muted))),
                 )
             })
-            .child(render_status_mark(diff.status, palette))
+            .when(!self.review.folder, |row| {
+                row.child(render_status_mark(diff.status, palette))
+            })
             .child(
                 Icon::empty()
                     .path(icon)
@@ -149,7 +186,7 @@ impl ReviewView {
                     .min_w_0()
                     .pl_1p5()
                     .truncate()
-                    .child(SharedString::from(name.to_string())),
+                    .child(name.clone()),
             )
             .when(viewed, |row| {
                 row.child(
@@ -161,7 +198,7 @@ impl ReviewView {
                         .child("✓"),
                 )
             })
-            .when(!diff.binary, |row| {
+            .when(!diff.binary && !self.review.folder, |row| {
                 row.child(
                     div()
                         .flex_none()
@@ -176,7 +213,7 @@ impl ReviewView {
     }
 
     pub(super) fn reveal_file(&mut self, file: usize, cx: &mut Context<Self>) {
-        if let Some(row) = self.rows.iter().position(|row| *row == Row::File(file)) {
+        if let Some(row) = self.find_row(Row::File(file)) {
             self.list_state.scroll_to(ListOffset {
                 item_ix: row,
                 offset_in_item: px(0.),
@@ -189,6 +226,7 @@ impl ReviewView {
         if !self.collapsed_folders.remove(path) {
             self.collapsed_folders.insert(path.to_string());
         }
+        self.refresh_tree_rows();
         cx.notify();
     }
 
@@ -199,9 +237,16 @@ impl ReviewView {
     }
 }
 
+fn get_tree_row_height(row: &TreeRow) -> f32 {
+    match row.entry {
+        TreeEntry::Folder { .. } => FOLDER_ROW_HEIGHT,
+        TreeEntry::File { .. } => FILE_ROW_HEIGHT,
+    }
+}
+
 fn render_folder_row(
     base: Stateful<Div>,
-    name: &str,
+    name: &SharedString,
     path: &str,
     collapsed: bool,
     palette: &Palette,
@@ -241,7 +286,7 @@ fn render_folder_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(SharedString::from(name.to_string())),
+                .child(name.clone()),
         )
         .into_any_element()
 }

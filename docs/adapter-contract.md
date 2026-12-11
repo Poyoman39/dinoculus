@@ -9,6 +9,7 @@ dinoculus --load '<shell cmd>' --submit '<shell cmd>'
 dinoculus --load '<shell cmd>' --submit '<shell cmd>' --stdout
 dinoculus --load '<shell cmd>'
 dinoculus <file>
+dinoculus <dir>
 git diff | dinoculus
 dinoculus
 ```
@@ -22,13 +23,14 @@ With a load command, drafts and the viewed state of files are cached in the syst
 - `--load` alone: one-shot (see below).
 - `--submit` without `--load`, or `<file>` with `--load` → usage on stderr, exit 2.
 - No arguments, stdin a TTY or empty, inside a git working tree: the load command is `'<dinoculus exe>' git-diff`, one-shot. Outside a repo → usage on stderr, exit 2.
+- `<dir>`: the load command is `'<dinoculus exe>' folder '<absolute dir>'`, one-shot.
 - `<file>`, or no arguments with non-empty stdin: raw input, one-shot. A file read failure is handled like a `--load` failure at startup: shown in the window, `dinoculus: <error>` on stderr, exit 1 once the window is closed.
 
 Raw input whose first non-whitespace character is `{` is a load JSON (same contract as `--load` stdout). Otherwise it is a unified diff, wrapped with the `git-diff` defaults (mode "Local changes", violet, refs head "working tree" base "HEAD") and title = the file name, or `stdin`. Raw input has no load command: no Refresh button.
 
 One-shot (no `--submit`, or `--stdout`): Send feedback prints the submission JSON (same shape as `--submit` stdin) as one line on stdout, then dinoculus exits 0, so `feedback=$(dinoculus)` returns it. Closing the window without sending exits with no output.
 
-Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus update [--background]` updates dinoculus; `dinoculus trust` trusts the cwd repo's `.dinoculus/config.toml` (see usage).
+Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus folder <dir>` prints the [folder](#folder) load JSON of `<dir>`; `dinoculus update [--background]` updates dinoculus; `dinoculus trust` trusts the cwd repo's `.dinoculus/config.toml` (see usage).
 
 `dinoculus --version` prints `dinoculus <version>` on stdout, exit 0. Usage errors exit 2.
 
@@ -76,7 +78,7 @@ Exit 0, stdout = one JSON object:
 }
 ```
 
-- `version`: load format version, an integer; absent = 1. Current: 2 (adds [`diffs`](#named-diffs)); a version 1 load is still accepted. A version newer than this dinoculus knows fails the load with `load format <N> is newer than this dinoculus, update it`.
+- `version`: load format version, an integer; absent = 1. Current: 3 (version 2 adds [`diffs`](#named-diffs), version 3 adds [`folder`](#folder)); older versions are still accepted. A version newer than this dinoculus knows fails the load with `load format <N> is newer than this dinoculus, update it`.
 - `title`: window title is `dinoculus — <title>`; also shown in the top strip after the mode pill.
 - `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
 - `mode.events`: empty → no event choice; else the event pills shown in the submit modal, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `APPROVE` → "Approve", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
@@ -90,7 +92,7 @@ Exit 0, stdout = one JSON object:
 - `sources`: optional. Absolute local files holding the full old/new content of a changed text file; `old`/`new` null = the file did not exist on that side. Hunks are then highlighted from the whole file; without it, a hunk starting inside a multi-line construct (template literal, block comment) may be mis-highlighted.
 - `attention`: optional. A score from 0 to 1 per hunk: `hunk` is the 0-based index of the hunk within that file in `diff`. dinoculus shows 3 levels: below 0.4 nothing, 0.4 to below 0.7 medium, 0.7 and up high. A medium or high hunk gets a thin neutral grey band at the left of its header and lines (fainter for medium, stronger for high), and a mark of the same colour in the diff scrollbar track over its rows. Unknown paths and indexes are ignored. The band only draws the eye: it hides nothing.
 - `origins`: optional. A label per hunk (e.g. where it comes from), shown as a small badge at the end of the hunk's `@@` header: `[{ "path": "src/a.rs", "hunk": 0, "origin": "PR" }]`, `hunk` = 0-based index of the hunk within that file in `diff`. Unknown paths and indexes are ignored; absent = no badges.
-- A load needs `refs` + `diff`, or a non-empty [`diffs`](#named-diffs) (not both); otherwise it fails with `unexpected load output: …`.
+- A load needs `refs` + `diff`, a non-empty [`diffs`](#named-diffs), or [`folder`](#folder) (only one of them); otherwise it fails with `unexpected load output: …`.
 
 ### Named diffs
 
@@ -114,6 +116,25 @@ Instead of `refs` + `diff`, a load (version 2) may give `diffs`: several named d
 - With 2 or more diffs, a segmented control in the top strip (after the title and link) shows the names in order, first one active at launch. Clicking a name shows that diff: files, tree, threads, refs, attention, previews, diff stat.
 - Line drafts and viewed files are per diff, kept when switching. Draft replies, reply boxes and resolve marks are keyed by thread id and shared by all diffs: a reply typed on a thread in one diff shows on that thread in the others and is sent once. Send feedback sends the drafts of all diffs in one submission; the count badge counts all of them.
 - Refresh reloads all diffs, keeps each diff's drafts by name and the active diff by name (first one if it is gone).
+
+### Folder
+
+Instead of `refs` + `diff`, a load (version 3) may give `folder`: plain files reviewed whole, with no diff.
+
+```json
+{
+  "version": 3,
+  "title": "src",
+  "mode": { "label": "Folder", "accent": "violet", "empty_hint": "Click + next to a line to comment.", "submit_label": "Send feedback", "events": [] },
+  "folder": [
+    { "path": "a.rs", "source": "/abs/src/a.rs" }
+  ]
+}
+```
+
+- `folder[].path`: shown in the file tree and header, sent back in comments. `source`: absolute local file dinoculus reads (UTF-8, invalid bytes replaced) while loading; a read failure fails the load.
+- Each file shows whole, one line number per line, no +/- signs, colors, hunk headers or diff stat.
+- `dinoculus folder <dir>` lists the dir's files with `git ls-files --cached --others --exclude-standard` inside a git working tree (.gitignore respected), else every file under it except `.git`; binary files (a NUL byte in the first 8 KB) are skipped; paths sorted. Title = the dir name.
 
 ## `--submit`
 
@@ -139,6 +160,7 @@ Run on Submit in the submit modal (without `--submit`, see one-shot in [Launch](
 - `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. For a comment on a range of lines, `line`/`side` are its last line. `quote` = the line's text as shown (tabs expanded to four spaces, not collapsed); for a range, the lines' texts joined with `\n`. `body` raw.
 - `comments[].start_side`/`start_line`: the first line of a range, same rules as `side`/`line` (a range may start on LEFT and end on RIGHT). Absent for a single-line comment.
 - `comments[].diff`: the `name` of the diff the comment is on. Present only when the load used `diffs`.
+- [Folder](#folder) load: comments have no `side`/`start_side`; `line`/`start_line` are the file's line numbers: `{ "path": "a.rs", "start_line": 3, "line": 4, "quote": "…", "body": "…" }`.
 - `replies`: thread replies typed in the thread cards (Cmd+Enter or Submit in a reply box saves a draft reply, shown under the thread with Edit/Delete).
 - `resolve`: ids (`threads[].id`) of unresolved threads the user marked with Resolve; the adapter resolves them.
 - Exit 0 → sent drafts, replies and resolve marks cleared (in every diff), then dinoculus exits 0.

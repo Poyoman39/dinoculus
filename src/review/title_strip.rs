@@ -20,10 +20,10 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let added: usize = self.review.files.iter().map(|file| file.added).sum();
-        let removed: usize = self.review.files.iter().map(|file| file.removed).sum();
         let file_count = self.review.files.len();
         let files_label = if file_count == 1 { "file" } else { "files" };
+        let folder = self.review.folder;
+        let changed_label = if folder { "" } else { " changed" };
         let colors = self.review.mode.get_mode_colors(palette);
         div()
             .id("title-strip")
@@ -84,33 +84,41 @@ impl ReviewView {
             .when(self.diff_names.len() > 1, |strip| {
                 strip.child(self.render_diff_switch(palette, cx))
             })
-            .child(
-                render_pill(palette)
-                    .font_family(theme::MONO_FONT)
-                    .child(self.review.refs.head.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(rgb(palette.text_faint))
-                    .child("vs"),
-            )
-            .child(
-                render_pill(palette)
-                    .font_family(theme::MONO_FONT)
-                    .child(self.review.refs.base.clone()),
-            )
-            .child(div().flex_1())
-            .when(get_settings().attention_command.is_some(), |strip| {
-                strip.child(self.render_attention_pill(palette, cx))
+            .when(!folder, |strip| {
+                strip
+                    .child(
+                        render_pill(palette)
+                            .font_family(theme::MONO_FONT)
+                            .child(self.review.refs.head.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(rgb(palette.text_faint))
+                            .child("vs"),
+                    )
+                    .child(
+                        render_pill(palette)
+                            .font_family(theme::MONO_FONT)
+                            .child(self.review.refs.base.clone()),
+                    )
             })
-            .child(format!("{file_count} {files_label} changed"))
+            .child(div().flex_1())
+            .when(
+                get_settings().attention_command.is_some() && !folder,
+                |strip| strip.child(self.render_attention_pill(palette, cx)),
+            )
+            .child(format!("{file_count} {files_label}{changed_label}"))
             .child(
                 div()
                     .text_color(rgb(palette.text_faint))
                     .child(format!("{} / {file_count} viewed", self.viewed_files.len())),
             )
-            .children(render_diff_stat(added, removed, palette))
+            .when(!folder, |strip| {
+                let added = self.review.files.iter().map(|file| file.added).sum();
+                let removed = self.review.files.iter().map(|file| file.removed).sum();
+                strip.children(render_diff_stat(added, removed, palette))
+            })
             .child(
                 render_pill(palette)
                     .id("settings")

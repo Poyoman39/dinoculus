@@ -19,6 +19,7 @@ dinoculus is a pure viewer, built with [GPUI](https://gpui.rs), the UI framework
 feedback=$(dinoculus)      # uncommitted changes of the current repository
 git diff | dinoculus       # a diff on stdin
 dinoculus review.json      # a load JSON or a diff file
+dinoculus src              # every file of a folder, no diff
 ```
 
 ## Install

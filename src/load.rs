@@ -1,15 +1,19 @@
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::SharedString;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::attention::Attention;
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{FileDiff, Side, find_file_index, parse_file, split_diff};
+use crate::diff::{
+    DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, expand_tabs, find_file_index, parse_file,
+    split_diff,
+};
 
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct Mode {
@@ -64,6 +68,12 @@ struct Origin {
     origin: String,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct FolderFile {
+    pub path: String,
+    pub source: PathBuf,
+}
+
 #[derive(Deserialize)]
 struct LoadOutput {
     version: Option<u64>,
@@ -84,6 +94,7 @@ struct LoadOutput {
     #[serde(default)]
     origins: Vec<Origin>,
     diffs: Option<Vec<NamedDiffOutput>>,
+    folder: Option<Vec<FolderFile>>,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +137,7 @@ pub struct Review {
     pub sources: Arc<[Option<Preview>]>,
     pub origins: HashMap<(usize, usize), SharedString>,
     pub viewer: Option<String>,
+    pub folder: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -153,6 +165,7 @@ pub struct Loaded {
     pub link: Option<Link>,
     pub viewer: Option<String>,
     pub diffs: Vec<Diff>,
+    pub folder: bool,
 }
 
 pub fn load_review(command: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
@@ -189,7 +202,22 @@ pub fn build_local_changes_load(title: &str, diff: &str) -> Value {
     })
 }
 
-const LOAD_FORMAT: u64 = 2;
+pub fn build_folder_load(title: &str, files: &[FolderFile]) -> Value {
+    json!({
+        "version": 3,
+        "title": title,
+        "mode": {
+            "label": "Folder",
+            "accent": "violet",
+            "empty_hint": "Click + next to a line to comment.",
+            "submit_label": "Send feedback",
+            "events": []
+        },
+        "folder": files
+    })
+}
+
+const LOAD_FORMAT: u64 = 3;
 
 fn parse_load_output(text: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
     report(LoadStep::ParsingOutput);
@@ -209,13 +237,14 @@ fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loa
             "load format {version} is newer than this dinoculus, update it"
         ));
     }
-    let outputs: Vec<(Option<String>, DiffOutput)> = match (output.diffs, output.refs, output.diff)
-    {
-        (Some(diffs), None, None) if !diffs.is_empty() => diffs
+    let folder = output.folder.is_some();
+    let diffs = match (output.folder, output.diffs, output.refs, output.diff) {
+        (Some(files), None, None, None) => vec![read_folder(files, report)?],
+        (None, Some(diffs), None, None) if !diffs.is_empty() => diffs
             .into_iter()
-            .map(|named| (Some(named.name), named.content))
+            .map(|named| read_diff(Some(named.name), named.content, report))
             .collect(),
-        (None, Some(refs), Some(diff)) => vec![(
+        (None, None, Some(refs), Some(diff)) => vec![read_diff(
             None,
             DiffOutput {
                 refs,
@@ -226,10 +255,11 @@ fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loa
                 attention: output.attention,
                 origins: output.origins,
             },
+            report,
         )],
         _ => {
             return Err(
-                "unexpected load output: expected `refs` and `diff`, or a non-empty `diffs`"
+                "unexpected load output: expected `refs` and `diff`, a non-empty `diffs`, or `folder`"
                     .to_string(),
             );
         }
@@ -239,11 +269,69 @@ fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loa
         mode: output.mode,
         link: output.link,
         viewer: output.viewer,
-        diffs: outputs
-            .into_iter()
-            .map(|(name, content)| read_diff(name, content, report))
-            .collect(),
+        diffs,
+        folder,
     })
+}
+
+fn read_folder(files: Vec<FolderFile>, report: &dyn Fn(LoadStep)) -> Result<Diff, String> {
+    let total = files.len();
+    let files: Arc<[FileDiff]> = files
+        .into_iter()
+        .enumerate()
+        .map(|(parsed, file)| {
+            report(LoadStep::ParsingFiles { parsed, total });
+            read_folder_file(file)
+        })
+        .collect::<Result<Vec<FileDiff>, String>>()?
+        .into();
+    Ok(Diff {
+        name: None,
+        refs: Refs::default(),
+        previews: files.iter().map(|_| None).collect(),
+        sources: files.iter().map(|_| None).collect(),
+        files,
+        origins: HashMap::new(),
+        attention: Vec::new(),
+        threads: Vec::new(),
+    })
+}
+
+fn read_folder_file(file: FolderFile) -> Result<FileDiff, String> {
+    let bytes =
+        fs::read(&file.source).map_err(|error| format!("{}: {error}", file.source.display()))?;
+    Ok(build_source_file(file.path, &String::from_utf8_lossy(&bytes)))
+}
+
+fn build_source_file(path: String, text: &str) -> FileDiff {
+    let lines: Vec<DiffLine> = text
+        .lines()
+        .zip(1u32..)
+        .map(|(content, number)| DiffLine {
+            kind: LineKind::Context,
+            old: Some(number),
+            new: Some(number),
+            text: expand_tabs(content).into(),
+            changes: Vec::new(),
+        })
+        .collect();
+    let count = lines.last().and_then(|line| line.new).unwrap_or(0);
+    FileDiff {
+        path: path.into(),
+        status: FileStatus::Modified,
+        added: 0,
+        removed: 0,
+        binary: false,
+        hunks: (count > 0)
+            .then(|| Hunk {
+                header: format!("@@ -1,{count} +1,{count} @@").into(),
+                old_range: 1..count + 1,
+                new_range: 1..count + 1,
+                lines,
+            })
+            .into_iter()
+            .collect(),
+    }
 }
 
 fn read_diff(name: Option<String>, output: DiffOutput, report: &dyn Fn(LoadStep)) -> Diff {
@@ -310,6 +398,7 @@ mod tests {
             r#""version": 1,"#,
             r#""version": 2,"#,
             r#""version": 3,"#,
+            r#""version": 4,"#,
         ]
         .iter()
         .map(|version| parse_load_output(&format!("{{{version} {body}}}"), &|_| {}).map(|_| ()))
@@ -320,7 +409,8 @@ mod tests {
                 Ok(()),
                 Ok(()),
                 Ok(()),
-                Err("load format 3 is newer than this dinoculus, update it".to_string())
+                Ok(()),
+                Err("load format 4 is newer than this dinoculus, update it".to_string())
             ]
         );
     }
@@ -491,7 +581,7 @@ mod tests {
         .map(|text| parse_load_output(text, &|_| {}).err())
         .collect();
         let error = Some(
-            "unexpected load output: expected `refs` and `diff`, or a non-empty `diffs`"
+            "unexpected load output: expected `refs` and `diff`, a non-empty `diffs`, or `folder`"
                 .to_string(),
         );
         assert_eq!(rejected, vec![error.clone(), error]);

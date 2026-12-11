@@ -20,10 +20,19 @@ use crate::theme::{self, Palette};
 const MARKER_WIDTH: f32 = 20.;
 const NUMBER_WIDTH: f32 = 52.;
 const SIGN_WIDTH: f32 = 20.;
-pub(super) const GUTTER_WIDTH: f32 = MARKER_WIDTH + 2. * NUMBER_WIDTH + SIGN_WIDTH;
-const LINE_HEIGHT: f32 = 20.;
+const GUTTER_WIDTH: f32 = MARKER_WIDTH + 2. * NUMBER_WIDTH + SIGN_WIDTH;
+const FOLDER_GUTTER_WIDTH: f32 = MARKER_WIDTH + NUMBER_WIDTH;
+pub(super) const LINE_HEIGHT: f32 = 20.;
 
 impl ReviewView {
+    pub(super) fn get_gutter_width(&self) -> f32 {
+        if self.review.folder {
+            FOLDER_GUTTER_WIDTH
+        } else {
+            GUTTER_WIDTH
+        }
+    }
+
     pub(super) fn render_hunk_header(
         &self,
         row: usize,
@@ -256,16 +265,20 @@ impl ReviewView {
                         cx.listener(move |view, _, _, cx| view.start_selection(anchor, false, cx)),
                     )
                     .child(self.render_markers(anchor, palette, cx))
-                    .child(render_number(line.old, gutter_background, palette))
+                    .when(!self.review.folder, |gutter| {
+                        gutter.child(render_number(line.old, gutter_background, palette))
+                    })
                     .child(render_number(line.new, gutter_background, palette))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(SIGN_WIDTH))
-                            .text_center()
-                            .text_color(rgb(palette.text_faint))
-                            .child(sign),
-                    ),
+                    .when(!self.review.folder, |gutter| {
+                        gutter.child(
+                            div()
+                                .flex_none()
+                                .w(px(SIGN_WIDTH))
+                                .text_center()
+                                .text_color(rgb(palette.text_faint))
+                                .child(sign),
+                        )
+                    }),
             )
             .child(
                 div()
