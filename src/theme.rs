@@ -162,6 +162,7 @@ pub const TITLEBAR_HEIGHT: f32 = 38.;
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 76.;
 
 pub const MONO_FONT: &str = "Menlo";
+pub const CHEVRON_SIZE: f32 = 15.;
 pub const VIEWED_OPACITY: f32 = 0.5;
 
 struct ActivePalette(&'static Palette);

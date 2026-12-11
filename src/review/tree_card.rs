@@ -209,7 +209,7 @@ fn render_folder_row(
                 .justify_center()
                 .w(px(INDENT))
                 .text_color(rgb(palette.text_faint))
-                .text_size(px(15.))
+                .text_size(px(theme::CHEVRON_SIZE))
                 .child(if collapsed { "▸" } else { "▾" }),
         )
         .child(
