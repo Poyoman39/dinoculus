@@ -59,10 +59,15 @@ pub struct FileDiff {
     pub hunks: Vec<Hunk>,
 }
 
+#[cfg(test)]
 pub fn parse_diff(text: &str) -> Vec<FileDiff> {
+    split_diff(text).map(parse_file).collect()
+}
+
+pub fn split_diff(text: &str) -> impl Iterator<Item = &str> {
     text.strip_prefix("diff --git ")
-        .map(|rest| rest.split("\ndiff --git ").map(parse_file).collect())
-        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|rest| rest.split("\ndiff --git "))
 }
 
 pub fn find_gap(hunks: &[Hunk], gap: usize, line_count: u32) -> Range<u32> {
@@ -97,7 +102,7 @@ pub fn expand_tabs(text: &str) -> String {
     text.replace('\t', "    ")
 }
 
-fn parse_file(chunk: &str) -> FileDiff {
+pub fn parse_file(chunk: &str) -> FileDiff {
     let (header, hunks) = chunk
         .split_once("\n@@ ")
         .map(|(header, body)| (header, body.split("\n@@ ").map(parse_hunk).collect()))
