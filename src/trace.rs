@@ -17,9 +17,20 @@ pub enum Section {
     Tree,
     Diff,
     Panel,
+    SearchBar,
+    SearchMarks,
+    Scrollbar,
 }
 
-const SECTION_NAMES: [&str; 4] = ["strip", "tree", "diff", "panel"];
+const SECTION_NAMES: [&str; 7] = [
+    "strip",
+    "tree",
+    "diff",
+    "panel",
+    "search bar",
+    "search marks",
+    "scrollbar",
+];
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -44,7 +55,7 @@ pub struct FrameTrace {
     keys: Cell<usize>,
     key_to_render: Cell<Option<Duration>>,
     file: Option<File>,
-    sections: [[Cell<Duration>; 3]; 4],
+    sections: [[Cell<Duration>; 3]; SECTION_NAMES.len()],
     row_mark: Cell<Option<(Instant, &'static str)>>,
     slowest_row: Cell<Option<(Duration, &'static str)>>,
     frame_start_sample: Cell<ProcessSample>,
