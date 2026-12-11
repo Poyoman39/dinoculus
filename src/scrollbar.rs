@@ -222,7 +222,9 @@ pub fn render_scrollbar(
 }
 
 pub fn render_scrollbar_marks(marks: Vec<(Range<f32>, u32)>, viewport: Pixels) -> impl IntoElement {
-    let slots = ((f32::from(viewport) - 2. * INSET) / MIN_MARK).max(0.).floor();
+    let slots = ((f32::from(viewport) - 2. * INSET) / MIN_MARK)
+        .max(0.)
+        .floor();
     let slot_count = slots as usize;
     let buckets = marks
         .into_iter()

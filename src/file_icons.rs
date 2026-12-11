@@ -9,17 +9,50 @@ const OWN_PREFIX: &str = "file_icons/";
 const FALLBACK_ICON: (&str, u32) = ("icons/file.svg", 0x8B949E);
 
 const OWN_ICONS: &[(&str, &[u8])] = &[
-    ("file_icons/atom.svg", include_bytes!("../assets/file_icons/atom.svg")),
-    ("file_icons/braces.svg", include_bytes!("../assets/file_icons/braces.svg")),
-    ("file_icons/code.svg", include_bytes!("../assets/file_icons/code.svg")),
-    ("file_icons/cog.svg", include_bytes!("../assets/file_icons/cog.svg")),
-    ("file_icons/file-code.svg", include_bytes!("../assets/file_icons/file-code.svg")),
-    ("file_icons/file-text.svg", include_bytes!("../assets/file_icons/file-text.svg")),
-    ("file_icons/flask-conical.svg", include_bytes!("../assets/file_icons/flask-conical.svg")),
-    ("file_icons/hash.svg", include_bytes!("../assets/file_icons/hash.svg")),
-    ("file_icons/image.svg", include_bytes!("../assets/file_icons/image.svg")),
-    ("file_icons/lock.svg", include_bytes!("../assets/file_icons/lock.svg")),
-    ("file_icons/terminal.svg", include_bytes!("../assets/file_icons/terminal.svg")),
+    (
+        "file_icons/atom.svg",
+        include_bytes!("../assets/file_icons/atom.svg"),
+    ),
+    (
+        "file_icons/braces.svg",
+        include_bytes!("../assets/file_icons/braces.svg"),
+    ),
+    (
+        "file_icons/code.svg",
+        include_bytes!("../assets/file_icons/code.svg"),
+    ),
+    (
+        "file_icons/cog.svg",
+        include_bytes!("../assets/file_icons/cog.svg"),
+    ),
+    (
+        "file_icons/file-code.svg",
+        include_bytes!("../assets/file_icons/file-code.svg"),
+    ),
+    (
+        "file_icons/file-text.svg",
+        include_bytes!("../assets/file_icons/file-text.svg"),
+    ),
+    (
+        "file_icons/flask-conical.svg",
+        include_bytes!("../assets/file_icons/flask-conical.svg"),
+    ),
+    (
+        "file_icons/hash.svg",
+        include_bytes!("../assets/file_icons/hash.svg"),
+    ),
+    (
+        "file_icons/image.svg",
+        include_bytes!("../assets/file_icons/image.svg"),
+    ),
+    (
+        "file_icons/lock.svg",
+        include_bytes!("../assets/file_icons/lock.svg"),
+    ),
+    (
+        "file_icons/terminal.svg",
+        include_bytes!("../assets/file_icons/terminal.svg"),
+    ),
 ];
 
 const NAME_MARKERS: &[(&str, &str, u32)] = &[
@@ -84,8 +117,11 @@ pub fn get_file_icon(path: &str) -> (&'static str, u32) {
         .iter()
         .find(|(marker, _, _)| name.contains(marker))
         .or_else(|| {
-            name.rsplit_once('.')
-                .and_then(|(_, extension)| EXTENSION_ICONS.iter().find(|(known, _, _)| *known == extension))
+            name.rsplit_once('.').and_then(|(_, extension)| {
+                EXTENSION_ICONS
+                    .iter()
+                    .find(|(known, _, _)| *known == extension)
+            })
         })
         .map_or(FALLBACK_ICON, |(_, icon, color)| (icon, *color))
 }

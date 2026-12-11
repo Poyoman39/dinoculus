@@ -50,10 +50,11 @@ impl ReviewView {
             Row::Comment(anchor) => get_anchor_key(anchor, 2),
             Row::Thread(thread) | Row::ResolvedThread(thread) => {
                 let placed = &self.threads[thread];
-                placed.anchor.map_or(
-                    (placed.file.unwrap_or_default(), None, 2),
-                    |anchor| get_anchor_key(anchor, 2),
-                )
+                placed
+                    .anchor
+                    .map_or((placed.file.unwrap_or_default(), None, 2), |anchor| {
+                        get_anchor_key(anchor, 2)
+                    })
             }
             Row::Editor => self
                 .editor
@@ -86,10 +87,8 @@ impl ReviewView {
         let tops = &self.row_tops;
         let top = self.list_state.logical_scroll_top();
         let start = top.item_ix.min(self.rows.len());
-        let bottom = tops[start]
-            + top.offset_in_item
-            + window.viewport_size().height
-            + px(LIST_OVERDRAW);
+        let bottom =
+            tops[start] + top.offset_in_item + window.viewport_size().height + px(LIST_OVERDRAW);
         let end = tops
             .partition_point(|row_top| *row_top < bottom)
             .clamp(start, self.rows.len());

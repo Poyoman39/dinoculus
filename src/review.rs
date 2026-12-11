@@ -662,8 +662,7 @@ impl ReviewView {
         kept_hunks: Option<&HashSet<(usize, usize)>>,
     ) -> Vec<Row> {
         let diff = &self.review.files[file];
-        let is_shown =
-            |hunk: usize| kept_hunks.is_none_or(|kept| kept.contains(&(file, hunk)));
+        let is_shown = |hunk: usize| kept_hunks.is_none_or(|kept| kept.contains(&(file, hunk)));
         if kept_hunks.is_some() && !(0..diff.hunks.len()).any(is_shown) {
             return Vec::new();
         }
@@ -952,8 +951,7 @@ impl Render for ReviewView {
         let diff_source = ScrollSource::Model(self.list_state.clone(), self.row_tops.clone());
         let diff_scrollbar = render_scrollbar_for(diff_source, "diff-card", palette, cx);
         let viewport = self.list_state.viewport_bounds().size.height;
-        let attention_marks =
-            render_scrollbar_marks(self.build_attention_marks(palette), viewport);
+        let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette), viewport);
         self.cache_search_marks();
         let search_marks = render_scrollbar_marks(self.build_search_marks(palette), viewport);
         let cursor_marks = render_scrollbar_marks(self.build_cursor_marks(palette), viewport);

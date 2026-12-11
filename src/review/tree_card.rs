@@ -280,13 +280,7 @@ fn render_folder_row(
                 .size(px(13.))
                 .text_color(rgb(palette.text_muted)),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(name.clone()),
-        )
+        .child(div().flex_1().min_w_0().truncate().child(name.clone()))
         .into_any_element()
 }
 

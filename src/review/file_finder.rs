@@ -51,9 +51,7 @@ impl FileFinder {
             window,
             |view: &mut ReviewView, _, event, window, cx| match event {
                 InputEvent::Change => view.refresh_file_matches(cx),
-                InputEvent::PressEnter { secondary: false } => {
-                    view.open_selected_file(window, cx)
-                }
+                InputEvent::PressEnter { secondary: false } => view.open_selected_file(window, cx),
                 _ => {}
             },
         );
@@ -92,10 +90,8 @@ impl ReviewView {
         if !self.file_finder.visible {
             return;
         }
-        self.file_finder.matches = find_file_matches(
-            &self.review.files,
-            &self.file_finder.input.read(cx).value(),
-        );
+        self.file_finder.matches =
+            find_file_matches(&self.review.files, &self.file_finder.input.read(cx).value());
         self.file_finder.selected = 0;
         self.file_finder.scroll_handle.scroll_to_item(0);
         cx.notify();
@@ -251,9 +247,11 @@ impl ReviewView {
     }
 
     pub(super) fn bind_file_finder_actions(root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|view, _: &ToggleFileFinder, window, cx| {
-            view.toggle_file_finder(window, cx)
-        }))
+        root.on_action(
+            cx.listener(|view, _: &ToggleFileFinder, window, cx| {
+                view.toggle_file_finder(window, cx)
+            }),
+        )
     }
 }
 
