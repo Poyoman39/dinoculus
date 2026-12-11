@@ -7,6 +7,8 @@ use crate::diff::{FileDiff, LineRef, find_file_index, find_line};
 use crate::load::Thread;
 use crate::review::{ReviewView, create_comment_input};
 
+pub(super) type ReplyInputs = HashMap<String, (Entity<InputState>, Entity<InputState>)>;
+
 pub struct PlacedThread {
     pub thread: Thread,
     pub(super) file: Option<usize>,
@@ -36,18 +38,11 @@ impl ReviewView {
         let Some(placed) = self.threads.get(thread) else {
             return;
         };
-        let body = self.replies.remove(&placed.thread.id).unwrap_or_default();
+        let id = placed.thread.id.clone();
+        let body = self.replies.remove(&id).unwrap_or_default();
         let input = create_reply_input(&body, window, cx);
         window.focus(&input.read(cx).focus_handle(cx));
-        let Some(placed) = self.threads.get_mut(thread) else {
-            return;
-        };
-        let slot = if inline {
-            &mut placed.inline_reply
-        } else {
-            &mut placed.reply
-        };
-        *slot = input;
+        self.replace_reply_input(&id, inline, &input);
         self.remeasure_rows();
         self.save_drafts(cx);
         cx.notify();
@@ -128,7 +123,7 @@ pub(super) fn create_reply_input(
 pub(super) fn place_threads(
     files: &[FileDiff],
     threads: Vec<Thread>,
-    mut previous_replies: HashMap<String, (Entity<InputState>, Entity<InputState>)>,
+    reply_inputs: &mut ReplyInputs,
     window: &mut Window,
     cx: &mut Context<ReviewView>,
 ) -> Vec<PlacedThread> {
@@ -139,12 +134,15 @@ pub(super) fn place_threads(
             let anchor = file
                 .zip(thread.line)
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
-            let (reply, inline_reply) = previous_replies.remove(&thread.id).unwrap_or_else(|| {
-                (
-                    create_reply_input("", window, cx),
-                    create_reply_input("", window, cx),
-                )
-            });
+            let (reply, inline_reply) = reply_inputs
+                .entry(thread.id.clone())
+                .or_insert_with(|| {
+                    (
+                        create_reply_input("", window, cx),
+                        create_reply_input("", window, cx),
+                    )
+                })
+                .clone();
             PlacedThread {
                 thread,
                 file,

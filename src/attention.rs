@@ -207,21 +207,28 @@ impl ReviewView {
         self.attention_started = Some(Instant::now());
         self.error = None;
         let files = self.review.files.clone();
+        let diff_name = self.get_active_name().map(str::to_string);
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { run_attention(&command, &files) })
                 .await;
-            view.update(cx, |view, cx| view.finish_attention(result, cx))
+            view.update(cx, |view, cx| view.finish_attention(diff_name, result, cx))
                 .ok();
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_attention(&mut self, result: Result<Vec<Attention>, String>, cx: &mut Context<Self>) {
+    fn finish_attention(
+        &mut self,
+        diff_name: Option<String>,
+        result: Result<Vec<Attention>, String>,
+        cx: &mut Context<Self>,
+    ) {
         self.attention_started = None;
         match result {
+            Ok(_) if self.get_active_name() != diff_name.as_deref() => {}
             Ok(attention) => {
                 self.attention_scores = build_attention_scores(&self.review.files, &attention);
                 self.attention_hovered = None;

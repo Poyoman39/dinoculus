@@ -1,12 +1,14 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use gpui::SharedString;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::attention::Attention;
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{FileDiff, Side, parse_diff};
+use crate::diff::{FileDiff, Side, find_file_index, parse_diff};
 
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct Mode {
@@ -18,7 +20,7 @@ pub struct Mode {
     pub events: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Debug, Default, PartialEq, Deserialize)]
 pub struct Refs {
     pub head: String,
     pub base: String,
@@ -55,13 +57,20 @@ struct ImagePair {
 }
 
 #[derive(Deserialize)]
+struct Origin {
+    path: String,
+    hunk: usize,
+    origin: String,
+}
+
+#[derive(Deserialize)]
 struct LoadOutput {
     version: Option<u64>,
     title: String,
     mode: Mode,
-    refs: Refs,
+    refs: Option<Refs>,
     link: Option<Link>,
-    diff: String,
+    diff: Option<String>,
     #[serde(default)]
     threads: Vec<Thread>,
     #[serde(default)]
@@ -71,6 +80,32 @@ struct LoadOutput {
     viewer: Option<String>,
     #[serde(default)]
     attention: Vec<Attention>,
+    #[serde(default)]
+    origins: Vec<Origin>,
+    diffs: Option<Vec<NamedDiffOutput>>,
+}
+
+#[derive(Deserialize)]
+struct NamedDiffOutput {
+    name: String,
+    #[serde(flatten)]
+    content: DiffOutput,
+}
+
+#[derive(Deserialize)]
+struct DiffOutput {
+    refs: Refs,
+    diff: String,
+    #[serde(default)]
+    threads: Vec<Thread>,
+    #[serde(default)]
+    images: Vec<ImagePair>,
+    #[serde(default)]
+    sources: Vec<ImagePair>,
+    #[serde(default)]
+    attention: Vec<Attention>,
+    #[serde(default)]
+    origins: Vec<Origin>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -88,13 +123,28 @@ pub struct Review {
     pub files: Arc<[FileDiff]>,
     pub previews: Vec<Option<Preview>>,
     pub sources: Arc<[Option<Preview>]>,
+    pub origins: HashMap<(usize, usize), SharedString>,
     pub viewer: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Diff {
+    pub name: Option<String>,
+    pub refs: Refs,
+    pub files: Arc<[FileDiff]>,
+    pub previews: Vec<Option<Preview>>,
+    pub sources: Arc<[Option<Preview>]>,
+    pub origins: HashMap<(usize, usize), SharedString>,
     pub attention: Vec<Attention>,
+    pub threads: Vec<Thread>,
 }
 
 pub struct Loaded {
-    pub review: Review,
-    pub threads: Vec<Thread>,
+    pub title: String,
+    pub mode: Mode,
+    pub link: Option<Link>,
+    pub viewer: Option<String>,
+    pub diffs: Vec<Diff>,
 }
 
 pub fn load_review(command: &str) -> Result<Loaded, String> {
@@ -113,7 +163,7 @@ pub fn load_raw(content: &str, title: &str) -> Result<Loaded, String> {
 
 pub fn build_local_changes_load(title: &str, diff: &str) -> Value {
     json!({
-        "version": LOAD_FORMAT,
+        "version": 1,
         "title": title,
         "mode": {
             "label": "Local changes",
@@ -127,7 +177,7 @@ pub fn build_local_changes_load(title: &str, diff: &str) -> Value {
     })
 }
 
-const LOAD_FORMAT: u64 = 1;
+const LOAD_FORMAT: u64 = 2;
 
 fn parse_load_output(text: &str) -> Result<Loaded, String> {
     serde_json::from_str(text)
@@ -146,23 +196,69 @@ fn read_load_output(output: LoadOutput) -> Result<Loaded, String> {
             "load format {version} is newer than this dinoculus, update it"
         ));
     }
+    let outputs: Vec<(Option<String>, DiffOutput)> = match (output.diffs, output.refs, output.diff)
+    {
+        (Some(diffs), None, None) if !diffs.is_empty() => diffs
+            .into_iter()
+            .map(|named| (Some(named.name), named.content))
+            .collect(),
+        (None, Some(refs), Some(diff)) => vec![(
+            None,
+            DiffOutput {
+                refs,
+                diff,
+                threads: output.threads,
+                images: output.images,
+                sources: output.sources,
+                attention: output.attention,
+                origins: output.origins,
+            },
+        )],
+        _ => {
+            return Err(
+                "unexpected load output: expected `refs` and `diff`, or a non-empty `diffs`"
+                    .to_string(),
+            );
+        }
+    };
+    Ok(Loaded {
+        title: output.title,
+        mode: output.mode,
+        link: output.link,
+        viewer: output.viewer,
+        diffs: outputs
+            .into_iter()
+            .map(|(name, content)| read_diff(name, content))
+            .collect(),
+    })
+}
+
+fn read_diff(name: Option<String>, output: DiffOutput) -> Diff {
     let files: Arc<[FileDiff]> = parse_diff(&output.diff).into();
     let previews = pair_files(&files, &output.images).collect();
     let sources = pair_files(&files, &output.sources).collect();
-    Ok(Loaded {
-        review: Review {
-            title: output.title,
-            mode: output.mode,
-            refs: output.refs,
-            link: output.link,
-            files,
-            previews,
-            sources,
-            viewer: output.viewer,
-            attention: output.attention,
-        },
+    let origins = build_origins(&files, &output.origins);
+    Diff {
+        name,
+        refs: output.refs,
+        files,
+        previews,
+        sources,
+        origins,
+        attention: output.attention,
         threads: output.threads,
-    })
+    }
+}
+
+fn build_origins(files: &[FileDiff], origins: &[Origin]) -> HashMap<(usize, usize), SharedString> {
+    origins
+        .iter()
+        .filter_map(|item| {
+            let file = find_file_index(files, &item.path)
+                .filter(|&file| item.hunk < files[file].hunks.len())?;
+            Some(((file, item.hunk), SharedString::from(item.origin.clone())))
+        })
+        .collect()
 }
 
 fn pair_files<'a>(
@@ -187,16 +283,22 @@ mod tests {
     #[test]
     fn checks_load_format_version() {
         let body = r#""title": "t", "mode": { "label": "l", "accent": "violet", "empty_hint": "h", "submit_label": "s", "events": [] }, "refs": { "head": "h", "base": "b" }, "diff": """#;
-        let results: Vec<Result<(), String>> = ["", r#""version": 1,"#, r#""version": 2,"#]
-            .iter()
-            .map(|version| parse_load_output(&format!("{{{version} {body}}}")).map(|_| ()))
-            .collect();
+        let results: Vec<Result<(), String>> = [
+            "",
+            r#""version": 1,"#,
+            r#""version": 2,"#,
+            r#""version": 3,"#,
+        ]
+        .iter()
+        .map(|version| parse_load_output(&format!("{{{version} {body}}}")).map(|_| ()))
+        .collect();
         assert_eq!(
             results,
             vec![
                 Ok(()),
                 Ok(()),
-                Err("load format 2 is newer than this dinoculus, update it".to_string())
+                Ok(()),
+                Err("load format 3 is newer than this dinoculus, update it".to_string())
             ]
         );
     }
@@ -205,18 +307,23 @@ mod tests {
     fn detects_load_json_after_leading_whitespace() {
         let text = r#"
   {"title": "from json", "mode": { "label": "l", "accent": "green", "empty_hint": "h", "submit_label": "s", "events": [] }, "refs": { "head": "h", "base": "b" }, "diff": ""}"#;
-        let title = load_raw(text, "stdin").map(|loaded| loaded.review.title);
+        let title = load_raw(text, "stdin").map(|loaded| loaded.title);
         assert_eq!(title, Ok("from json".to_string()));
     }
 
     #[test]
     fn wraps_plain_diff_as_local_changes() {
         let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n";
-        let Loaded { review, .. } =
-            load_raw(diff, "change.patch").expect("plain diff did not load");
-        let paths: Vec<&str> = review.files.iter().map(|file| file.path.as_ref()).collect();
+        let Loaded {
+            title, mode, diffs, ..
+        } = load_raw(diff, "change.patch").expect("plain diff did not load");
+        let paths: Vec<&str> = diffs
+            .iter()
+            .flat_map(|diff| diff.files.iter())
+            .map(|file| file.path.as_ref())
+            .collect();
         assert_eq!(
-            (review.title.as_str(), review.mode.label.as_str(), paths),
+            (title.as_str(), mode.label.as_str(), paths),
             ("change.patch", "Local changes", vec!["src/a.rs"])
         );
     }
@@ -252,11 +359,20 @@ mod tests {
     { "path": "logo.png", "old": "/tmp/old/logo.png", "new": null }
   ]
 }"##;
-        let Loaded { review, threads } =
-            parse_load_output(text).expect("load output did not parse");
-        assert_eq!(review.title, "#21815 Fix totals");
+        let Loaded {
+            title,
+            mode,
+            link,
+            diffs,
+            ..
+        } = parse_load_output(text).expect("load output did not parse");
+        let [diff] = diffs.as_slice() else {
+            panic!("expected one diff, got {}", diffs.len());
+        };
+        assert_eq!(title, "#21815 Fix totals");
+        assert_eq!(diff.name, None);
         assert_eq!(
-            review.mode,
+            mode,
             Mode {
                 label: "GitHub · #21815 by oziks".to_string(),
                 accent: "green".to_string(),
@@ -268,23 +384,23 @@ mod tests {
             }
         );
         assert_eq!(
-            review.refs,
+            diff.refs,
             Refs {
                 head: "fix-totals".to_string(),
                 base: "main".to_string()
             }
         );
         assert_eq!(
-            review.link,
+            link,
             Some(Link {
                 label: "#21815".to_string(),
                 url: "https://github.com/o/r/pull/21815".to_string()
             })
         );
-        let paths: Vec<&str> = review.files.iter().map(|file| file.path.as_ref()).collect();
+        let paths: Vec<&str> = diff.files.iter().map(|file| file.path.as_ref()).collect();
         assert_eq!(paths, vec!["src/a.rs", "logo.png"]);
         assert_eq!(
-            review.previews,
+            diff.previews,
             vec![
                 None,
                 Some(Preview {
@@ -294,7 +410,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            threads,
+            diff.threads,
             vec![
                 Thread {
                     id: "PRRT_1".to_string(),
@@ -318,5 +434,43 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn reads_named_diffs_and_rejects_a_load_without_diff() {
+        let globals = r#""version": 2, "title": "t", "mode": { "label": "l", "accent": "violet", "empty_hint": "h", "submit_label": "s", "events": [] }"#;
+        let named = format!(
+            r#"{{{globals}, "diffs": [
+  {{ "name": "Local", "refs": {{ "head": "working tree", "base": "HEAD" }}, "diff": "" }},
+  {{ "name": "PR", "refs": {{ "head": "review-tool", "base": "origin/main" }}, "diff": "", "threads": [{{ "id": "PRRT_1", "path": "a.rs", "line": null, "side": "RIGHT", "resolved": false, "comments": [] }}] }}
+]}}"#
+        );
+        let Loaded { diffs, .. } = parse_load_output(&named).expect("named diffs did not parse");
+        let summary: Vec<(Option<&str>, &str, usize)> = diffs
+            .iter()
+            .map(|diff| {
+                (
+                    diff.name.as_deref(),
+                    diff.refs.base.as_str(),
+                    diff.threads.len(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![(Some("Local"), "HEAD", 0), (Some("PR"), "origin/main", 1)]
+        );
+        let rejected: Vec<Option<String>> = [
+            format!("{{{globals}}}"),
+            format!(r#"{{{globals}, "diffs": []}}"#),
+        ]
+        .iter()
+        .map(|text| parse_load_output(text).err())
+        .collect();
+        let error = Some(
+            "unexpected load output: expected `refs` and `diff`, or a non-empty `diffs`"
+                .to_string(),
+        );
+        assert_eq!(rejected, vec![error.clone(), error]);
     }
 }

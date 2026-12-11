@@ -13,6 +13,7 @@ use crate::diff::{
 };
 use crate::review::ReviewView;
 use crate::review::comments::Comment;
+use crate::review::named_diffs::DiffParts;
 
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 pub struct Drafts {
@@ -23,6 +24,8 @@ pub struct Drafts {
     pub resolves: BTreeSet<String>,
     pub editor: Option<DraftLine>,
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub diffs: BTreeMap<String, Drafts>,
 }
 
 #[derive(PartialEq, Serialize, Deserialize)]
@@ -71,6 +74,34 @@ pub fn write_drafts(path: &Path, drafts: &Drafts) {
     }
 }
 
+pub fn split_drafts(drafts: Drafts, names: &[Option<String>]) -> (Vec<Drafts>, Drafts) {
+    let Drafts {
+        comments,
+        editor,
+        mut diffs,
+        ..
+    } = drafts;
+    let per_diff = match names {
+        [None] => vec![Drafts {
+            comments,
+            editor,
+            ..Drafts::default()
+        }],
+        _ => names
+            .iter()
+            .flatten()
+            .map(|name| diffs.remove(name).unwrap_or_default())
+            .collect(),
+    };
+    let shared = Drafts {
+        comments: Vec::new(),
+        editor: None,
+        diffs: BTreeMap::new(),
+        ..drafts
+    };
+    (per_diff, shared)
+}
+
 pub fn read_viewed(path: &Path) -> BTreeMap<String, u64> {
     fs::read_to_string(path)
         .ok()
@@ -87,33 +118,17 @@ pub fn write_viewed(path: &Path, viewed: &BTreeMap<String, u64>) {
 }
 
 impl ReviewView {
-    pub fn restore_drafts(&mut self, drafts: Drafts, window: &mut Window, cx: &mut Context<Self>) {
-        let files = &self.review.files;
-        self.comments = drafts
-            .comments
-            .into_iter()
-            .filter_map(|draft| locate_comment(files, draft))
-            .collect();
-        self.replies = drafts
-            .replies
-            .into_iter()
-            .filter(|(id, _)| self.threads.iter().any(|placed| placed.thread.id == *id))
-            .collect();
-        self.resolves = drafts
-            .resolves
-            .into_iter()
-            .filter(|id| {
-                self.threads
-                    .iter()
-                    .any(|placed| placed.thread.id == *id && !placed.thread.resolved)
-            })
-            .collect();
-        let editor = drafts.editor.and_then(|draft| locate_comment(files, draft));
-        self.sync_rows();
+    pub fn restore_drafts(
+        &mut self,
+        editor: Option<(LineRef, Comment)>,
+        message: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some((anchor, comment)) = editor {
             self.show_comment_editor(comment.start, anchor, &comment.body, window, cx);
         }
-        if let Some(message) = drafts.message {
+        if let Some(message) = message {
             self.show_submit_modal(&message, window, cx);
         }
     }
@@ -122,20 +137,12 @@ impl ReviewView {
         let Some(path) = self.drafts_path.as_deref() else {
             return;
         };
-        let files = &self.review.files;
-        let drafts = Drafts {
-            comments: self
-                .comments
-                .iter()
-                .filter_map(|(anchor, comment)| {
-                    describe_line(files, comment.start, *anchor, comment.body.clone())
-                })
-                .collect(),
+        let shared = Drafts {
             replies: self.replies.clone(),
             resolves: self.resolves.clone(),
             reply_boxes: self
-                .threads
-                .iter()
+                .list_diffs()
+                .flat_map(|parts| parts.threads.iter())
                 .map(|placed| {
                     let panel = placed.reply.read(cx).text();
                     let text = if panel.len() == 0 {
@@ -147,17 +154,59 @@ impl ReviewView {
                 })
                 .filter(|(_, text)| !text.is_empty())
                 .collect(),
-            editor: self.editor.as_ref().and_then(|editor| {
-                let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
-                let text = editor.input.read(cx).text();
-                describe_line(files, editor.start, editor.anchor, format!("{badge}{text}"))
-            }),
             message: self
                 .submit_modal
                 .as_ref()
                 .map(|modal| modal.read(cx).text().to_string()),
+            ..Drafts::default()
+        };
+        let mut diffs = self
+            .list_diffs()
+            .map(|parts| (parts.name, self.describe_drafts(parts, cx)));
+        let drafts = match diffs.next() {
+            Some((None, single)) => Drafts {
+                comments: single.comments,
+                editor: single.editor,
+                ..shared
+            },
+            first => Drafts {
+                diffs: first
+                    .into_iter()
+                    .chain(diffs)
+                    .filter(|(_, drafts)| *drafts != Drafts::default())
+                    .filter_map(|(name, drafts)| Some((name?.to_string(), drafts)))
+                    .collect(),
+                ..shared
+            },
         };
         write_drafts(path, &drafts);
+    }
+
+    fn describe_drafts(&self, parts: DiffParts<'_>, cx: &App) -> Drafts {
+        Drafts {
+            comments: parts
+                .comments
+                .iter()
+                .filter_map(|(anchor, comment)| {
+                    describe_line(parts.files, comment.start, *anchor, comment.body.clone())
+                })
+                .collect(),
+            editor: self
+                .editor
+                .as_ref()
+                .filter(|_| parts.active)
+                .and_then(|editor| {
+                    let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
+                    let text = editor.input.read(cx).text();
+                    describe_line(
+                        parts.files,
+                        editor.start,
+                        editor.anchor,
+                        format!("{badge}{text}"),
+                    )
+                }),
+            ..Drafts::default()
+        }
     }
 
     pub fn save_viewed(&self) {
@@ -165,23 +214,28 @@ impl ReviewView {
             return;
         };
         let viewed = self
-            .review
-            .files
-            .iter()
-            .filter(|file| self.viewed_files.contains(&file.path))
-            .map(|file| (file.path.to_string(), fingerprint_file(file)))
+            .list_diffs()
+            .flat_map(|parts| {
+                parts
+                    .files
+                    .iter()
+                    .filter(move |file| parts.viewed_files.contains(&file.path))
+                    .map(|file| (file.path.to_string(), fingerprint_file(file)))
+            })
             .collect();
         write_viewed(path, &viewed);
     }
 }
 
-pub fn read_viewed_files(path: Option<&Path>, files: &[FileDiff]) -> HashSet<SharedString> {
-    path.map(read_viewed)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(path, fingerprint)| (SharedString::from(path), fingerprint))
+pub fn find_viewed_files(
+    viewed: &BTreeMap<String, u64>,
+    files: &[FileDiff],
+) -> HashSet<SharedString> {
+    viewed
+        .iter()
+        .map(|(path, fingerprint)| (SharedString::from(path.clone()), fingerprint))
         .filter(|(path, fingerprint)| {
-            find_file(files, path).is_some_and(|file| fingerprint_file(file) == *fingerprint)
+            find_file(files, path).is_some_and(|file| fingerprint_file(file) == **fingerprint)
         })
         .map(|(path, _)| path)
         .collect()

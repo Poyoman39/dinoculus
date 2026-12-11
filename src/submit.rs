@@ -10,10 +10,11 @@ use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::drafts::{Drafts, write_drafts};
 use crate::review::comments::Comment;
-use crate::review::{ReviewView, create_comment_input, render_comment_input};
+use crate::review::{ReviewView, create_comment_input, render_comment_input, slice_lines};
 use crate::theme::{self, Palette};
 
 pub struct SentComment<'a> {
+    pub diff: Option<&'a str>,
     pub path: &'a str,
     pub lines: &'a [DiffLine],
     pub body: &'a str,
@@ -27,6 +28,8 @@ pub struct SentReply<'a> {
 
 #[derive(Serialize)]
 struct SubmittedComment<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff: Option<&'a str>,
     path: &'a str,
     line: Option<u32>,
     side: Side,
@@ -70,6 +73,7 @@ fn build_comment(comment: SentComment) -> Option<SubmittedComment> {
         .collect::<Vec<&str>>()
         .join("\n");
     Some(SubmittedComment {
+        diff: comment.diff,
         path: comment.path,
         line,
         side,
@@ -121,10 +125,16 @@ impl ReviewView {
             .as_ref()
             .map(|modal| modal.read(cx).value().trim().to_string())
             .filter(|body| !body.is_empty());
-        let comments = self.comments.iter().map(|(anchor, comment)| SentComment {
-            path: &self.review.files[anchor.file].path,
-            lines: self.slice_lines(comment.start, *anchor),
-            body: &comment.body,
+        let comments = self.list_diffs().flat_map(|parts| {
+            parts
+                .comments
+                .iter()
+                .map(move |(anchor, comment)| SentComment {
+                    diff: parts.name,
+                    path: &parts.files[anchor.file].path,
+                    lines: slice_lines(parts.files, comment.start, *anchor),
+                    body: &comment.body,
+                })
         });
         let replies = self
             .replies
@@ -144,7 +154,10 @@ impl ReviewView {
             self.resolves.iter().map(String::as_str),
         )
         .to_string();
-        let sent_comments = self.comments.clone();
+        let sent_comments: Vec<BTreeMap<LineRef, Comment>> = self
+            .list_diffs()
+            .map(|parts| parts.comments.clone())
+            .collect();
         let sent_replies = self.replies.clone();
         let sent_resolves = self.resolves.clone();
         let Some(command) = self.commands.submit.clone() else {
@@ -176,7 +189,7 @@ impl ReviewView {
     fn finish_submit(
         &mut self,
         result: Result<String, String>,
-        sent_comments: BTreeMap<LineRef, Comment>,
+        sent_comments: Vec<BTreeMap<LineRef, Comment>>,
         sent_replies: BTreeMap<String, String>,
         sent_resolves: BTreeSet<String>,
         cx: &mut Context<Self>,
@@ -184,8 +197,7 @@ impl ReviewView {
         self.sending = false;
         match result {
             Ok(_) => {
-                self.comments
-                    .retain(|anchor, comment| sent_comments.get(anchor) != Some(comment));
+                self.drop_sent_comments(&sent_comments);
                 self.replies
                     .retain(|thread, body| sent_replies.get(thread) != Some(body));
                 self.resolves
@@ -356,16 +368,19 @@ mod tests {
             Some("Looks good overall"),
             [
                 SentComment {
+                    diff: None,
                     path: "src/a.rs",
                     lines: &[added],
                     body: "use a\nconst",
                 },
                 SentComment {
+                    diff: None,
                     path: "src/b.rs",
                     lines: &[removed],
                     body: "Keep it",
                 },
                 SentComment {
+                    diff: Some("PR"),
                     path: "src/c.rs",
                     lines: &range,
                     body: "Merge these",
@@ -385,7 +400,7 @@ mod tests {
                 "comments": [
                     { "path": "src/a.rs", "line": 12, "side": "RIGHT", "quote": "    let x = 1;", "body": "use a\nconst" },
                     { "path": "src/b.rs", "line": 40, "side": "LEFT", "quote": "fn legacy() {}", "body": "Keep it" },
-                    { "path": "src/c.rs", "start_line": 7, "start_side": "LEFT", "line": 8, "side": "RIGHT", "quote": "old();\nnew();\nend();", "body": "Merge these" },
+                    { "diff": "PR", "path": "src/c.rs", "start_line": 7, "start_side": "LEFT", "line": 8, "side": "RIGHT", "quote": "old();\nnew();\nend();", "body": "Merge these" },
                 ],
                 "replies": [
                     { "thread": "PRRT_xxx", "body": "Fixed in abc123" },

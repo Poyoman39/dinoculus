@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -11,21 +12,22 @@ use gpui::{
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
-use crate::attention::{HunkScore, build_attention_scores};
-use crate::diff::{DiffLine, Hunk, LineRef, find_gap, get_line_position};
+use crate::attention::HunkScore;
+use crate::diff::{DiffLine, FileDiff, Hunk, LineRef, find_gap, get_line_position};
 use crate::drafts::{
-    describe_line, drop_changed_viewed, find_drafts_path, find_viewed_path, locate_comment,
-    read_drafts, read_viewed_files, remap_comments,
+    describe_line, find_drafts_path, find_viewed_path, locate_comment, read_drafts, read_viewed,
+    split_drafts,
 };
 use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
-use crate::load::{Loaded, Review, Thread, load_review};
+use crate::load::{Loaded, Refs, Review, load_review};
 use crate::review::comments::{Comment, CommentEditor};
 use crate::review::dim::Dimming;
+use crate::review::named_diffs::{ParkedDiff, build_parked_diffs};
 use crate::review::review_keys::CloseSettings;
 use crate::review::search_bar::SearchBar;
 use crate::review::selection::{Selection, TextSelection};
 use crate::review::settings_modal::SettingsModal;
-use crate::review::threads::{PlacedThread, create_reply_input, place_threads};
+use crate::review::threads::{PlacedThread, ReplyInputs, create_reply_input};
 use crate::review::title_strip::format_window_title;
 use crate::review::tree_card::build_file_tree;
 use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
@@ -39,6 +41,7 @@ mod diff_lines;
 mod dim;
 mod inline_notes;
 mod line_menu;
+pub(crate) mod named_diffs;
 mod panel;
 mod path_label;
 pub(crate) mod review_keys;
@@ -179,6 +182,9 @@ pub struct ReviewView {
     pub viewed_path: Option<PathBuf>,
     dimming: Dimming,
     expanded_threads: HashSet<String>,
+    diff_names: Vec<Option<String>>,
+    active_diff: usize,
+    parked_diffs: Vec<Option<ParkedDiff>>,
 }
 
 impl ReviewView {
@@ -188,10 +194,20 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let Loaded { review, threads } = loaded;
+        let Loaded {
+            title,
+            mode,
+            link,
+            viewer,
+            diffs,
+        } = loaded;
         let drafts_path = find_drafts_path(commands.load.as_deref());
         let drafts = drafts_path.as_deref().map(read_drafts).unwrap_or_default();
-        let previous_replies = drafts
+        let viewed_path = find_viewed_path(commands.load.as_deref());
+        let viewed = viewed_path.as_deref().map(read_viewed).unwrap_or_default();
+        let diff_names: Vec<Option<String>> = diffs.iter().map(|diff| diff.name.clone()).collect();
+        let (diff_drafts, shared) = split_drafts(drafts, &diff_names);
+        let mut reply_inputs: ReplyInputs = shared
             .reply_boxes
             .iter()
             .map(|(id, text)| {
@@ -204,10 +220,8 @@ impl ReviewView {
                 )
             })
             .collect();
-        let threads = place_threads(&review.files, threads, previous_replies, window, cx);
-        let comments = BTreeMap::new();
-        let viewed_path = find_viewed_path(commands.load.as_deref());
-        let viewed_files = read_viewed_files(viewed_path.as_deref(), &review.files);
+        let (parked_diffs, editor) =
+            build_parked_diffs(diffs, diff_drafts, &mut reply_inputs, &viewed, window, cx);
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
@@ -227,7 +241,7 @@ impl ReviewView {
         if let Some(trace) = &trace {
             install_trace(trace.clone(), cx);
         }
-        window.set_window_title(&format_window_title(&review.title));
+        window.set_window_title(&format_window_title(&title));
         let mut view = Self {
             commands,
             tree: Vec::new(),
@@ -235,12 +249,22 @@ impl ReviewView {
             full_sources: Vec::new(),
             expanded_gaps: HashMap::new(),
             highlighting: Task::ready(()),
-            attention_scores: build_attention_scores(&review.files, &review.attention),
+            attention_scores: HashMap::new(),
             attention_hovered: None,
-            review,
+            review: Review {
+                title,
+                mode,
+                refs: Refs::default(),
+                link,
+                files: Arc::default(),
+                previews: Vec::new(),
+                sources: Arc::default(),
+                origins: HashMap::new(),
+                viewer,
+            },
             rows: Vec::new(),
             list_state: ListState::new(0, ListAlignment::Top, px(600.)).measure_all(),
-            comments,
+            comments: BTreeMap::new(),
             editor: None,
             selection: None,
             text_selection: None,
@@ -257,12 +281,12 @@ impl ReviewView {
             attention_started: None,
             selected_event: 0,
             error: None,
-            threads,
-            replies: BTreeMap::new(),
-            resolves: BTreeSet::new(),
+            threads: Vec::new(),
+            replies: shared.replies,
+            resolves: shared.resolves,
             collapsed_folders: HashSet::new(),
-            collapsed_files: viewed_files.clone(),
-            viewed_files,
+            collapsed_files: HashSet::new(),
+            viewed_files: HashSet::new(),
             tree_visible: true,
             tree_scroll: ScrollHandle::new(),
             scroll_drag: None,
@@ -280,11 +304,16 @@ impl ReviewView {
             expanded_threads: HashSet::new(),
             drafts_path,
             viewed_path,
+            diff_names,
+            active_diff: 0,
+            parked_diffs,
         };
+        view.activate_diff(0);
+        view.retain_thread_drafts();
         view.reset_file_state(cx);
         view.rows = view.build_rows();
         view.remeasure_rows();
-        view.restore_drafts(drafts, window, cx);
+        view.restore_drafts(editor, shared.message, window, cx);
         if get_settings().attention_auto {
             view.start_attention(cx);
         }
@@ -312,12 +341,12 @@ impl ReviewView {
         &self.review.files[anchor.file].hunks[anchor.hunk].lines[anchor.line]
     }
 
-    pub fn slice_lines(&self, start: LineRef, anchor: LineRef) -> &[DiffLine] {
-        &self.review.files[anchor.file].hunks[anchor.hunk].lines[start.line..=anchor.line]
-    }
-
     pub fn count_pending(&self) -> usize {
-        self.comments.len() + self.replies.len() + self.resolves.len()
+        self.list_diffs()
+            .map(|parts| parts.comments.len())
+            .sum::<usize>()
+            + self.replies.len()
+            + self.resolves.len()
     }
 
     fn toggle_file_collapsed(&mut self, file: usize, cx: &mut Context<Self>) {
@@ -683,8 +712,8 @@ impl ReviewView {
     ) {
         self.loading = false;
         match result {
-            Ok(Loaded { review, threads }) => {
-                self.apply_review(review, threads, window, cx);
+            Ok(loaded) => {
+                self.apply_review(loaded, window, cx);
                 if get_settings().attention_auto {
                     self.start_attention(cx);
                 }
@@ -694,64 +723,51 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn apply_review(
-        &mut self,
-        review: Review,
-        threads: Vec<Thread>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_review(&mut self, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
         self.save_editor(cx);
-        let previous_replies: HashMap<String, (Entity<InputState>, Entity<InputState>)> = self
-            .threads
-            .drain(..)
-            .map(|placed| (placed.thread.id, (placed.reply, placed.inline_reply)))
-            .collect();
-        let same_diff =
-            self.review.files == review.files && self.review.previews == review.previews;
-        if !same_diff {
-            let drafts = self.comments.len();
-            self.comments = remap_comments(
-                &self.review.files,
-                &review.files,
-                std::mem::take(&mut self.comments),
+        let Loaded {
+            title,
+            mode,
+            link,
+            viewer,
+            diffs,
+        } = loaded;
+        let active_name = self.get_active_name();
+        let next_active = diffs
+            .iter()
+            .position(|diff| diff.name.as_deref() == active_name)
+            .unwrap_or(0);
+        let same_diff = diffs.get(next_active).is_some_and(|diff| {
+            diff.name.as_deref() == active_name
+                && diff.files == self.review.files
+                && diff.previews == self.review.previews
+        });
+        let old_files = self.review.files.clone();
+        let dropped = self.replace_diffs(diffs, next_active, window, cx);
+        if dropped > 0 {
+            self.error = Some(
+                format!("{dropped} draft comment(s) dropped: their lines left the diff").into(),
             );
-            let dropped = drafts - self.comments.len();
-            if dropped > 0 {
-                self.error = Some(
-                    format!("{dropped} draft comment(s) dropped: their lines left the diff").into(),
-                );
-            }
+        }
+        if !same_diff {
             self.flash = None;
             self.cursor = self
                 .cursor
-                .and_then(|cursor| describe_line(&self.review.files, cursor, cursor, String::new()))
-                .and_then(|line| locate_comment(&review.files, line))
+                .and_then(|cursor| describe_line(&old_files, cursor, cursor, String::new()))
+                .and_then(|line| locate_comment(&self.review.files, line))
                 .map(|(anchor, _)| anchor);
             self.selection = None;
             self.text_selection = None;
-            drop_changed_viewed(
-                &mut self.viewed_files,
-                &mut self.collapsed_files,
-                &self.review.files,
-                &review.files,
-            );
         }
-        self.threads = place_threads(&review.files, threads, previous_replies, window, cx);
-        self.replies
-            .retain(|id, _| self.threads.iter().any(|placed| placed.thread.id == *id));
-        self.resolves.retain(|id| {
-            self.threads
-                .iter()
-                .any(|placed| placed.thread.id == *id && !placed.thread.resolved)
-        });
-        if self.selected_event >= review.mode.events.len() {
+        if self.selected_event >= mode.events.len() {
             self.selected_event = 0;
         }
-        self.attention_scores = build_attention_scores(&review.files, &review.attention);
         self.attention_hovered = None;
-        window.set_window_title(&format_window_title(&review.title));
-        self.review = review;
+        window.set_window_title(&format_window_title(&title));
+        self.review.title = title;
+        self.review.mode = mode;
+        self.review.link = link;
+        self.review.viewer = viewer;
         if same_diff {
             self.sync_rows();
         } else {
@@ -759,8 +775,8 @@ impl ReviewView {
             self.rows = self.build_rows();
             self.remeasure_rows();
             self.update_search_matches(cx);
-            self.save_viewed();
         }
+        self.save_viewed();
         self.save_drafts(cx);
     }
 }
@@ -800,6 +816,10 @@ fn render_input(input: &Entity<InputState>) -> Input {
         .py_1p5()
         .text_size(px(13.))
         .line_height(px(20.))
+}
+
+pub fn slice_lines(files: &[FileDiff], start: LineRef, anchor: LineRef) -> &[DiffLine] {
+    &files[anchor.file].hunks[anchor.hunk].lines[start.line..=anchor.line]
 }
 
 pub fn render_comment_input(
