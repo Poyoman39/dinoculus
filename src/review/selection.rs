@@ -63,21 +63,11 @@ impl ReviewView {
     }
 
     pub(super) fn select_word(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
-        let is_word = |character: char| character.is_alphanumeric() || character == '_';
-        let text = &self.get_diff_line(anchor).text;
-        let start = text[..index]
-            .char_indices()
-            .rev()
-            .take_while(|(_, character)| is_word(*character))
-            .last()
-            .map_or(index, |(position, _)| position);
-        let end = text[index..]
-            .find(|character: char| !is_word(character))
-            .map_or(text.len(), |offset| index + offset);
+        let word = find_word_range(&self.get_diff_line(anchor).text, index).unwrap_or(index..index);
         self.cursor = Some(anchor);
         self.text_selection = Some(TextSelection {
-            origin: (anchor, start),
-            head: (anchor, end),
+            origin: (anchor, word.start),
+            head: (anchor, word.end),
             dragging: false,
         });
         cx.notify();
@@ -183,4 +173,18 @@ impl ReviewView {
                 .map(|editor| editor.start..=editor.anchor)
         })
     }
+}
+
+pub(super) fn find_word_range(text: &str, index: usize) -> Option<Range<usize>> {
+    let is_word = |character: char| character.is_alphanumeric() || character == '_';
+    let start = text[..index]
+        .char_indices()
+        .rev()
+        .take_while(|(_, character)| is_word(*character))
+        .last()
+        .map_or(index, |(position, _)| position);
+    let end = text[index..]
+        .find(|character: char| !is_word(character))
+        .map_or(text.len(), |offset| index + offset);
+    Some(start..end).filter(|range| !range.is_empty())
 }

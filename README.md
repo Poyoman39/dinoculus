@@ -88,7 +88,7 @@ All the details: [Usage](docs/usage.md).
 
 - **Line comments as drafts.** Click the + next to a line number, or drag in the line-number margin over a range of lines, to comment; drafts are kept until you submit them, and restored when you relaunch the same review. → [Commenting](docs/usage.md#commenting)
 
-- **Text selection and search.** Drag over code or double-click a word to select, Cmd+C copies; Cmd+F searches (the selection, if any), with matches marked on the diff scrollbar and matching rows highlighted. Right-click a line to open it in your editor, comment it or search the word under the mouse. → [Commenting](docs/usage.md#commenting)
+- **Text selection and search.** Drag over code or double-click a word to select, Cmd+C copies; Cmd+F searches (the selection, if any) and Cmd+click searches the word under the mouse, with matches marked on the diff scrollbar and matching rows highlighted. Right-click a line to open it in your editor, comment it or search the word under the mouse. → [Commenting](docs/usage.md#commenting)
 
 - **Code dimming.** `d` (or the switch) cycles Off / Commented files only (default) / All files, dimming code so comments stand out; a file counts as commented when it has a draft comment or an open thread on one of its lines. Hovering a file's code shows it at full brightness.
 

@@ -35,7 +35,7 @@ When the adapter sends full files (`sources`), the arrows in a hunk header revea
 
 ## Commenting
 
-Click the + next to a line number to comment, or drag in the line-number margin over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept until you submit them; they are restored when you relaunch the same review. Clicking code moves the line cursor there; the cursor's line is also marked on the diff scrollbar. Dragging over code selects text, double-clicking selects a word: Cmd+C copies it, Cmd+F searches it.
+Click the + next to a line number to comment, or drag in the line-number margin over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept until you submit them; they are restored when you relaunch the same review. Clicking code moves the line cursor there; the cursor's line is also marked on the diff scrollbar. Dragging over code selects text, double-clicking selects a word: Cmd+C copies it, Cmd+F searches it. Holding Cmd underlines the word under the mouse; Cmd+clicking it opens the search with that word.
 
 Right-clicking a diff line opens a menu: "Open in <editor>" opens that file and line in your editor, run as `<editor command> <path>:<line>`; "Comment line" comments it; "Find word" searches the word under the mouse (right-clicking code selects it). On macOS it is the system menu.
 
@@ -57,7 +57,7 @@ Outside a text box:
 
 Anywhere:
 
-- Cmd+F: search; Cmd+G or Shift+Enter, Shift+Cmd+G: next, previous match
+- Cmd+F: search; Cmd+click a word: search it; Cmd+G or Shift+Enter, Shift+Cmd+G: next, previous match
 - Alt+Cmd+C, Alt+Cmd+W, Alt+Cmd+X: toggle case sensitive, whole word, regex
 - Cmd+Q: quit
 

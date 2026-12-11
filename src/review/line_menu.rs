@@ -36,7 +36,7 @@ impl ReviewView {
                 self.open_in_editor(anchor, cx);
             }
             1 => self.comment_line(anchor, window, cx),
-            _ => self.open_search(window, cx),
+            _ => self.open_search(self.find_selected_text(), window, cx),
         }
     }
 }

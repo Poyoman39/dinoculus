@@ -164,6 +164,7 @@ impl ReviewView {
         self.cursor = None;
         self.selection = None;
         self.text_selection = None;
+        self.hovered_word = None;
         self.pending_reveal = None;
         self.attention_hovered = None;
         self.reset_file_state(cx);

@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Context, Div, Entity, FocusHandle, IntoElement, ListAlignment, ListOffset, ListState,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Render, ScrollHandle,
-    SharedString, Styled, Subscription, Task, Window, div, list, prelude::*, px, rgb,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels,
+    Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, list, prelude::*,
+    px, rgb,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
@@ -141,6 +142,8 @@ pub struct ReviewView {
     pub editor: Option<CommentEditor>,
     selection: Option<Selection>,
     text_selection: Option<TextSelection>,
+    command_held: bool,
+    hovered_word: Option<(LineRef, Range<usize>)>,
     pub submit_modal: Option<Entity<InputState>>,
     settings_modal: Option<SettingsModal>,
     flash: Option<LineRef>,
@@ -271,6 +274,8 @@ impl ReviewView {
             editor: None,
             selection: None,
             text_selection: None,
+            command_held: false,
+            hovered_word: None,
             submit_modal: None,
             settings_modal: None,
             flash: None,
@@ -762,6 +767,7 @@ impl ReviewView {
                 .map(|(anchor, _)| anchor);
             self.selection = None;
             self.text_selection = None;
+            self.hovered_word = None;
         }
         if self.selected_event >= mode.events.len() {
             self.selected_event = 0;
@@ -935,6 +941,9 @@ impl Render for ReviewView {
             .on_mouse_move(cx.listener(|view, event, window, cx| {
                 view.drag_scrollbar(event, cx);
                 view.resize_card(event, window, cx)
+            }))
+            .on_modifiers_changed(cx.listener(|view, event: &ModifiersChangedEvent, _, cx| {
+                view.track_command(event.modifiers.platform, cx)
             }))
             .key_context(review_keys::KEY_CONTEXT)
             .track_focus(&self.focus_handle)
