@@ -10,7 +10,7 @@ use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::load::ThreadComment;
 use crate::review::threads::PlacedThread;
-use crate::review::{ReviewView, render_comment_input};
+use crate::review::{ReviewView, render_comment_input, slice_lines};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette};
 
@@ -151,8 +151,7 @@ impl ReviewView {
     ) -> AnyElement {
         let line = self.get_diff_line(anchor);
         let comment = &self.comments[&anchor];
-        let quote = self
-            .slice_lines(comment.start, anchor)
+        let quote = slice_lines(&self.review.files, comment.start, anchor)
             .iter()
             .map(|line| line.text.trim())
             .collect::<Vec<&str>>()

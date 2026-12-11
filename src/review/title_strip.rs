@@ -81,6 +81,9 @@ impl ReviewView {
                         .child(link.label.clone()),
                 )
             })
+            .when(self.diff_names.len() > 1, |strip| {
+                strip.child(self.render_diff_switch(palette, cx))
+            })
             .child(
                 render_pill(palette)
                     .font_family(theme::MONO_FONT)

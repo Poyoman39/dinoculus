@@ -10,6 +10,7 @@ use crate::diff::{LineKind, LineRef, find_old_line};
 use crate::highlight::Token;
 use crate::review::line_menu::attach_line_menu;
 use crate::review::panel::PanelItem;
+use crate::review::title_strip::render_pill;
 use crate::review::{Direction, EXPAND_STEP, ReviewView};
 use crate::search::find_line_matches;
 use crate::theme::{self, Palette};
@@ -39,6 +40,13 @@ impl ReviewView {
                     .truncate()
                     .child(self.review.files[file].hunks[hunk].header.clone()),
             )
+            .children(self.review.origins.get(&(file, hunk)).map(|origin| {
+                render_pill(palette)
+                    .mr_2()
+                    .py_0()
+                    .text_color(rgb(palette.text_muted))
+                    .child(origin.clone())
+            }))
             .into_any_element()
     }
 
