@@ -584,6 +584,10 @@ impl ReviewView {
 
     pub fn sync_rows(&mut self) {
         let rows = self.build_rows();
+        self.update_rows(rows);
+    }
+
+    fn update_rows(&mut self, rows: Vec<Row>) {
         let prefix = self
             .rows
             .iter()
@@ -614,14 +618,21 @@ impl ReviewView {
     }
 
     fn reveal_row(&self, row: usize) {
-        if self.is_row_in_reach(row) {
+        if !self.search.filtering && self.is_row_in_reach(row) {
             self.list_state.scroll_to_reveal_item(row);
-        } else {
+        } else if !self.is_row_visible(row) {
             self.list_state.scroll_to(ListOffset {
                 item_ix: row.saturating_sub(REVEAL_CONTEXT_ROWS),
                 offset_in_item: px(0.),
             });
         }
+    }
+
+    fn is_row_visible(&self, row: usize) -> bool {
+        let viewport = self.list_state.viewport_bounds();
+        self.list_state.bounds_for_item(row).is_some_and(|bounds| {
+            bounds.top() >= viewport.top() && bounds.bottom() <= viewport.bottom()
+        })
     }
 
     fn reset_rows(&mut self) {
@@ -632,13 +643,14 @@ impl ReviewView {
     fn remeasure_rows(&self) {
         if !self.review.folder {
             self.reset_list();
+            if let Some((rows, list_state)) = &self.search.full_list {
+                remeasure_list(list_state, rows.len());
+            }
         }
     }
 
     fn reset_list(&self) {
-        let top = self.list_state.logical_scroll_top();
-        self.list_state.reset(self.rows.len());
-        self.list_state.scroll_to(top);
+        remeasure_list(&self.list_state, self.rows.len());
     }
 
     fn reset_file_state(&mut self, cx: &mut Context<Self>) {
@@ -670,8 +682,15 @@ impl ReviewView {
                 rows.entry(anchor).or_insert_with(Vec::new).push(index);
                 rows
             });
+        let kept_hunks: Option<HashSet<(usize, usize)>> = self.search.filtering.then(|| {
+            self.search
+                .matches
+                .iter()
+                .map(|found| (found.anchor.file, found.anchor.hunk))
+                .collect()
+        });
         (0..self.review.files.len())
-            .flat_map(|file| self.build_file_rows(file, &thread_rows))
+            .flat_map(|file| self.build_file_rows(file, &thread_rows, kept_hunks.as_ref()))
             .collect()
     }
 
@@ -679,8 +698,14 @@ impl ReviewView {
         &self,
         file: usize,
         thread_rows: &BTreeMap<LineRef, Vec<usize>>,
+        kept_hunks: Option<&HashSet<(usize, usize)>>,
     ) -> Vec<Row> {
         let diff = &self.review.files[file];
+        let is_shown =
+            |hunk: usize| kept_hunks.is_none_or(|kept| kept.contains(&(file, hunk)));
+        if kept_hunks.is_some() && !(0..diff.hunks.len()).any(is_shown) {
+            return Vec::new();
+        }
         let mut rows = vec![Row::File(file)];
         if self.collapsed_files.contains(&diff.path) {
             return rows;
@@ -690,10 +715,14 @@ impl ReviewView {
             rows.push(Row::Preview(file));
         }
         rows.extend(
-            (0..diff.hunks.len()).flat_map(|hunk| self.build_hunk_rows(file, hunk, thread_rows)),
+            (0..diff.hunks.len())
+                .filter(|hunk| is_shown(*hunk))
+                .flat_map(|hunk| {
+                    self.build_hunk_rows(file, hunk, hunk > 0 && is_shown(hunk - 1), thread_rows)
+                }),
         );
         let tail = diff.hunks.len();
-        if tail > 0 && !self.review.folder {
+        if tail > 0 && !self.review.folder && is_shown(tail - 1) {
             let GapLines { top, hidden, .. } = self.get_gap_lines(file, tail).unwrap_or_default();
             rows.extend(top.map(|line| Row::Expanded(file, tail, line)));
             if !hidden.is_empty() {
@@ -707,6 +736,7 @@ impl ReviewView {
         &self,
         file: usize,
         hunk: usize,
+        previous_shown: bool,
         thread_rows: &BTreeMap<LineRef, Vec<usize>>,
     ) -> Vec<Row> {
         let line_count = self.review.files[file].hunks[hunk].lines.len();
@@ -720,7 +750,7 @@ impl ReviewView {
             hidden,
             bottom,
         } = self.get_gap_lines(file, hunk).unwrap_or_default();
-        let joined = hunk > 0 && hidden.is_empty() && !(top.is_empty() && bottom.is_empty());
+        let joined = previous_shown && hidden.is_empty() && !(top.is_empty() && bottom.is_empty());
         let mut rows: Vec<Row> = top.map(|line| Row::Expanded(file, hunk, line)).collect();
         if !joined {
             rows.push(Row::Hunk(file, hunk));
@@ -828,8 +858,9 @@ impl ReviewView {
             self.sync_rows();
         } else {
             self.reset_file_state(cx);
-            self.reset_rows();
+            self.discard_full_list();
             self.update_search_matches(cx);
+            self.reset_rows();
         }
         self.save_viewed();
         self.save_drafts(cx);
@@ -848,6 +879,12 @@ fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> impl
                 view.start_resize(card, event.position.x)
             }),
         )
+}
+
+fn remeasure_list(list_state: &ListState, count: usize) {
+    let top = list_state.logical_scroll_top();
+    list_state.reset(count);
+    list_state.scroll_to(top);
 }
 
 fn shift_scroll_top(top: ListOffset, replaced: Range<usize>, inserted: usize) -> ListOffset {
@@ -955,7 +992,9 @@ impl Render for ReviewView {
                 .items_center()
                 .justify_center()
                 .text_color(rgb(palette.text_muted))
-                .child(if self.review.folder {
+                .child(if self.search.filtering {
+                    "No results".to_string()
+                } else if self.review.folder {
                     "No files".to_string()
                 } else {
                     format!("No changes against {}", self.review.refs.base)
@@ -974,11 +1013,13 @@ impl Render for ReviewView {
             |tops| ScrollSource::Model(self.list_state.clone(), tops),
         );
         let diff_scrollbar = render_scrollbar_for(diff_source, "diff-card", palette, cx);
-        let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette));
+        let viewport = self.list_state.viewport_bounds().size.height;
+        let attention_marks =
+            render_scrollbar_marks(self.build_attention_marks(palette), viewport);
         self.cache_search_marks();
-        let search_marks = render_scrollbar_marks(self.build_search_marks(palette));
-        let cursor_marks = render_scrollbar_marks(self.build_cursor_marks(palette));
-        let comment_marks = render_scrollbar_marks(self.build_comment_marks(palette));
+        let search_marks = render_scrollbar_marks(self.build_search_marks(palette), viewport);
+        let cursor_marks = render_scrollbar_marks(self.build_cursor_marks(palette), viewport);
+        let comment_marks = render_scrollbar_marks(self.build_comment_marks(palette), viewport);
         let modals_closed = self.submit_modal.is_none() && self.settings_modal.is_none();
         div()
             .relative()
@@ -1052,7 +1093,11 @@ impl Render for ReviewView {
                             .bg(rgb(palette.card))
                             .overflow_hidden()
                             .when(self.search.visible, |card| {
-                                card.child(self.render_search_bar(palette, cx))
+                                card.child(time_section(
+                                    self.trace.as_ref(),
+                                    Section::SearchBar,
+                                    self.render_search_bar(palette, cx),
+                                ))
                             })
                             .child(
                                 div()
@@ -1061,11 +1106,33 @@ impl Render for ReviewView {
                                     .min_h_0()
                                     .child(time_section(self.trace.as_ref(), Section::Diff, diff))
                                     .children(self.render_sticky_header(palette, cx))
-                                    .child(attention_marks)
-                                    .child(search_marks)
-                                    .child(cursor_marks)
-                                    .child(comment_marks)
-                                    .children(diff_scrollbar),
+                                    .child(time_section(
+                                        self.trace.as_ref(),
+                                        Section::Scrollbar,
+                                        attention_marks,
+                                    ))
+                                    .child(time_section(
+                                        self.trace.as_ref(),
+                                        Section::SearchMarks,
+                                        search_marks,
+                                    ))
+                                    .child(time_section(
+                                        self.trace.as_ref(),
+                                        Section::Scrollbar,
+                                        cursor_marks,
+                                    ))
+                                    .child(time_section(
+                                        self.trace.as_ref(),
+                                        Section::Scrollbar,
+                                        comment_marks,
+                                    ))
+                                    .children(diff_scrollbar.map(|scrollbar| {
+                                        time_section(
+                                            self.trace.as_ref(),
+                                            Section::Scrollbar,
+                                            scrollbar,
+                                        )
+                                    })),
                             ),
                     )
                     .child(render_resize_handle(ResizedCard::Panel, cx))

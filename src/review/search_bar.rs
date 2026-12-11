@@ -1,15 +1,18 @@
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
-    App, Context, Div, Entity, Focusable, IntoElement, KeyBinding, ParentElement, Pixels,
-    SharedString, Styled, Subscription, Window, actions, div, prelude::*, px, rgb, rgba,
+    App, Context, Div, ElementId, Entity, Focusable, IntoElement, KeyBinding, ListAlignment,
+    ListState, MouseButton, ParentElement, Pixels, SharedString, Stateful, Styled, Subscription,
+    Task, Window, actions, div, prelude::*, px, rgb, rgba,
 };
 use gpui_component::input::{Escape, InputEvent, InputState};
+use gpui_component::{Icon, IconName};
 
-use crate::button::{ButtonSize, render_button};
-use crate::review::{ReviewView, Row, get_line_anchor, render_input};
+use crate::diff::LineRef;
+use crate::review::{LIST_OVERDRAW, ReviewView, Row, get_line_anchor, render_input};
 use crate::search::{SearchMatch, SearchOption, find_matches};
 use crate::theme::{self, Palette};
 
@@ -26,11 +29,12 @@ actions!(
 );
 
 pub(super) const KEY_CONTEXT: &str = "SearchBar";
-const INPUT_WIDTH: f32 = 320.;
 const MARK_BUCKETS: f32 = 1000.;
+const COUNTER_WIDTH: f32 = 80.;
+const REFRESH_DELAY: Duration = Duration::from_millis(150);
 const OPTION_LABELS: [(SearchOption, &str); 3] = [
     (SearchOption::CaseSensitive, "Aa"),
-    (SearchOption::WholeWord, "ab"),
+    (SearchOption::WholeWord, "wd"),
     (SearchOption::Regex, ".*"),
 ];
 
@@ -55,6 +59,9 @@ pub(super) struct SearchBar {
     invalid: bool,
     pub(super) current: usize,
     marks: Option<(Rc<[Pixels]>, Vec<Range<f32>>)>,
+    pub(super) filtering: bool,
+    pub(super) full_list: Option<(Vec<Row>, ListState)>,
+    pending_refresh: Task<()>,
     _subscription: Subscription,
 }
 
@@ -63,7 +70,7 @@ impl SearchBar {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscription =
             cx.subscribe(&input, |view: &mut ReviewView, _, event, cx| match event {
-                InputEvent::Change => view.refresh_search(cx),
+                InputEvent::Change => view.schedule_refresh(cx),
                 InputEvent::PressEnter { secondary: false } => view.select_next_match(cx),
                 _ => {}
             });
@@ -75,6 +82,9 @@ impl SearchBar {
             invalid: false,
             current: 0,
             marks: None,
+            filtering: false,
+            full_list: None,
+            pending_refresh: Task::ready(()),
             _subscription: subscription,
         }
     }
@@ -116,13 +126,21 @@ impl ReviewView {
         if !self.search.visible {
             return;
         }
-        let results = find_matches(
-            &self.review.files,
-            &self.search.input.read(cx).value(),
-            &self.search.options,
-        );
+        let query = self.search.input.read(cx).value();
         let top = self.list_state.logical_scroll_top().item_ix;
         let first_line = self.rows.iter().skip(top).find_map(get_line_anchor);
+        let filtering = !query.is_empty();
+        if filtering && !self.search.filtering {
+            self.search.full_list = Some((
+                std::mem::take(&mut self.rows),
+                std::mem::replace(
+                    &mut self.list_state,
+                    ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
+                ),
+            ));
+        }
+        self.search.filtering = filtering;
+        let results = find_matches(&self.review.files, &query, &self.search.options);
         self.search.invalid = results.is_err();
         self.search.matches = results.unwrap_or_default();
         self.search.marks = None;
@@ -137,16 +155,62 @@ impl ReviewView {
     }
 
     fn close_search(&mut self, cx: &mut Context<Self>) {
+        let current = self.get_current_anchor();
         self.search.visible = false;
         self.search.matches = Vec::new();
         self.search.marks = None;
         self.search.invalid = false;
+        if std::mem::take(&mut self.search.filtering) {
+            self.stop_filtering(current, cx);
+        }
         cx.notify();
     }
 
+    fn schedule_refresh(&mut self, cx: &mut Context<Self>) {
+        self.search.pending_refresh = cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(REFRESH_DELAY).await;
+            view.update(cx, |view, cx| view.refresh_search(cx)).ok();
+        });
+    }
+
     fn refresh_search(&mut self, cx: &mut Context<Self>) {
+        let was_filtering = self.search.filtering;
+        let current = self.get_current_anchor();
         self.update_search_matches(cx);
+        match (was_filtering, self.search.filtering) {
+            (true, false) => self.stop_filtering(current, cx),
+            (false, false) => {}
+            _ => self.sync_rows(),
+        }
         self.reveal_current_match(cx);
+    }
+
+    fn stop_filtering(&mut self, current: Option<LineRef>, cx: &mut Context<Self>) {
+        if let Some((rows, list_state)) = self.search.full_list.take() {
+            self.list_state = list_state;
+            self.replace_rows(rows);
+        }
+        let rows = self.build_rows();
+        if rows != self.rows {
+            self.update_rows(rows);
+        }
+        if let Some(anchor) = current {
+            self.scroll_to_line(anchor, cx);
+        }
+    }
+
+    pub(super) fn discard_full_list(&mut self) {
+        if let Some((rows, list_state)) = self.search.full_list.as_mut() {
+            rows.clear();
+            list_state.reset(0);
+        }
+    }
+
+    fn get_current_anchor(&self) -> Option<LineRef> {
+        self.search
+            .matches
+            .get(self.search.current)
+            .map(|occurrence| occurrence.anchor)
     }
 
     fn step_match(&mut self, forward: bool, cx: &mut Context<Self>) {
@@ -163,12 +227,7 @@ impl ReviewView {
     }
 
     fn reveal_current_match(&mut self, cx: &mut Context<Self>) {
-        if let Some(anchor) = self
-            .search
-            .matches
-            .get(self.search.current)
-            .map(|occurrence| occurrence.anchor)
-        {
+        if let Some(anchor) = self.get_current_anchor() {
             self.scroll_to_line(anchor, cx);
         }
         cx.notify();
@@ -192,27 +251,17 @@ impl ReviewView {
         } else {
             Some(("No results".into(), palette.text_muted))
         };
-        div()
-            .key_context(KEY_CONTEXT)
-            .on_action(cx.listener(|view, _: &Escape, _, cx| view.close_search(cx)))
-            .flex_none()
+        let toggles = div()
             .flex()
             .items_center()
-            .gap_1()
-            .px_2()
-            .py_1p5()
-            .border_b_1()
-            .border_color(rgb(palette.border_muted))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(INPUT_WIDTH))
-                    .mr_1()
-                    .child(render_input(&self.search.input)),
-            )
+            .gap_0p5()
             .children(OPTION_LABELS.iter().map(|&(option, label)| {
-                render_button(label, ButtonSize::Small, true, palette)
+                render_bar_button(label, palette)
+                    .h(px(20.))
+                    .px_1()
                     .font_family(theme::MONO_FONT)
+                    .text_size(px(12.))
+                    .when(option == SearchOption::WholeWord, Styled::underline)
                     .when(self.search.options.contains(&option), |button| {
                         button
                             .bg(rgba(palette.accent_subtle))
@@ -222,14 +271,61 @@ impl ReviewView {
                         cx.listener(move |view, _, _, cx| view.toggle_search_option(option, cx)),
                     )
                     .child(label)
-            }))
-            .children(counter.map(|(text, color)| {
+            }));
+        div()
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|view, _: &Escape, _, cx| view.close_search(cx)))
+            .flex_none()
+            .flex()
+            .gap_1()
+            .px_2()
+            .py_1p5()
+            .border_b_1()
+            .border_color(rgb(palette.border_muted))
+            .child(
                 div()
-                    .ml_1()
+                    .flex_1()
+                    .min_w_0()
+                    .child(render_input(&self.search.input).suffix(toggles)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .mx_1()
+                    .child(div().w(px(1.)).h(px(16.)).bg(rgb(palette.border))),
+            )
+            .child(
+                render_bar_button("search-previous", palette)
+                    .w(px(28.))
+                    .on_click(cx.listener(|view, _, _, cx| view.select_previous_match(cx)))
+                    .child(Icon::new(IconName::ChevronLeft).size_3p5()),
+            )
+            .child(
+                render_bar_button("search-next", palette)
+                    .w(px(28.))
+                    .on_click(cx.listener(|view, _, _, cx| view.select_next_match(cx)))
+                    .child(Icon::new(IconName::ChevronRight).size_3p5()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .w(px(COUNTER_WIDTH))
+                    .px_1()
                     .text_size(px(12.))
-                    .text_color(rgb(color))
-                    .child(text)
-            }))
+                    .children(
+                        counter.map(|(text, color)| div().text_color(rgb(color)).child(text)),
+                    ),
+            )
+            .child(
+                render_bar_button("search-close", palette)
+                    .w(px(28.))
+                    .on_click(cx.listener(|view, _, _, cx| view.close_search(cx)))
+                    .child(Icon::new(IconName::Close).size_3p5()),
+            )
     }
 
     pub(super) fn build_search_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
@@ -313,4 +409,21 @@ impl ReviewView {
                 view.toggle_search_option(SearchOption::Regex, cx)
             }))
     }
+}
+
+fn render_bar_button(id: impl Into<ElementId>, palette: &Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .text_color(rgb(palette.text_muted))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(palette.hover)))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
 }

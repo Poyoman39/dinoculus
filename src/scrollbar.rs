@@ -16,6 +16,7 @@ const INSET: f32 = 4.;
 const SCROLLBAR_GAP: f32 = 3.;
 const WIDTH: f32 = 6.;
 const MIN_THUMB: f32 = 24.;
+const MIN_MARK: f32 = 2.;
 const FADE_DELAY: Duration = Duration::from_millis(1000);
 pub const SCROLLBAR_GUTTER: f32 = SCROLLBAR_GAP + WIDTH + SCROLLBAR_GAP;
 
@@ -233,23 +234,45 @@ pub fn render_scrollbar(
     )
 }
 
-pub fn render_scrollbar_marks(marks: Vec<(Range<f32>, u32)>) -> impl IntoElement {
+pub fn render_scrollbar_marks(marks: Vec<(Range<f32>, u32)>, viewport: Pixels) -> impl IntoElement {
+    let slots = ((f32::from(viewport) - 2. * INSET) / MIN_MARK).max(0.).floor();
+    let slot_count = slots as usize;
+    let buckets = marks
+        .into_iter()
+        .fold(vec![None; slot_count], |mut buckets, (span, color)| {
+            let start = ((span.start * slots) as usize).min(slot_count);
+            let end = ((span.end * slots).ceil() as usize)
+                .max(start + 1)
+                .min(slot_count);
+            buckets[start..end].fill(Some(color));
+            buckets
+        });
     div()
         .absolute()
         .top(px(INSET))
         .bottom(px(INSET))
         .right(px(SCROLLBAR_GAP))
         .w(px(WIDTH))
-        .children(marks.into_iter().map(|(span, color)| {
-            div()
-                .absolute()
-                .left_0()
-                .w_full()
-                .top(relative(span.start))
-                .h(relative(span.end - span.start))
-                .min_h(px(2.))
-                .bg(rgba(color))
-        }))
+        .children(
+            buckets
+                .chunk_by(|left, right| left == right)
+                .scan(0., |start, run| {
+                    let run_start = *start;
+                    *start += run.len() as f32;
+                    Some((run_start, run.len() as f32, run[0]))
+                })
+                .filter_map(|(start, length, color)| {
+                    color.map(|color| {
+                        div()
+                            .absolute()
+                            .left_0()
+                            .w_full()
+                            .top(relative(start / slots))
+                            .h(relative(length / slots))
+                            .bg(rgba(color))
+                    })
+                }),
+        )
 }
 
 fn find_list_offset(tops: &[Pixels], offset: Pixels) -> ListOffset {
