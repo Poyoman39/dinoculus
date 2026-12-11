@@ -78,7 +78,7 @@ impl SearchBar {
 }
 
 impl ReviewView {
-    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.visible = true;
         if let Some(query) = self
             .find_selected_text()

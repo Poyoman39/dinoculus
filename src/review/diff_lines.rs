@@ -8,11 +8,10 @@ use gpui::{
 use crate::button::{ButtonSize, render_button};
 use crate::diff::{LineKind, LineRef, find_old_line};
 use crate::highlight::Token;
+use crate::review::line_menu::attach_line_menu;
 use crate::review::panel::PanelItem;
 use crate::review::{Direction, EXPAND_STEP, ReviewView};
-use crate::scrollbar::SCROLLBAR_GUTTER;
 use crate::search::find_line_matches;
-use crate::settings::get_settings;
 use crate::theme::{self, Palette};
 
 const MARKER_WIDTH: f32 = 20.;
@@ -177,6 +176,7 @@ impl ReviewView {
             self.build_line_text(anchor, word_background, line_matches.clone(), palette);
         let layout = highlighted.layout().clone();
         let press_text_layout = layout.clone();
+        let menu_text_layout = layout.clone();
         let selected = self
             .find_selected_lines()
             .is_some_and(|lines| lines.contains(&anchor));
@@ -191,10 +191,6 @@ impl ReviewView {
             } else {
                 background
             }))
-            .when(
-                line.kind == LineKind::Context && !on_cursor && !selected,
-                |row| row.hover(|style| style.bg(rgba(palette.line_hover))),
-            )
             .font_family(theme::MONO_FONT)
             .text_size(px(12.))
             .line_height(px(LINE_HEIGHT))
@@ -207,6 +203,21 @@ impl ReviewView {
                 MouseButton::Left,
                 cx.listener(|view, _, window, cx| view.finish_selection(window, cx)),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |view, _, _, cx| {
+                    view.cursor = Some(anchor);
+                    cx.notify()
+                }),
+            )
+            .children((!on_cursor && !selected).then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .invisible()
+                    .group_hover("line", Styled::visible)
+                    .bg(rgba(palette.line_hover))
+            }))
             .children((!line_matches.is_empty()).then(|| {
                 div().absolute().inset_0().bg(rgba(
                     if line_matches.contains(&self.search.current) {
@@ -255,9 +266,19 @@ impl ReviewView {
                             }
                         }),
                     )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |view, event: &MouseDownEvent, _, cx| {
+                            view.select_word(
+                                anchor,
+                                find_text_index(&menu_text_layout, event.position),
+                                cx,
+                            )
+                        }),
+                    )
                     .child(highlighted),
             )
-            .child(render_open_button(row, anchor, palette, cx))
+            .map(|row| attach_line_menu(row, anchor, palette, cx))
             .into_any_element()
     }
 
@@ -392,34 +413,6 @@ fn render_marker(
             view.cancel_selection(cx);
             view.reveal_card(target, cx);
         }))
-}
-
-fn render_open_button(
-    row: usize,
-    anchor: LineRef,
-    palette: &Palette,
-    cx: &mut Context<ReviewView>,
-) -> impl IntoElement {
-    div()
-        .absolute()
-        .top_0()
-        .right(px(SCROLLBAR_GUTTER))
-        .h_full()
-        .flex()
-        .items_center()
-        .invisible()
-        .group_hover("line", Styled::visible)
-        .child(
-            render_button(("open-line", row), ButtonSize::Small, true, palette)
-                .h(px(16.))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    cx.stop_propagation();
-                    view.cancel_selection(cx);
-                    view.release_text_selection();
-                    view.open_in_editor(anchor, cx);
-                }))
-                .child(format!("Open in {}", get_settings().editor)),
-        )
 }
 
 fn to_background_highlight(range: Range<usize>, color: u32) -> (Range<usize>, HighlightStyle) {

@@ -53,6 +53,7 @@ impl ReviewView {
         index: usize,
         cx: &mut Context<Self>,
     ) {
+        self.cursor = Some(anchor);
         self.text_selection = Some(TextSelection {
             origin: (anchor, index),
             head: (anchor, index),
@@ -73,6 +74,7 @@ impl ReviewView {
         let end = text[index..]
             .find(|character: char| !is_word(character))
             .map_or(text.len(), |offset| index + offset);
+        self.cursor = Some(anchor);
         self.text_selection = Some(TextSelection {
             origin: (anchor, start),
             head: (anchor, end),
