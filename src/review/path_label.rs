@@ -70,9 +70,10 @@ impl Element for PathLabel {
             None,
         );
         let full_width = full_line.width.ceil();
-        let layout_id = window.request_measured_layout(Default::default(), move |known, _, _, _| {
-            size(known.width.unwrap_or(full_width), line_height)
-        });
+        let layout_id = window
+            .request_measured_layout(Default::default(), move |known, _, _, _| {
+                size(known.width.unwrap_or(full_width), line_height)
+            });
         let layout = PathLabelLayout {
             full_line,
             run,
@@ -120,6 +121,7 @@ impl Element for PathLabel {
         window: &mut Window,
         cx: &mut App,
     ) {
-        line.paint(bounds.origin, layout.line_height, window, cx).ok();
+        line.paint(bounds.origin, layout.line_height, window, cx)
+            .ok();
     }
 }

@@ -271,11 +271,11 @@ impl ReviewView {
             .child("Attention")
             .when_some(self.attention_started, |pill, started| {
                 pill.child(render_spinner("attention-spinner", SpinnerSize::Small))
-                .child(
-                    div()
-                        .text_color(rgb(palette.text_muted))
-                        .child(format!("{} s", started.elapsed().as_secs())),
-                )
+                    .child(
+                        div()
+                            .text_color(rgb(palette.text_muted))
+                            .child(format!("{} s", started.elapsed().as_secs())),
+                    )
             })
     }
 

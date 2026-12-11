@@ -300,7 +300,10 @@ fn read_folder(files: Vec<FolderFile>, report: &dyn Fn(LoadStep)) -> Result<Diff
 fn read_folder_file(file: FolderFile) -> Result<FileDiff, String> {
     let bytes =
         fs::read(&file.source).map_err(|error| format!("{}: {error}", file.source.display()))?;
-    Ok(build_source_file(file.path, &String::from_utf8_lossy(&bytes)))
+    Ok(build_source_file(
+        file.path,
+        &String::from_utf8_lossy(&bytes),
+    ))
 }
 
 fn build_source_file(path: String, text: &str) -> FileDiff {
