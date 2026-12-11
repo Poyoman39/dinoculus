@@ -132,6 +132,7 @@ impl ReviewView {
                             .justify_center()
                             .rounded_md()
                             .text_color(rgb(palette.text_faint))
+                            .text_size(px(theme::CHEVRON_SIZE))
                             .hover(|style| style.bg(rgb(palette.hover)))
                             .child(if collapsed { "▸" } else { "▾" }),
                     )
