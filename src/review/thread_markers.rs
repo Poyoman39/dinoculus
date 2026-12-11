@@ -196,7 +196,6 @@ impl ReviewView {
             self.expanded_threads.insert(id.clone());
         }
         self.cancel_selection(cx);
-        self.remeasure_rows();
         cx.notify()
     }
 

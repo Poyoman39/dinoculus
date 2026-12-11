@@ -232,7 +232,6 @@ impl ReviewView {
 
     fn toggle_tree(&mut self, cx: &mut Context<Self>) {
         self.tree_visible = !self.tree_visible;
-        self.remeasure_rows();
         cx.notify();
     }
 }

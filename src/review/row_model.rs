@@ -63,35 +63,27 @@ impl ReviewView {
     }
 
     pub(super) fn get_row_span(&self, row: usize) -> Range<f32> {
-        self.row_tops.as_ref().map_or_else(
-            || {
-                let total = self.rows.len().max(1) as f32;
-                row as f32 / total..(row + 1) as f32 / total
-            },
-            |tops| {
-                let total = tops.last().copied().unwrap_or(px(1.)).max(px(1.));
-                tops[row] / total..tops[row + 1] / total
-            },
-        )
+        let tops = &self.row_tops;
+        let total = tops.last().copied().unwrap_or(px(1.)).max(px(1.));
+        tops[row] / total..tops[row + 1] / total
     }
 
     pub(super) fn is_row_in_reach(&self, row: usize) -> bool {
         let top = self.list_state.logical_scroll_top();
         let reach = self.list_state.viewport_bounds().size.height + px(LIST_OVERDRAW / 2.);
         row <= top.item_ix
-            || self.row_tops.as_ref().is_none_or(|tops| {
-                tops.get(row + 1)
-                    .zip(tops.get(top.item_ix))
-                    .is_some_and(|(bottom, scrolled)| {
-                        *bottom - *scrolled - top.offset_in_item <= reach
-                    })
-            })
+            || self
+                .row_tops
+                .get(row + 1)
+                .zip(self.row_tops.get(top.item_ix))
+                .is_some_and(|(bottom, scrolled)| *bottom - *scrolled - top.offset_in_item <= reach)
     }
 
     pub(super) fn highlight_visible_files(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some(tops) = self.row_tops.as_ref() else {
+        if !self.review.folder {
             return;
-        };
+        }
+        let tops = &self.row_tops;
         let top = self.list_state.logical_scroll_top();
         let start = top.item_ix.min(self.rows.len());
         let bottom = tops[start]

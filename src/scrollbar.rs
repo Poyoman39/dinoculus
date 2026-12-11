@@ -22,7 +22,6 @@ pub const SCROLLBAR_GUTTER: f32 = SCROLLBAR_GAP + WIDTH + SCROLLBAR_GAP;
 
 #[derive(Clone)]
 pub enum ScrollSource {
-    List(ListState),
     Model(ListState, Rc<[Pixels]>),
     Element(ScrollHandle),
 }
@@ -69,11 +68,6 @@ struct ScrollThumb<F: Fn(ScrollDrag, &mut Window, &mut App) + 'static> {
 impl ScrollSource {
     fn measure(&self) -> ScrollMetrics {
         match self {
-            Self::List(state) => ScrollMetrics {
-                offset: -state.scroll_px_offset_for_scrollbar().y,
-                max: state.max_offset_for_scrollbar().height,
-                viewport: state.viewport_bounds().size.height,
-            },
             Self::Model(state, tops) => {
                 let top = state.logical_scroll_top();
                 let viewport = state.viewport_bounds().size.height;
@@ -94,7 +88,6 @@ impl ScrollSource {
 
     fn set_offset(&self, offset: Pixels) {
         match self {
-            Self::List(state) => state.set_offset_from_scrollbar(point(px(0.), offset)),
             Self::Model(state, tops) => state.scroll_to(find_list_offset(tops, offset)),
             Self::Element(handle) => handle.set_offset(point(px(0.), -offset)),
         }
@@ -109,9 +102,6 @@ impl ScrollDrag {
 
     pub fn release(self) {
         self.dragging.set(false);
-        if let ScrollSource::List(state) = self.source {
-            state.scrollbar_drag_ended();
-        }
     }
 }
 
@@ -192,9 +182,6 @@ impl<F: Fn(ScrollDrag, &mut Window, &mut App) + 'static> RenderOnce for ScrollTh
                     move |event, window, cx| {
                         cx.stop_propagation();
                         dragging.set(true);
-                        if let ScrollSource::List(state) = &source {
-                            state.scrollbar_drag_started();
-                        }
                         on_grab(
                             ScrollDrag {
                                 source: source.clone(),

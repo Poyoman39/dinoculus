@@ -176,16 +176,14 @@ pub struct ReviewView {
     tree_width: f32,
     panel_width: f32,
     card_resize: Option<CardResize>,
-    viewport_width: Pixels,
     trace: Option<Rc<FrameTrace>>,
     pub highlights: Vec<Option<FileSpans>>,
     pub full_sources: Vec<Option<FullSource>>,
     expanded_gaps: HashMap<(usize, usize), (u32, u32)>,
     highlighting: Task<()>,
     highlight_tasks: HashMap<usize, Task<()>>,
-    row_tops: Option<Rc<[Pixels]>>,
+    row_tops: Rc<[Pixels]>,
     _appearance: Subscription,
-    _bounds: Subscription,
     search: SearchBar,
     file_finder: FileFinder,
     focus_handle: FocusHandle,
@@ -239,13 +237,6 @@ impl ReviewView {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
         });
-        let bounds = cx.observe_window_bounds(window, |view, window, _| {
-            let width = window.viewport_size().width;
-            if width != view.viewport_width {
-                view.viewport_width = width;
-                view.remeasure_rows();
-            }
-        });
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle);
         let focus_lost =
@@ -255,7 +246,6 @@ impl ReviewView {
             install_trace(trace.clone(), cx);
         }
         window.set_window_title(&format_window_title(&title));
-        let list_state = ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW));
         let mut view = Self {
             commands,
             tree: Vec::new(),
@@ -265,7 +255,7 @@ impl ReviewView {
             expanded_gaps: HashMap::new(),
             highlighting: Task::ready(()),
             highlight_tasks: HashMap::new(),
-            row_tops: None,
+            row_tops: Rc::default(),
             attention_scores: HashMap::new(),
             attention_hovered: None,
             review: Review {
@@ -281,11 +271,7 @@ impl ReviewView {
                 folder,
             },
             rows: Vec::new(),
-            list_state: if folder {
-                list_state
-            } else {
-                list_state.measure_all()
-            },
+            list_state: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
             comments: BTreeMap::new(),
             editor: None,
             selection: None,
@@ -317,10 +303,8 @@ impl ReviewView {
             tree_width: TREE_WIDTH,
             panel_width: PANEL_WIDTH,
             card_resize: None,
-            viewport_width: window.viewport_size().width,
             trace,
             _appearance: appearance,
-            _bounds: bounds,
             search: SearchBar::new(window, cx),
             file_finder: FileFinder::new(window, cx),
             focus_handle,
@@ -488,7 +472,6 @@ impl ReviewView {
             0.
         };
         let free_width = f32::from(window.viewport_size().width) - DIFF_MIN_WIDTH - 4. * theme::GAP;
-        let widths = (self.tree_width, self.panel_width);
         match resize.card {
             ResizedCard::Tree => {
                 self.tree_width = (resize.start_width + delta)
@@ -500,9 +483,6 @@ impl ReviewView {
                     .min(free_width - visible_tree_width)
                     .max(PANEL_MIN_WIDTH)
             }
-        }
-        if (self.tree_width, self.panel_width) != widths {
-            self.remeasure_rows();
         }
         cx.notify();
     }
@@ -602,19 +582,13 @@ impl ReviewView {
             .count();
         let replaced = prefix..self.rows.len() - suffix;
         let inserted = rows.len() - prefix - suffix;
-        if self.review.folder {
-            self.list_state.splice(replaced, inserted);
-        } else {
-            let top = shift_scroll_top(self.list_state.logical_scroll_top(), replaced, inserted);
-            self.list_state.reset(rows.len());
-            self.list_state.scroll_to(top);
-        }
+        self.list_state.splice(replaced, inserted);
         self.replace_rows(rows);
     }
 
     fn replace_rows(&mut self, rows: Vec<Row>) {
         self.rows = rows;
-        self.row_tops = self.review.folder.then(|| self.build_row_tops());
+        self.row_tops = self.build_row_tops();
     }
 
     fn reveal_row(&self, row: usize) {
@@ -637,20 +611,7 @@ impl ReviewView {
 
     fn reset_rows(&mut self) {
         self.replace_rows(self.build_rows());
-        self.reset_list();
-    }
-
-    fn remeasure_rows(&self) {
-        if !self.review.folder {
-            self.reset_list();
-            if let Some((rows, list_state)) = &self.search.full_list {
-                remeasure_list(list_state, rows.len());
-            }
-        }
-    }
-
-    fn reset_list(&self) {
-        remeasure_list(&self.list_state, self.rows.len());
+        self.list_state.reset(self.rows.len());
     }
 
     fn reset_file_state(&mut self, cx: &mut Context<Self>) {
@@ -881,26 +842,6 @@ fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> impl
         )
 }
 
-fn remeasure_list(list_state: &ListState, count: usize) {
-    let top = list_state.logical_scroll_top();
-    list_state.reset(count);
-    list_state.scroll_to(top);
-}
-
-fn shift_scroll_top(top: ListOffset, replaced: Range<usize>, inserted: usize) -> ListOffset {
-    match top.item_ix {
-        ix if replaced.contains(&ix) => ListOffset {
-            item_ix: replaced.start,
-            offset_in_item: px(0.),
-        },
-        ix if ix >= replaced.end => ListOffset {
-            item_ix: ix - replaced.len() + inserted,
-            ..top
-        },
-        _ => top,
-    }
-}
-
 fn render_input(input: &Entity<InputState>) -> Input {
     Input::new(input)
         .h_auto()
@@ -1008,10 +949,7 @@ impl Render for ReviewView {
             .size_full()
             .into_any_element()
         };
-        let diff_source = self.row_tops.clone().map_or_else(
-            || ScrollSource::List(self.list_state.clone()),
-            |tops| ScrollSource::Model(self.list_state.clone(), tops),
-        );
+        let diff_source = ScrollSource::Model(self.list_state.clone(), self.row_tops.clone());
         let diff_scrollbar = render_scrollbar_for(diff_source, "diff-card", palette, cx);
         let viewport = self.list_state.viewport_bounds().size.height;
         let attention_marks =
