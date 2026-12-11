@@ -22,6 +22,7 @@ use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Refs, Review, load_review};
 use crate::review::comments::{Comment, CommentEditor};
 use crate::review::dim::Dimming;
+use crate::review::file_finder::FileFinder;
 use crate::review::named_diffs::{ParkedDiff, build_parked_diffs};
 use crate::review::review_keys::CloseSettings;
 use crate::review::search_bar::SearchBar;
@@ -39,6 +40,7 @@ use crate::tree::TreeNode;
 pub(crate) mod comments;
 mod diff_lines;
 mod dim;
+pub(crate) mod file_finder;
 mod inline_notes;
 mod line_menu;
 pub(crate) mod named_diffs;
@@ -176,6 +178,7 @@ pub struct ReviewView {
     _appearance: Subscription,
     _bounds: Subscription,
     search: SearchBar,
+    file_finder: FileFinder,
     focus_handle: FocusHandle,
     _focus_lost: Subscription,
     pub drafts_path: Option<PathBuf>,
@@ -298,6 +301,7 @@ impl ReviewView {
             _appearance: appearance,
             _bounds: bounds,
             search: SearchBar::new(window, cx),
+            file_finder: FileFinder::new(window, cx),
             focus_handle,
             _focus_lost: focus_lost,
             dimming: Dimming::default(),
@@ -936,7 +940,10 @@ impl Render for ReviewView {
             .track_focus(&self.focus_handle)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when(modals_closed, |root| {
-                Self::bind_review_actions(Self::bind_search_actions(root, cx), cx)
+                Self::bind_review_actions(
+                    Self::bind_search_actions(Self::bind_file_finder_actions(root, cx), cx),
+                    cx,
+                )
             })
             .when(self.settings_modal.is_some(), |root| {
                 root.on_action(
@@ -1011,6 +1018,7 @@ impl Render for ReviewView {
             )
             .children(self.trace.clone().map(render_trace_probe))
             .children(self.render_submit_modal(palette, cx))
+            .children(self.render_file_finder(palette, cx))
             .children(self.render_settings_modal(palette, cx))
     }
 }
