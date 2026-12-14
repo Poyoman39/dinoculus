@@ -52,7 +52,6 @@ Exit 0, stdout = one JSON object:
     "events": []
   },
   "refs": { "head": "review-tool", "base": "origin/main" },
-  "link": { "label": "#21815", "url": "https://github.com/o/r/pull/21815" },
   "diff": "<unified diff text, git diff format, may contain several files>",
   "threads": [
     {
@@ -83,7 +82,7 @@ Exit 0, stdout = one JSON object:
 - `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
 - `mode.events`: empty → no event choice; else the event pills shown in the submit modal, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `APPROVE` → "Approve", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
 - `mode.submit_label`: the submit button reads `<submit_label>` when the `--submit` command will run, otherwise (one-shot) "Print to stdout", with a count badge N = drafts + draft replies + threads marked to resolve. It opens a modal titled with the same label, with an optional general comment, the event choice, Cancel and Submit. Cancel (or a click outside) closes it without sending. Name the destination in `submit_label` (e.g. "Send to GitHub").
-- `link`: optional (null/absent → no link pill).
+- `link`: no longer shown; still accepted and ignored, so older adapters keep working.
 - `viewer`: optional. The current user's login, shown as author of draft replies; absent → "You".
 - `threads[].line`: null → thread listed under its file in the panel, with no jump. `side`: `RIGHT` = new line number, `LEFT` = old line number.
 - `threads[].comments[].created_at`: ISO 8601, shown as its date.
@@ -111,11 +110,11 @@ Instead of `refs` + `diff`, a load (version 2) may give `diffs`: several named d
 }
 ```
 
-- Global (top level): `version`, `title`, `viewer`, `mode`, `link`, `selected`.
+- Global (top level): `version`, `title`, `viewer`, `mode`, `selected`.
 - `selected` (optional): the `name` of the diff active at launch; absent, `null` or an unknown name → the first one. Ignored without `diffs`, not re-applied on refresh.
 - Per diff (each item of `diffs`): `name` (required, unique), `refs`, `diff`, `threads`, `images`, `sources`, `attention`, `origins`, same meaning and optionality as at the top level.
 - The same thread (`threads[].id`) may appear in several diffs, with lines valid in each diff.
-- With 2 or more diffs, a segmented control in the top strip (after the title and link) shows the names in order, the `selected` one (else the first) active at launch. Clicking a name shows that diff: files, tree, threads, refs, attention, previews, diff stat.
+- With 2 or more diffs, a segmented control in the top strip (after the title; in a window narrower than 950 px, behind a "⋯" pill left of Settings) shows the names in order, the `selected` one (else the first) active at launch. Clicking a name shows that diff: files, tree, threads, refs, attention, previews, diff stat.
 - Line drafts and viewed files are per diff, kept when switching. Draft replies, reply boxes and resolve marks are keyed by thread id and shared by all diffs: a reply typed on a thread in one diff shows on that thread in the others and is sent once. Send feedback sends the drafts of all diffs in one submission; the count badge counts all of them.
 - Refresh reloads all diffs, keeps each diff's drafts by name and the active diff by name (first one if it is gone).
 

@@ -195,6 +195,7 @@ pub struct ReviewView {
     diff_names: Vec<Option<String>>,
     active_diff: usize,
     parked_diffs: Vec<Option<ParkedDiff>>,
+    overflow_menu_open: bool,
 }
 
 impl ReviewView {
@@ -207,7 +208,6 @@ impl ReviewView {
         let Loaded {
             title,
             mode,
-            link,
             viewer,
             diffs,
             selected,
@@ -270,7 +270,6 @@ impl ReviewView {
                 title,
                 mode,
                 refs: Refs::default(),
-                link,
                 files: Arc::default(),
                 previews: Vec::new(),
                 sources: Arc::default(),
@@ -324,6 +323,7 @@ impl ReviewView {
             diff_names,
             active_diff: selected,
             parked_diffs,
+            overflow_menu_open: false,
         };
         view.activate_diff(selected);
         view.retain_thread_drafts();
@@ -779,7 +779,6 @@ impl ReviewView {
         let Loaded {
             title,
             mode,
-            link,
             viewer,
             diffs,
             selected: _,
@@ -820,7 +819,6 @@ impl ReviewView {
         window.set_window_title(&format_window_title(&title));
         self.review.title = title;
         self.review.mode = mode;
-        self.review.link = link;
         self.review.viewer = viewer;
         self.review.folder = folder;
         if same_diff {
@@ -1007,7 +1005,7 @@ impl Render for ReviewView {
             .child(time_section(
                 self.trace.as_ref(),
                 Section::Strip,
-                self.render_title_strip(palette, cx),
+                self.render_title_strip(palette, window, cx),
             ))
             .child(
                 div()
@@ -1088,6 +1086,7 @@ impl Render for ReviewView {
                     )),
             )
             .children(self.trace.clone().map(render_trace_probe))
+            .children(self.render_overflow_menu(palette, window, cx))
             .children(self.render_submit_modal(palette, cx))
             .children(self.render_file_finder(palette, cx))
             .children(self.render_settings_modal(palette, cx))
