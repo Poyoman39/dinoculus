@@ -1,18 +1,18 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::time::Instant;
 
 use gpui::{
-    Context, Corner, Div, FontWeight, IntoElement, Stateful, anchored, deferred, div, point,
-    prelude::*, px, rgb, rgba,
+    Context, Corner, Div, FontWeight, IntoElement, SharedString, Stateful, anchored, deferred, div,
+    pattern_slash, point, prelude::*, px, rgb, rgba,
 };
 use gpui_component::{Icon, IconName, Sizable};
 use serde::Deserialize;
 
 use crate::command::run_shell;
-use crate::diff::{FileDiff, Hunk, LineKind, find_file_index};
+use crate::diff::{FileDiff, Hunk, LineKind, LineRef, Side, find_file_index, find_line};
 use crate::review::title_strip::render_pill;
-use crate::review::{ReviewView, get_hunk_key};
+use crate::review::{ReviewView, Row, get_hunk_key};
 use crate::settings::get_settings;
 use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::Palette;
@@ -22,6 +22,27 @@ pub struct Attention {
     pub path: String,
     pub hunk: usize,
     pub score: f32,
+    #[serde(default)]
+    pub lines: Vec<FlaggedLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct FlaggedLine {
+    pub line: u32,
+    pub side: Side,
+    pub reason: String,
+}
+
+#[derive(Default)]
+pub struct AttentionScores {
+    pub hunks: HashMap<(usize, usize), HunkScore>,
+    pub lines: BTreeMap<LineRef, SharedString>,
+}
+
+impl AttentionScores {
+    pub fn is_empty(&self) -> bool {
+        self.hunks.is_empty() && self.lines.is_empty()
+    }
 }
 
 #[derive(Deserialize)]
@@ -31,8 +52,9 @@ struct AttentionOutput {
 
 const PROMPT: &str = "You help a human review a code diff. Score each hunk below from 0 to 1 by how much of a human reviewer's attention it deserves: 1 = risky or subtle, read it carefully; 0 = trivial or mechanical.
 Reply with raw JSON only: no markdown code fence, no prose, nothing else, in exactly this format:
-{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8}]}
-`path` and `hunk` identify a hunk as given below; `hunk` is its 0-based index within its file.
+{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8,\"lines\":[{\"line\":12,\"side\":\"RIGHT\",\"reason\":\"Leaked secret\"}]}]}
+`path` and `hunk` identify a hunk as given below; `hunk` is its 0-based index within its file. Each hunk line starts with its line number: the old one for a removed line, the new one otherwise.
+Add `lines` only for a line that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug): `line` is its number, `side` is \"LEFT\" for a removed line and \"RIGHT\" otherwise, `reason` is 2 to 5 words. Omit `lines` otherwise.
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -90,20 +112,29 @@ impl HunkScore {
     }
 }
 
-pub fn build_attention_scores(
-    files: &[FileDiff],
-    attention: &[Attention],
-) -> HashMap<(usize, usize), HunkScore> {
-    attention
+pub fn build_attention_scores(files: &[FileDiff], attention: &[Attention]) -> AttentionScores {
+    let located = attention
         .iter()
-        .filter_map(|item| {
-            let file = find_file_index(files, &item.path)
-                .filter(|&file| item.hunk < files[file].hunks.len())?;
-            let score = item.score.clamp(0., 1.);
-            AttentionLevel::from_score(score)
-                .map(|level| ((file, item.hunk), HunkScore { level, score }))
-        })
-        .collect()
+        .filter_map(|item| find_file_index(files, &item.path).map(|file| (file, item)));
+    AttentionScores {
+        hunks: located
+            .clone()
+            .filter(|(file, item)| item.hunk < files[*file].hunks.len())
+            .filter_map(|(file, item)| {
+                let score = item.score.clamp(0., 1.);
+                AttentionLevel::from_score(score)
+                    .map(|level| ((file, item.hunk), HunkScore { level, score }))
+            })
+            .collect(),
+        lines: located
+            .flat_map(|(file, item)| {
+                item.lines.iter().filter_map(move |flagged| {
+                    find_line(files, file, flagged.side, flagged.line)
+                        .map(|anchor| (anchor, SharedString::from(flagged.reason.clone())))
+                })
+            })
+            .collect(),
+    }
 }
 
 pub fn run_attention(command: &str, files: &[FileDiff]) -> Result<Vec<Attention>, String> {
@@ -157,18 +188,20 @@ fn format_hunk(path: &str, index: usize, hunk: &Hunk) -> String {
         .lines
         .iter()
         .map(|line| {
-            let sign = match line.kind {
-                LineKind::Added => '+',
-                LineKind::Removed => '-',
-                LineKind::Context => ' ',
+            let (sign, number) = match line.kind {
+                LineKind::Added => ('+', line.new),
+                LineKind::Removed => ('-', line.old),
+                LineKind::Context => (' ', line.new),
             };
-            format!("{sign}{}\n", line.text)
+            format!("{:>4} {sign}{}\n", number.unwrap_or_default(), line.text)
         })
         .collect();
     format!("\npath: {path}\nhunk: {index}\n{}\n{lines}", hunk.header)
 }
 
 pub const ATTENTION_BAR_WIDTH: f32 = 4.;
+const FLAG_BAND_WIDTH: f32 = 6.;
+const FLAG_STRIPE: f32 = 2.;
 const ATTENTION_SEGMENTS: usize = 3;
 const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
 
@@ -177,6 +210,7 @@ impl ReviewView {
         if self.attention_scores.is_empty() {
             return Vec::new();
         }
+        let AttentionScores { hunks, lines } = &self.attention_scores;
         let total = self.rows.len().max(1) as f32;
         let scored: Vec<(usize, (usize, usize), AttentionLevel)> = self
             .rows
@@ -184,11 +218,20 @@ impl ReviewView {
             .enumerate()
             .filter_map(|(index, row)| {
                 let key = get_hunk_key(*row)?;
-                self.attention_scores
-                    .get(&key)
-                    .map(|scored| (index, key, scored.level))
+                hunks.get(&key).map(|scored| (index, key, scored.level))
             })
             .collect();
+        let flagged = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row, Row::Line(anchor) if lines.contains_key(anchor)))
+            .map(|(index, _)| {
+                (
+                    index as f32 / total..(index + 1) as f32 / total,
+                    palette.flag << 8 | 0xff,
+                )
+            });
         scored
             .chunk_by(|previous, next| previous.1 == next.1)
             .filter_map(|chunk| Some((chunk.first()?, chunk.last()?)))
@@ -198,6 +241,7 @@ impl ReviewView {
                     level.to_rgba(palette.text_muted),
                 )
             })
+            .chain(flagged)
             .collect()
     }
 
@@ -297,7 +341,7 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let key = (file, hunk);
-        self.attention_scores.get(&key).map(|&scored| {
+        self.attention_scores.hunks.get(&key).map(|&scored| {
             let hovered = self
                 .attention_hovered
                 .and_then(|hovered_row| self.rows.get(hovered_row).copied())
@@ -323,6 +367,47 @@ impl ReviewView {
                 })
         })
     }
+
+    pub fn has_flagged_lines(&self, file: usize) -> bool {
+        self.attention_scores
+            .lines
+            .keys()
+            .any(|anchor| anchor.file == file)
+    }
+}
+
+pub fn render_flag_band(palette: &Palette) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .h_full()
+        .w(px(FLAG_BAND_WIDTH))
+        .bg(pattern_slash(
+            rgb(palette.flag).into(),
+            FLAG_STRIPE,
+            FLAG_STRIPE,
+        ))
+}
+
+pub fn render_flag_reason(reason: &SharedString, palette: &Palette) -> Div {
+    div()
+        .absolute()
+        .top(px(2.))
+        .right_2()
+        .h(px(16.))
+        .px_1p5()
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(palette.flag))
+        .bg(rgb(palette.card))
+        .text_color(rgb(palette.flag))
+        .text_size(px(11.))
+        .line_height(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .invisible()
+        .group_hover("line", Styled::visible)
+        .child(format!("⚠ {reason}"))
 }
 
 fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoElement {
@@ -384,7 +469,22 @@ mod tests {
             path: "src/a.rs".to_string(),
             hunk: 0,
             score: 0.8,
+            lines: Vec::new(),
         }]
+    }
+
+    #[test]
+    fn parses_flagged_lines() {
+        let output = "{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8,\"lines\":[{\"line\":12,\"side\":\"LEFT\",\"reason\":\"Destructive change\"}]}]}";
+        let parsed = parse_attention_output(output).map(|attention| attention[0].lines.clone());
+        assert_eq!(
+            parsed,
+            Ok(vec![FlaggedLine {
+                line: 12,
+                side: Side::Left,
+                reason: "Destructive change".to_string(),
+            }])
+        );
     }
 
     #[test]

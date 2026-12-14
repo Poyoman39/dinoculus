@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gpui::{Context, Entity, IntoElement, SharedString, Window};
 use gpui_component::input::InputState;
 
-use crate::attention::{HunkScore, build_attention_scores};
+use crate::attention::{AttentionScores, build_attention_scores};
 use crate::button::{Segment, render_segmented};
 use crate::diff::{FileDiff, LineRef};
 use crate::drafts::{
@@ -22,7 +22,7 @@ pub(super) struct ParkedDiff {
     previews: Vec<Option<Preview>>,
     sources: Arc<[Option<Preview>]>,
     origins: HashMap<(usize, usize), SharedString>,
-    attention_scores: HashMap<(usize, usize), HunkScore>,
+    attention_scores: AttentionScores,
     threads: Vec<PlacedThread>,
     comments: BTreeMap<LineRef, Comment>,
     viewed_files: HashSet<SharedString>,

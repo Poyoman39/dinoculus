@@ -7,7 +7,7 @@ use gpui::{
 
 use gpui_component::Icon;
 
-use crate::attention::ATTENTION_BAR_WIDTH;
+use crate::attention::{ATTENTION_BAR_WIDTH, render_flag_band};
 use crate::diff::{FileDiff, FileStatus};
 use crate::file_icons::{FOLDER_ICON, FOLDER_OPEN_ICON, get_file_icon};
 use crate::review::{ReviewView, Row};
@@ -138,6 +138,7 @@ impl ReviewView {
         let (icon, color) = get_file_icon(&diff.path);
         let level = self
             .attention_scores
+            .hunks
             .iter()
             .filter(|((scored_file, _), _)| *scored_file == file)
             .map(|(_, scored)| scored.level)
@@ -168,6 +169,9 @@ impl ReviewView {
                         .border_l(px(ATTENTION_BAR_WIDTH))
                         .border_color(rgba(level.to_rgba(palette.text_muted))),
                 )
+            })
+            .when(self.has_flagged_lines(file), |row| {
+                row.child(render_flag_band(palette).rounded_l(px(7.)))
             })
             .when(!self.review.folder, |row| {
                 row.child(render_status_mark(diff.status, palette))

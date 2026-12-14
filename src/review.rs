@@ -14,7 +14,7 @@ use gpui::{
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
-use crate::attention::HunkScore;
+use crate::attention::AttentionScores;
 use crate::diff::{DiffLine, FileDiff, Hunk, LineRef, find_gap, get_line_position};
 use crate::drafts::{
     describe_line, find_drafts_path, find_viewed_path, locate_comment, read_drafts, read_viewed,
@@ -157,7 +157,7 @@ pub struct ReviewView {
     panel_scroll: ScrollHandle,
     pub sending: bool,
     loading: bool,
-    pub attention_scores: HashMap<(usize, usize), HunkScore>,
+    pub attention_scores: AttentionScores,
     pub attention_hovered: Option<usize>,
     pub attention_started: Option<Instant>,
     pub selected_event: usize,
@@ -264,7 +264,7 @@ impl ReviewView {
             highlighting: Task::ready(()),
             highlight_tasks: HashMap::new(),
             row_tops: Rc::default(),
-            attention_scores: HashMap::new(),
+            attention_scores: AttentionScores::default(),
             attention_hovered: None,
             review: Review {
                 title,

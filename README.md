@@ -54,7 +54,7 @@ Building from a clone: [Development](docs/development.md).
 
 ## Attention heat map
 
-Per-hunk scores draw your eye to the code that deserves it: a neutral grey band in the diff margin, marks on the diff scrollbar, and a band on each file in the file tree (the file's highest level). Scores from 0.4 to 0.7 show faint, 0.7 and up stronger, below 0.4 nothing; hovering a band shows its level and score. It only highlights, never hides: you still judge every line.
+Per-hunk scores draw your eye to the code that deserves it: a neutral grey band in the diff margin, marks on the diff scrollbar, and a band on each file in the file tree (the file's highest level). Scores from 0.4 to 0.7 show faint, 0.7 and up stronger, below 0.4 nothing; hovering a band shows its level and score. A line that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug) gets an amber hatched band instead, and hovering it shows why. It only highlights, never hides: you still judge every line.
 
 Scores come from the load JSON (`attention` field, see [Adapter contract](docs/adapter-contract.md)) or from any local LLM or agent CLI that dinoculus runs itself (for example `omp -p` or `claude -p`): on demand with `a` or the Attention pill in the title strip, or automatically after each load. The command reads the hunks and the expected format on stdin.
 
