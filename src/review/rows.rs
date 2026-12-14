@@ -60,7 +60,7 @@ impl ReviewView {
             Some(Row::Editor) => self.render_editor(palette, cx),
             None => div().into_any_element(),
         };
-        self.wrap_dimmed_row(row, kind, element, cx)
+        self.wrap_dimmed_row(row, kind, element, window, cx)
     }
 
     pub(super) fn render_sticky_header(
