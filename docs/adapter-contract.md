@@ -73,7 +73,7 @@ Exit 0, stdout = one JSON object:
     { "path": "src/a.tsx", "old": "/abs/path/or/null", "new": "/abs/path/or/null" }
   ],
   "attention": [
-    { "path": "src/a.rs", "hunk": 0, "score": 0.8 }
+    { "path": "src/a.rs", "hunk": 0, "score": 0.8, "lines": [{ "line": 12, "side": "RIGHT", "reason": "Leaked secret" }] }
   ]
 }
 ```
@@ -90,7 +90,7 @@ Exit 0, stdout = one JSON object:
 - `threads[].id` is opaque to dinoculus.
 - `images`: optional. Absolute local files the adapter prepared; `old`/`new` null = the file did not exist on that side. A file listed here gets a preview under its header: Before/After side by side, or a single Added/Deleted pane. Text hunks (e.g. SVG) still show below it.
 - `sources`: optional. Absolute local files holding the full old/new content of a changed text file; `old`/`new` null = the file did not exist on that side. Hunks are then highlighted from the whole file; without it, a hunk starting inside a multi-line construct (template literal, block comment) may be mis-highlighted.
-- `attention`: optional. A score from 0 to 1 per hunk: `hunk` is the 0-based index of the hunk within that file in `diff`. dinoculus shows 3 levels: below 0.4 nothing, 0.4 to below 0.7 medium, 0.7 and up high. A medium or high hunk gets a thin neutral grey band at the left of its header and lines (fainter for medium, stronger for high), and a mark of the same colour in the diff scrollbar track over its rows. Unknown paths and indexes are ignored. The band only draws the eye: it hides nothing.
+- `attention`: optional. A score from 0 to 1 per hunk: `hunk` is the 0-based index of the hunk within that file in `diff`. dinoculus shows 3 levels: below 0.4 nothing, 0.4 to below 0.7 medium, 0.7 and up high. A medium or high hunk gets a thin neutral grey band at the left of its header and lines (fainter for medium, stronger for high), and a mark of the same colour in the diff scrollbar track over its rows. Unknown paths and indexes are ignored. The band only draws the eye: it hides nothing. `lines` (optional) flags lines of that file that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug): `line` and `side` as for threads (`RIGHT` = new line number, `LEFT` = old), `reason` a few words. A flagged line gets an amber hatched band at its left, an amber mark in the diff scrollbar, and its reason at the right end of the line while hovered; its file gets an amber hatched band in the tree. Unknown lines are ignored.
 - `origins`: optional. A label per hunk (e.g. where it comes from), shown as a small badge at the end of the hunk's `@@` header: `[{ "path": "src/a.rs", "hunk": 0, "origin": "PR" }]`, `hunk` = 0-based index of the hunk within that file in `diff`. Unknown paths and indexes are ignored; absent = no badges.
 - A load needs `refs` + `diff`, a non-empty [`diffs`](#named-diffs), or [`folder`](#folder) (only one of them); otherwise it fails with `unexpected load output: …`.
 

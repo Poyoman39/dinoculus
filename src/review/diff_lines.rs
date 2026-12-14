@@ -6,6 +6,7 @@ use gpui::{
     rgba,
 };
 
+use crate::attention::{render_flag_band, render_flag_reason};
 use crate::button::{ButtonSize, render_button};
 use crate::diff::{LineKind, LineRef, find_old_line};
 use crate::highlight::Token;
@@ -189,6 +190,7 @@ impl ReviewView {
                 " ",
             ),
         };
+        let flag = self.attention_scores.lines.get(&anchor);
         let on_cursor = self.cursor == Some(anchor);
         let line_matches = find_line_matches(&self.search.matches, anchor);
         let underlined = self.find_underlined_word(anchor);
@@ -255,6 +257,7 @@ impl ReviewView {
                 ))
             }))
             .children(self.render_attention_bar(row, anchor.file, anchor.hunk, palette, cx))
+            .children(flag.map(|_| render_flag_band(palette)))
             .child(
                 div()
                     .flex()
@@ -344,6 +347,7 @@ impl ReviewView {
                     )
                     .child(highlighted),
             )
+            .children(flag.map(|reason| render_flag_reason(reason, palette)))
             .map(|row| attach_line_menu(row, anchor, palette, cx))
             .into_any_element()
     }
