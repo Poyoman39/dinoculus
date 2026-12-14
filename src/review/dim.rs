@@ -1,5 +1,6 @@
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, Styled, div, prelude::*, px, rgb, rgba,
+    AnyElement, Context, Focusable, IntoElement, ParentElement, Styled, Window, div, prelude::*,
+    px, rgb, rgba,
 };
 
 use crate::review::{ReviewView, Row};
@@ -51,6 +52,7 @@ impl ReviewView {
         row: usize,
         kind: Option<Row>,
         element: AnyElement,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let file = get_row_file(kind);
@@ -59,12 +61,12 @@ impl ReviewView {
             Some(Row::Hunk(..) | Row::Line(_) | Row::Expanded(..) | Row::Tail(_))
         );
         let dimmed = is_code
-            && file != self.get_hovered_file()
             && file.is_some_and(|file| match self.dimming.mode {
                 DimMode::Off => false,
                 DimMode::AllFiles => true,
                 DimMode::CommentedFiles => self.has_comments(file),
-            });
+            })
+            && (self.is_comment_hovered() || self.is_comment_focused(window, cx));
         div()
             .id(("dim-row", row))
             .w_full()
@@ -77,7 +79,7 @@ impl ReviewView {
     }
 
     fn set_hovered_row(&mut self, row: usize, hovered: bool, cx: &mut Context<Self>) {
-        let previous_file = self.get_hovered_file();
+        let was_comment_hovered = self.is_comment_hovered();
         self.dimming = Dimming {
             hovered_row: match (hovered, self.dimming.hovered_row) {
                 (true, _) => Some(row),
@@ -86,15 +88,26 @@ impl ReviewView {
             },
             ..self.dimming
         };
-        if self.get_hovered_file() != previous_file {
+        if self.is_comment_hovered() != was_comment_hovered {
             cx.notify()
         }
     }
 
-    fn get_hovered_file(&self) -> Option<usize> {
-        self.dimming
-            .hovered_row
-            .and_then(|row| get_row_file(self.rows.get(row).copied()))
+    fn is_comment_hovered(&self) -> bool {
+        matches!(
+            self.dimming
+                .hovered_row
+                .and_then(|row| self.rows.get(row).copied()),
+            Some(Row::Thread(_) | Row::ResolvedThread(_) | Row::Comment(_) | Row::Editor)
+        )
+    }
+
+    fn is_comment_focused(&self, window: &Window, cx: &Context<Self>) -> bool {
+        self.editor
+            .iter()
+            .map(|editor| &editor.input)
+            .chain(self.threads.iter().map(|placed| &placed.inline_reply))
+            .any(|input| input.read(cx).focus_handle(cx).contains_focused(window, cx))
     }
 
     fn has_comments(&self, file: usize) -> bool {
