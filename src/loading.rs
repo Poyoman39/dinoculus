@@ -29,14 +29,13 @@ impl LoadProgress {
 
 fn describe_step(step: &LoadStep) -> String {
     match step {
-        LoadStep::Running { command, started } => {
-            format!("Running `{command}`… {}s", started.elapsed().as_secs())
+        LoadStep::Running { started } => {
+            format!("Running load command… {}s", started.elapsed().as_secs())
         }
-        LoadStep::Reading(name) => format!("Reading {name}…"),
+        LoadStep::Reading => "Reading file…".to_string(),
         LoadStep::ParsingOutput => "Parsing load output…".to_string(),
         LoadStep::ParsingFiles { parsed, total } => {
-            let noun = if *total == 1 { "file" } else { "files" };
-            format!("Parsing {total} {noun} ({}%)", parsed * 100 / total)
+            format!("Parsing files… {}%", parsed * 100 / total)
         }
     }
 }
