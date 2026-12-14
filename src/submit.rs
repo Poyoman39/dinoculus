@@ -313,9 +313,8 @@ impl ReviewView {
                                         palette,
                                     )
                                     .when(!self.sending, |button| {
-                                        button.on_click(
-                                            cx.listener(|view, _, _, cx| view.submit(cx)),
-                                        )
+                                        button
+                                            .on_click(cx.listener(|view, _, _, cx| view.submit(cx)))
                                     })
                                     .when(self.sending, |button| {
                                         button.child(render_spinner(

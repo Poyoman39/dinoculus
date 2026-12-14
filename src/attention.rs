@@ -6,7 +6,7 @@ use gpui::{
     Context, Corner, Div, FontWeight, IntoElement, SharedString, Stateful, anchored, deferred, div,
     pattern_slash, point, prelude::*, px, rgb, rgba,
 };
-use gpui_component::{Icon, IconName, Sizable};
+use gpui_component::{Icon, IconName};
 use serde::Deserialize;
 
 use crate::command::run_shell;
