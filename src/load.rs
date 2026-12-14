@@ -94,6 +94,7 @@ struct LoadOutput {
     #[serde(default)]
     origins: Vec<Origin>,
     diffs: Option<Vec<NamedDiffOutput>>,
+    selected: Option<String>,
     folder: Option<Vec<FolderFile>>,
 }
 
@@ -165,6 +166,7 @@ pub struct Loaded {
     pub link: Option<Link>,
     pub viewer: Option<String>,
     pub diffs: Vec<Diff>,
+    pub selected: usize,
     pub folder: bool,
 }
 
@@ -264,12 +266,17 @@ fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loa
             );
         }
     };
+    let selected = diffs
+        .iter()
+        .position(|diff| diff.name == output.selected)
+        .unwrap_or(0);
     Ok(Loaded {
         title: output.title,
         mode: output.mode,
         link: output.link,
         viewer: output.viewer,
         diffs,
+        selected,
         folder,
     })
 }
@@ -588,5 +595,28 @@ mod tests {
                 .to_string(),
         );
         assert_eq!(rejected, vec![error.clone(), error]);
+    }
+
+    #[test]
+    fn reads_selected_diff_by_name_else_first() {
+        let globals = r#""version": 2, "title": "t", "mode": { "label": "l", "accent": "violet", "empty_hint": "h", "submit_label": "s", "events": [] }"#;
+        let diffs = r#""diffs": [
+  { "name": "Local", "refs": { "head": "working tree", "base": "HEAD" }, "diff": "" },
+  { "name": "PR", "refs": { "head": "review-tool", "base": "origin/main" }, "diff": "" }
+]"#;
+        let selected: Vec<usize> = [
+            "",
+            r#", "selected": null"#,
+            r#", "selected": "Gone""#,
+            r#", "selected": "PR""#,
+        ]
+        .iter()
+        .map(|field| {
+            parse_load_output(&format!("{{{globals}, {diffs}{field}}}"), &|_| {})
+                .expect("named diffs did not parse")
+                .selected
+        })
+        .collect();
+        assert_eq!(selected, vec![0, 0, 0, 1]);
     }
 }

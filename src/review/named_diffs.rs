@@ -250,6 +250,7 @@ impl ReviewView {
 
 pub(super) fn build_parked_diffs(
     diffs: Vec<Diff>,
+    active: usize,
     drafts: Vec<Drafts>,
     reply_inputs: &mut ReplyInputs,
     viewed: &BTreeMap<String, u64>,
@@ -263,7 +264,7 @@ pub(super) fn build_parked_diffs(
         .map(|(index, (diff, drafts))| {
             let (mut parked, editor) =
                 build_parked_diff(diff, drafts, reply_inputs, viewed, window, cx);
-            if index == 0 {
+            if index == active {
                 (Some(parked), editor)
             } else {
                 parked

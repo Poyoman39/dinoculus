@@ -106,14 +106,16 @@ Instead of `refs` + `diff`, a load (version 2) may give `diffs`: several named d
   "diffs": [
     { "name": "Local", "refs": { "head": "working tree", "base": "HEAD" }, "diff": "…" },
     { "name": "PR", "refs": { "head": "review-tool", "base": "origin/main" }, "diff": "…", "threads": [] }
-  ]
+  ],
+  "selected": "PR"
 }
 ```
 
-- Global (top level): `version`, `title`, `viewer`, `mode`, `link`.
+- Global (top level): `version`, `title`, `viewer`, `mode`, `link`, `selected`.
+- `selected` (optional): the `name` of the diff active at launch; absent, `null` or an unknown name → the first one. Ignored without `diffs`, not re-applied on refresh.
 - Per diff (each item of `diffs`): `name` (required, unique), `refs`, `diff`, `threads`, `images`, `sources`, `attention`, `origins`, same meaning and optionality as at the top level.
 - The same thread (`threads[].id`) may appear in several diffs, with lines valid in each diff.
-- With 2 or more diffs, a segmented control in the top strip (after the title and link) shows the names in order, first one active at launch. Clicking a name shows that diff: files, tree, threads, refs, attention, previews, diff stat.
+- With 2 or more diffs, a segmented control in the top strip (after the title and link) shows the names in order, the `selected` one (else the first) active at launch. Clicking a name shows that diff: files, tree, threads, refs, attention, previews, diff stat.
 - Line drafts and viewed files are per diff, kept when switching. Draft replies, reply boxes and resolve marks are keyed by thread id and shared by all diffs: a reply typed on a thread in one diff shows on that thread in the others and is sent once. Send feedback sends the drafts of all diffs in one submission; the count badge counts all of them.
 - Refresh reloads all diffs, keeps each diff's drafts by name and the active diff by name (first one if it is gone).
 
