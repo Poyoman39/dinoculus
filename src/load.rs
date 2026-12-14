@@ -162,7 +162,9 @@ pub struct Loaded {
 }
 
 pub fn load_review(command: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
-    report(LoadStep::Running { started: Instant::now() });
+    report(LoadStep::Running {
+        started: Instant::now(),
+    });
     parse_load_output(&run_shell(command, None, Some(TIMEOUT))?, report)
 }
 
