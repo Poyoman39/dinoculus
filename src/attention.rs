@@ -6,6 +6,7 @@ use gpui::{
     Context, Corner, Div, FontWeight, IntoElement, Stateful, anchored, deferred, div, point,
     prelude::*, px, rgb, rgba,
 };
+use gpui_component::{Icon, IconName, Sizable};
 use serde::Deserialize;
 
 use crate::command::run_shell;
@@ -260,6 +261,13 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let running = self.attention_started.is_some();
+        let done = !running && !self.attention_scores.is_empty();
+        let label = match (running, done) {
+            (true, _) => "Analyzing…",
+            (false, true) => "Attention map",
+            (false, false) => "Analyze attention",
+        };
         render_pill(palette)
             .id("attention")
             .flex()
@@ -268,7 +276,8 @@ impl ReviewView {
             .cursor_pointer()
             .hover(|style| style.border_color(rgb(palette.accent)))
             .on_click(cx.listener(|view, _, _, cx| view.start_attention(cx)))
-            .child("Attention")
+            .when(done, |pill| pill.child(Icon::new(IconName::Check).size_3p5()))
+            .child(label)
             .when_some(self.attention_started, |pill, started| {
                 pill.child(render_spinner("attention-spinner", SpinnerSize::Small))
                     .child(
