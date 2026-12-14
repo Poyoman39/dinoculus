@@ -210,6 +210,7 @@ impl ReviewView {
             link,
             viewer,
             diffs,
+            selected,
             folder,
         } = loaded;
         let drafts_path = find_drafts_path(commands.load.as_deref());
@@ -231,8 +232,15 @@ impl ReviewView {
                 )
             })
             .collect();
-        let (parked_diffs, editor) =
-            build_parked_diffs(diffs, diff_drafts, &mut reply_inputs, &viewed, window, cx);
+        let (parked_diffs, editor) = build_parked_diffs(
+            diffs,
+            selected,
+            diff_drafts,
+            &mut reply_inputs,
+            &viewed,
+            window,
+            cx,
+        );
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::apply_appearance(window.appearance(), cx);
             cx.notify();
@@ -314,10 +322,10 @@ impl ReviewView {
             drafts_path,
             viewed_path,
             diff_names,
-            active_diff: 0,
+            active_diff: selected,
             parked_diffs,
         };
-        view.activate_diff(0);
+        view.activate_diff(selected);
         view.retain_thread_drafts();
         view.reset_file_state(cx);
         view.reset_rows();
@@ -774,6 +782,7 @@ impl ReviewView {
             link,
             viewer,
             diffs,
+            selected: _,
             folder,
         } = loaded;
         let active_name = self.get_active_name();
