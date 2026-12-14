@@ -320,7 +320,9 @@ impl ReviewView {
             .cursor_pointer()
             .hover(|style| style.border_color(rgb(palette.accent)))
             .on_click(cx.listener(|view, _, _, cx| view.start_attention(cx)))
-            .when(done, |pill| pill.child(Icon::new(IconName::Check).size_3p5()))
+            .when(done, |pill| {
+                pill.child(Icon::new(IconName::Check).size_3p5())
+            })
             .child(label)
             .when_some(self.attention_started, |pill, started| {
                 pill.child(render_spinner("attention-spinner", SpinnerSize::Small))
