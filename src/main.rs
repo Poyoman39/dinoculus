@@ -154,7 +154,7 @@ fn read_source(
         }
         Source::File(path) => {
             let title = get_file_title(&path);
-            report(LoadStep::Reading(title.clone()));
+            report(LoadStep::Reading);
             fs::read(&path)
                 .map_err(|error| format!("{}: {error}", path.display()))
                 .and_then(|bytes| load_raw(&String::from_utf8_lossy(&bytes), &title, report))
