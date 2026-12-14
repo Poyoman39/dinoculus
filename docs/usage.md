@@ -21,7 +21,7 @@ Run `dinoculus <dir>` to review the files of a folder whole, with no diff (files
 - A rexompTab or worktree opens in agent mode: comments go as one prompt to the agent that owns the worktree.
 - A pull request URL opens in GitHub mode: comments become one GitHub review.
 
-The mode pill in the top strip and the accent color show where comments go.
+The mode pill in the top strip and the accent color show where comments go. A long branch name in the pill is shortened in the middle, more so in a narrow window; hover the pill to see it whole.
 
 ## File tree
 

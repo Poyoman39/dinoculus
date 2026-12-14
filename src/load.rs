@@ -32,12 +32,6 @@ pub struct Refs {
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
-pub struct Link {
-    pub label: String,
-    pub url: String,
-}
-
-#[derive(Debug, PartialEq, Deserialize)]
 pub struct Thread {
     pub id: String,
     pub path: String,
@@ -80,7 +74,6 @@ struct LoadOutput {
     title: String,
     mode: Mode,
     refs: Option<Refs>,
-    link: Option<Link>,
     diff: Option<String>,
     #[serde(default)]
     threads: Vec<Thread>,
@@ -132,7 +125,6 @@ pub struct Review {
     pub title: String,
     pub mode: Mode,
     pub refs: Refs,
-    pub link: Option<Link>,
     pub files: Arc<[FileDiff]>,
     pub previews: Vec<Option<Preview>>,
     pub sources: Arc<[Option<Preview>]>,
@@ -163,7 +155,6 @@ pub enum LoadStep {
 pub struct Loaded {
     pub title: String,
     pub mode: Mode,
-    pub link: Option<Link>,
     pub viewer: Option<String>,
     pub diffs: Vec<Diff>,
     pub selected: usize,
@@ -273,7 +264,6 @@ fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loa
     Ok(Loaded {
         title: output.title,
         mode: output.mode,
-        link: output.link,
         viewer: output.viewer,
         diffs,
         selected,
@@ -462,7 +452,6 @@ mod tests {
     "events": ["COMMENT", "REQUEST_CHANGES"]
   },
   "refs": { "head": "fix-totals", "base": "main" },
-  "link": { "label": "#21815", "url": "https://github.com/o/r/pull/21815" },
   "diff": "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n",
   "threads": [
     {
@@ -482,11 +471,7 @@ mod tests {
   ]
 }"##;
         let Loaded {
-            title,
-            mode,
-            link,
-            diffs,
-            ..
+            title, mode, diffs, ..
         } = parse_load_output(text, &|_| {}).expect("load output did not parse");
         let [diff] = diffs.as_slice() else {
             panic!("expected one diff, got {}", diffs.len());
@@ -511,13 +496,6 @@ mod tests {
                 head: "fix-totals".to_string(),
                 base: "main".to_string()
             }
-        );
-        assert_eq!(
-            link,
-            Some(Link {
-                label: "#21815".to_string(),
-                url: "https://github.com/o/r/pull/21815".to_string()
-            })
         );
         let paths: Vec<&str> = diff.files.iter().map(|file| file.path.as_ref()).collect();
         assert_eq!(paths, vec!["src/a.rs", "logo.png"]);
