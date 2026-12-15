@@ -12,6 +12,7 @@ use crate::drafts::{
 };
 use crate::load::{Diff, Preview, Refs};
 use crate::review::ReviewView;
+use crate::review::attention_sort::AttentionSort;
 use crate::review::comments::Comment;
 use crate::review::threads::{PlacedThread, ReplyInputs, place_threads};
 use crate::theme::Palette;
@@ -23,6 +24,7 @@ pub(super) struct ParkedDiff {
     sources: Arc<[Option<Preview>]>,
     origins: HashMap<(usize, usize), SharedString>,
     attention_scores: AttentionScores,
+    attention_sort: AttentionSort,
     threads: Vec<PlacedThread>,
     comments: BTreeMap<LineRef, Comment>,
     viewed_files: HashSet<SharedString>,
@@ -131,6 +133,7 @@ impl ReviewView {
         self.review.sources = parked.sources;
         self.review.origins = parked.origins;
         self.attention_scores = parked.attention_scores;
+        self.attention_sort = parked.attention_sort;
         self.threads = parked.threads;
         self.comments = parked.comments;
         self.viewed_files = parked.viewed_files;
@@ -145,6 +148,7 @@ impl ReviewView {
             sources: std::mem::take(&mut self.review.sources),
             origins: std::mem::take(&mut self.review.origins),
             attention_scores: std::mem::take(&mut self.attention_scores),
+            attention_sort: std::mem::take(&mut self.attention_sort),
             threads: std::mem::take(&mut self.threads),
             comments: std::mem::take(&mut self.comments),
             viewed_files: std::mem::take(&mut self.viewed_files),
@@ -292,6 +296,7 @@ fn build_parked_diff(
         .and_then(|draft| locate_comment(&diff.files, draft));
     let parked = ParkedDiff {
         attention_scores: build_attention_scores(&diff.files, &diff.attention),
+        attention_sort: AttentionSort::default(),
         comments: drafts
             .comments
             .into_iter()

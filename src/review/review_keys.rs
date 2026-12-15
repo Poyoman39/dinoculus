@@ -19,6 +19,7 @@ actions!(
         ToggleViewed,
         OpenSubmit,
         CycleDim,
+        ToggleAttentionSort,
         StartAttention,
         CopySelection,
         OpenSettings,
@@ -43,6 +44,7 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("enter", CommentLine, Some(BINDING_CONTEXT)),
         KeyBinding::new("v", ToggleViewed, Some(BINDING_CONTEXT)),
         KeyBinding::new("d", CycleDim, Some(BINDING_CONTEXT)),
+        KeyBinding::new("o", ToggleAttentionSort, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-enter", OpenSubmit, Some(BINDING_CONTEXT)),
         KeyBinding::new("a", StartAttention, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-c", CopySelection, Some(BINDING_CONTEXT)),
@@ -174,6 +176,9 @@ impl ReviewView {
             cx.listener(|view, _: &OpenSubmit, window, cx| view.open_submit_modal(window, cx)),
         )
         .on_action(cx.listener(|view, _: &CycleDim, _, cx| view.cycle_dim(cx)))
+        .on_action(
+            cx.listener(|view, _: &ToggleAttentionSort, _, cx| view.toggle_attention_sort(cx)),
+        )
         .on_action(cx.listener(|view, _: &StartAttention, _, cx| view.start_attention(cx)))
         .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selected_text(cx)))
         .on_action(
