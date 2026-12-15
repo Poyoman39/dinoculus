@@ -2,9 +2,10 @@ use std::cmp::Ordering;
 
 #[cfg(not(target_os = "macos"))]
 use gpui::Entity;
+#[cfg(target_os = "macos")]
+use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, prelude::*,
-    px, rgb,
+    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, px, rgb,
 };
 use gpui_component::Icon;
 #[cfg(not(target_os = "macos"))]
