@@ -101,7 +101,7 @@ pub(super) fn attach_line_menu(
 }
 
 #[cfg(not(target_os = "macos"))]
-fn build_menu_item(
+pub(super) fn build_menu_item(
     label: impl Into<SharedString>,
     view: Entity<ReviewView>,
     command: impl Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>) + 'static,

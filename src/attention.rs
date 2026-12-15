@@ -3,8 +3,8 @@ use std::ops::Range;
 use std::time::Instant;
 
 use gpui::{
-    Context, Corner, Div, FontWeight, IntoElement, SharedString, Stateful, anchored, deferred, div,
-    pattern_slash, point, prelude::*, px, rgb, rgba,
+    AnyElement, Context, Corner, Div, FontWeight, IntoElement, SharedString, Stateful, anchored,
+    deferred, div, pattern_slash, point, prelude::*, px, rgb, rgba,
 };
 use gpui_component::{Icon, IconName};
 use serde::Deserialize;
@@ -280,6 +280,9 @@ impl ReviewView {
             Ok(attention) => {
                 self.attention_scores = build_attention_scores(&self.review.files, &attention);
                 self.attention_hovered = None;
+                if self.is_attention_sorted() {
+                    self.apply_file_order();
+                }
             }
             Err(error) => self.error = Some(error.into()),
         }
@@ -300,13 +303,13 @@ impl ReviewView {
         }
     }
 
-    pub fn render_attention_pill(
-        &self,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    pub fn render_attention_pill(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let running = self.attention_started.is_some();
         let done = !running && !self.attention_scores.is_empty();
+        #[cfg(not(target_os = "macos"))]
+        if done {
+            return self.render_attention_menu_button(cx);
+        }
         let label = match (running, done) {
             (true, _) => "Analyzing…",
             (false, true) => "Attention map",
@@ -319,7 +322,7 @@ impl ReviewView {
             .gap_1()
             .cursor_pointer()
             .hover(|style| style.border_color(rgb(palette.accent)))
-            .on_click(cx.listener(|view, _, _, cx| view.start_attention(cx)))
+            .on_click(cx.listener(|view, _, window, cx| view.click_attention_pill(window, cx)))
             .when(done, |pill| {
                 pill.child(Icon::new(IconName::Check).size_3p5())
             })
@@ -332,6 +335,7 @@ impl ReviewView {
                             .child(format!("{} s", started.elapsed().as_secs())),
                     )
             })
+            .into_any_element()
     }
 
     pub fn render_attention_bar(

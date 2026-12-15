@@ -28,7 +28,11 @@ pub(super) struct FlatTree {
 
 impl ReviewView {
     pub(super) fn refresh_tree_rows(&mut self) {
-        let rows = flatten_tree(&self.tree, &self.collapsed_folders);
+        let rows = if self.is_attention_sorted() {
+            self.build_sorted_tree_rows()
+        } else {
+            flatten_tree(&self.tree, &self.collapsed_folders)
+        };
         let tops = once(0.)
             .chain(rows.iter().scan(0., |top: &mut f32, row| {
                 *top += get_tree_row_height(row);
@@ -91,7 +95,7 @@ impl ReviewView {
                         cx,
                     )),
             )
-            .child(self.render_dim_switch(palette, cx))
+            .child(self.render_tree_footer(palette, cx))
     }
 
     fn render_tree_row(
@@ -184,14 +188,7 @@ impl ReviewView {
                     .size(px(13.))
                     .text_color(rgb(color)),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .pl_1p5()
-                    .truncate()
-                    .child(name.clone()),
-            )
+            .child(self.render_file_label(name, file, palette))
             .when(viewed, |row| {
                 row.child(
                     div()

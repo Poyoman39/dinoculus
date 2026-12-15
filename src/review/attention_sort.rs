@@ -1,0 +1,274 @@
+use std::cmp::Ordering;
+
+#[cfg(not(target_os = "macos"))]
+use gpui::Entity;
+use gpui::{
+    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, prelude::*,
+    px, rgb,
+};
+use gpui_component::Icon;
+#[cfg(not(target_os = "macos"))]
+use gpui_component::button::{Button, ButtonVariants};
+#[cfg(not(target_os = "macos"))]
+use gpui_component::menu::{DropdownMenu, PopupMenu};
+#[cfg(not(target_os = "macos"))]
+use gpui_component::{IconName, Sizable};
+
+use crate::file_icons::SORT_ICON;
+use crate::review::ReviewView;
+#[cfg(not(target_os = "macos"))]
+use crate::review::line_menu::build_menu_item;
+use crate::review::path_label::render_path_label;
+use crate::theme::Palette;
+use crate::tree::{TreeEntry, TreeRow};
+
+type Choice = (&'static str, bool, bool);
+
+type PickChoice = fn(&mut ReviewView, usize, &mut Context<ReviewView>);
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct AttentionSort {
+    enabled: bool,
+}
+
+impl ReviewView {
+    pub(super) fn toggle_attention_sort(&mut self, cx: &mut Context<Self>) {
+        self.set_attention_sort(!self.attention_sort.enabled, cx);
+    }
+
+    fn set_attention_sort(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.attention_scores.is_empty() {
+            return;
+        }
+        self.attention_sort = AttentionSort { enabled };
+        self.apply_file_order();
+        cx.notify();
+    }
+
+    pub(crate) fn apply_file_order(&mut self) {
+        self.refresh_tree_rows();
+        self.reset_rows();
+    }
+
+    pub(crate) fn is_attention_sorted(&self) -> bool {
+        self.attention_sort.enabled && !self.attention_scores.is_empty()
+    }
+
+    pub(super) fn list_file_order(&self) -> Vec<usize> {
+        let files = 0..self.review.files.len();
+        if !self.is_attention_sorted() {
+            return files.collect();
+        }
+        let keys: Vec<(bool, Option<f32>)> = files
+            .clone()
+            .map(|file| (self.has_flagged_lines(file), self.get_max_hunk_score(file)))
+            .collect();
+        let mut order: Vec<usize> = files.collect();
+        order.sort_by(|a, b| keys[*b].partial_cmp(&keys[*a]).unwrap_or(Ordering::Equal));
+        order
+    }
+
+    fn get_max_hunk_score(&self, file: usize) -> Option<f32> {
+        self.attention_scores
+            .hunks
+            .iter()
+            .filter(|((scored_file, _), _)| *scored_file == file)
+            .map(|(_, scored)| scored.score)
+            .reduce(f32::max)
+    }
+
+    pub(super) fn build_sorted_tree_rows(&self) -> Vec<TreeRow> {
+        self.list_file_order()
+            .into_iter()
+            .map(|file| TreeRow {
+                depth: 0,
+                entry: TreeEntry::File {
+                    name: get_file_name(&self.review.files[file].path)
+                        .to_string()
+                        .into(),
+                    file,
+                },
+            })
+            .collect()
+    }
+
+    pub(super) fn render_file_label(
+        &self,
+        name: &SharedString,
+        file: usize,
+        palette: &Palette,
+    ) -> AnyElement {
+        let label = div().flex_1().min_w_0().pl_1p5();
+        if !self.is_attention_sorted() {
+            return label.truncate().child(name.clone()).into_any_element();
+        }
+        label
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .child(div().flex_none().child(name.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_size(px(12.))
+                    .text_color(rgb(palette.text_muted))
+                    .child(render_path_label(
+                        get_folder_path(&self.review.files[file].path).into(),
+                    )),
+            )
+            .into_any_element()
+    }
+
+    fn list_pill_choices(&self) -> [Choice; 2] {
+        [
+            ("Re-run analysis", false, true),
+            ("Sort by attention", self.is_attention_sorted(), true),
+        ]
+    }
+
+    fn list_sort_choices(&self) -> [Choice; 2] {
+        let sorted = self.is_attention_sorted();
+        [
+            ("Default order", !sorted, true),
+            ("Attention", sorted, !self.attention_scores.is_empty()),
+        ]
+    }
+
+    pub(super) fn render_tree_footer(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .flex_none()
+            .flex()
+            .items_end()
+            .justify_between()
+            .child(self.render_dim_switch(palette, cx))
+            .child(self.render_sort_button(palette, cx))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl ReviewView {
+    pub(crate) fn click_attention_pill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.attention_started.is_some() || self.attention_scores.is_empty() {
+            self.start_attention(cx);
+            return;
+        }
+        open_choice_menu(self.list_pill_choices(), pick_pill_choice, window, cx);
+    }
+
+    fn render_sort_button(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("sort-button")
+            .flex_none()
+            .p_1()
+            .rounded_md()
+            .cursor_pointer()
+            .text_color(rgb(palette.text_muted))
+            .hover(|style| style.bg(rgb(palette.hover)))
+            .on_click(cx.listener(|view, _, window, cx| {
+                open_choice_menu(view.list_sort_choices(), pick_sort_choice, window, cx)
+            }))
+            .child(Icon::empty().path(SORT_ICON).size(px(14.)))
+            .into_any_element()
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+impl ReviewView {
+    pub(crate) fn click_attention_pill(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.start_attention(cx);
+    }
+
+    pub(crate) fn render_attention_menu_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity();
+        Button::new("attention")
+            .outline()
+            .small()
+            .icon(IconName::Check)
+            .label("Attention map")
+            .dropdown_menu(move |menu, _, cx| {
+                let choices = view.read(cx).list_pill_choices();
+                build_choice_menu(menu, &view, choices, pick_pill_choice)
+            })
+            .into_any_element()
+    }
+
+    fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity();
+        Button::new("sort-button")
+            .ghost()
+            .small()
+            .icon(Icon::empty().path(SORT_ICON))
+            .dropdown_menu(move |menu, _, cx| {
+                let choices = view.read(cx).list_sort_choices();
+                build_choice_menu(menu, &view, choices, pick_sort_choice)
+            })
+            .into_any_element()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_choice_menu(
+    choices: [Choice; 2],
+    pick: PickChoice,
+    window: &mut Window,
+    cx: &mut Context<ReviewView>,
+) {
+    cx.spawn_in(window, async move |view, cx| {
+        if let Some(choice) = crate::native_menu::show_choice_menu(
+            choices
+                .into_iter()
+                .map(|(label, checked, enabled)| (label.to_string(), checked, enabled)),
+        ) {
+            view.update(cx, |view, cx| pick(view, choice, cx)).ok();
+        }
+    })
+    .detach();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn build_choice_menu(
+    menu: PopupMenu,
+    view: &Entity<ReviewView>,
+    choices: [Choice; 2],
+    pick: PickChoice,
+) -> PopupMenu {
+    choices
+        .into_iter()
+        .enumerate()
+        .fold(menu, |menu, (index, (label, checked, enabled))| {
+            menu.item(
+                build_menu_item(label, view.clone(), move |view, _, cx| {
+                    pick(view, index, cx)
+                })
+                .checked(checked)
+                .disabled(!enabled),
+            )
+        })
+}
+
+fn pick_pill_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<ReviewView>) {
+    if choice == 0 {
+        view.start_attention(cx)
+    } else {
+        view.toggle_attention_sort(cx)
+    }
+}
+
+fn pick_sort_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<ReviewView>) {
+    view.set_attention_sort(choice == 1, cx)
+}
+
+fn get_file_name(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
+}
+
+fn get_folder_path(path: &str) -> String {
+    path.rsplit_once('/')
+        .map_or_else(String::new, |(folder, _)| folder.to_string())
+}

@@ -22,6 +22,7 @@ use crate::drafts::{
 };
 use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Refs, Review, load_review};
+use crate::review::attention_sort::AttentionSort;
 use crate::review::comments::{Comment, CommentEditor};
 use crate::review::dim::Dimming;
 use crate::review::file_finder::FileFinder;
@@ -39,6 +40,7 @@ use crate::theme;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
 
+mod attention_sort;
 pub(crate) mod comments;
 mod diff_lines;
 mod dim;
@@ -158,6 +160,7 @@ pub struct ReviewView {
     pub sending: bool,
     loading: bool,
     pub attention_scores: AttentionScores,
+    attention_sort: AttentionSort,
     pub attention_hovered: Option<usize>,
     pub attention_started: Option<Instant>,
     pub selected_event: usize,
@@ -265,6 +268,7 @@ impl ReviewView {
             highlight_tasks: HashMap::new(),
             row_tops: Rc::default(),
             attention_scores: AttentionScores::default(),
+            attention_sort: AttentionSort::default(),
             attention_hovered: None,
             review: Review {
                 title,
@@ -638,7 +642,11 @@ impl ReviewView {
     }
 
     fn find_next_header(&self, header: usize) -> Option<usize> {
-        self.find_row(Row::File(self.get_owning_file(self.rows[header]) + 1))
+        self.rows
+            .iter()
+            .skip(header + 1)
+            .position(|row| matches!(row, Row::File(_)))
+            .map(|offset| header + 1 + offset)
     }
 
     fn build_rows(&self) -> Vec<Row> {
@@ -658,7 +666,8 @@ impl ReviewView {
                 .map(|found| (found.anchor.file, found.anchor.hunk))
                 .collect()
         });
-        (0..self.review.files.len())
+        self.list_file_order()
+            .into_iter()
             .flat_map(|file| self.build_file_rows(file, &thread_rows, kept_hunks.as_ref()))
             .collect()
     }
@@ -822,6 +831,7 @@ impl ReviewView {
         self.review.viewer = viewer;
         self.review.folder = folder;
         if same_diff {
+            self.refresh_tree_rows();
             self.sync_rows();
         } else {
             self.reset_file_state(cx);
