@@ -1,11 +1,14 @@
 use std::iter::{self, Peekable};
+use std::ops::Range;
 
 use gpui::{
-    AnyElement, App, Div, Font, FontStyle, FontWeight, Hsla, IntoElement, ParentElement,
-    RenderOnce, Styled, StyledText, TextRun, TextStyle, UnderlineStyle, Window, div, px, rgb,
+    AnyElement, App, Div, Font, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement,
+    ParentElement, RenderOnce, Styled, StyledText, TextRun, TextStyle, UnderlineStyle, Window, div,
+    px, rgb, rgba,
 };
-use pulldown_cmark::{Event, Parser, Tag, TagEnd, TextMergeStream};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd, TextMergeStream};
 
+use crate::diff::{Side, expand_offset, expand_tabs, find_word_changes};
 use crate::theme::{self, MONO_FONT, Palette};
 
 type Events<'a> = Peekable<TextMergeStream<'a, Parser<'a>>>;
@@ -28,28 +31,43 @@ struct Span {
 enum Block {
     Paragraph(Vec<Span>),
     Code(String),
+    Suggestion(String),
     List {
         start: Option<u64>,
         items: Vec<Vec<Block>>,
     },
 }
 
+struct ChangeSide {
+    sign: &'static str,
+    line: u32,
+    word: u32,
+    text: u32,
+}
+
 #[derive(IntoElement)]
 pub struct Markdown {
     blocks: Vec<Block>,
+    original: Option<String>,
 }
 
 impl Markdown {
-    pub fn new(text: &str) -> Self {
+    pub fn new(text: &str, original: Option<String>) -> Self {
         Self {
             blocks: parse_markdown(text),
+            original,
         }
     }
 }
 
 impl RenderOnce for Markdown {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        render_blocks(self.blocks, &window.text_style(), theme::get_palette(cx))
+        render_blocks(
+            self.blocks,
+            &window.text_style(),
+            theme::get_palette(cx),
+            self.original.as_deref(),
+        )
     }
 }
 
@@ -69,6 +87,9 @@ fn parse_block(events: &mut Events) -> Option<Vec<Block>> {
         ))])
     } else {
         match events.next()? {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if &*info == "suggestion" => {
+                Some(vec![Block::Suggestion(parse_code(events))])
+            }
             Event::Start(Tag::CodeBlock(_)) => Some(vec![Block::Code(parse_code(events))]),
             Event::Start(Tag::List(start)) => Some(vec![Block::List {
                 start,
@@ -177,15 +198,25 @@ fn is_inline(event: &Event) -> bool {
     )
 }
 
-fn render_blocks(blocks: Vec<Block>, base: &TextStyle, palette: &Palette) -> Div {
+fn render_blocks(
+    blocks: Vec<Block>,
+    base: &TextStyle,
+    palette: &Palette,
+    original: Option<&str>,
+) -> Div {
     div().flex().flex_col().gap_1().children(
         blocks
             .into_iter()
-            .map(|block| render_block(block, base, palette)),
+            .map(|block| render_block(block, base, palette, original)),
     )
 }
 
-fn render_block(block: Block, base: &TextStyle, palette: &Palette) -> AnyElement {
+fn render_block(
+    block: Block,
+    base: &TextStyle,
+    palette: &Palette,
+    original: Option<&str>,
+) -> AnyElement {
     match block {
         Block::Paragraph(spans) => render_paragraph(spans, base, palette).into_any_element(),
         Block::Code(code) => div()
@@ -196,8 +227,111 @@ fn render_block(block: Block, base: &TextStyle, palette: &Palette) -> AnyElement
             .font_family(MONO_FONT)
             .child(code)
             .into_any_element(),
-        Block::List { start, items } => render_list(start, items, base, palette).into_any_element(),
+        Block::Suggestion(code) => render_suggestion(code, original, palette).into_any_element(),
+        Block::List { start, items } => {
+            render_list(start, items, base, palette, original).into_any_element()
+        }
     }
+}
+
+fn render_suggestion(code: String, original: Option<&str>, palette: &Palette) -> Div {
+    let added = ChangeSide {
+        sign: "+",
+        line: palette.added_line,
+        word: palette.added_word,
+        text: palette.added_text,
+    };
+    let removed = ChangeSide {
+        sign: "−",
+        line: palette.removed_line,
+        word: palette.removed_word,
+        text: palette.removed_text,
+    };
+    div()
+        .flex()
+        .flex_col()
+        .px_1()
+        .pb_1()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(palette.border))
+        .bg(rgb(palette.inset))
+        .child(
+            div()
+                .px_1()
+                .py_0p5()
+                .text_size(px(11.))
+                .text_color(rgb(palette.text_muted))
+                .child("Suggested change"),
+        )
+        .children(original.map(|original| {
+            render_change(
+                original,
+                &find_word_changes(original, &code, Side::Left),
+                &removed,
+            )
+        }))
+        .child(render_change(
+            &code,
+            &original.map_or_else(Vec::new, |original| {
+                find_word_changes(original, &code, Side::Right)
+            }),
+            &added,
+        ))
+}
+
+fn render_change(text: &str, changes: &[Range<usize>], side: &ChangeSide) -> Div {
+    div().flex().flex_col().font_family(MONO_FONT).children(
+        text.split_terminator('\n')
+            .scan(0, |start, line| {
+                let range = *start..*start + line.len();
+                *start = range.end + 1;
+                Some((line, range))
+            })
+            .map(|(line, range)| {
+                div()
+                    .flex()
+                    .rounded_sm()
+                    .bg(rgba(side.line))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(16.))
+                            .text_center()
+                            .text_color(rgb(side.text))
+                            .child(side.sign),
+                    )
+                    .child(
+                        div().flex_1().min_w_0().pr_2().child(
+                            StyledText::new(expand_tabs(line))
+                                .with_highlights(clip_changes(changes, range, line, side.word)),
+                        ),
+                    )
+            }),
+    )
+}
+
+fn clip_changes(
+    changes: &[Range<usize>],
+    line: Range<usize>,
+    text: &str,
+    color: u32,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    changes
+        .iter()
+        .map(|change| change.start.max(line.start)..change.end.min(line.end))
+        .filter(|change| change.start < change.end)
+        .map(|change| {
+            (
+                expand_offset(text, change.start - line.start)
+                    ..expand_offset(text, change.end - line.start),
+                HighlightStyle {
+                    background_color: Some(rgba(color).into()),
+                    ..HighlightStyle::default()
+                },
+            )
+        })
+        .collect()
 }
 
 fn render_paragraph(spans: Vec<Span>, base: &TextStyle, palette: &Palette) -> StyledText {
@@ -214,6 +348,7 @@ fn render_list(
     items: Vec<Vec<Block>>,
     base: &TextStyle,
     palette: &Palette,
+    original: Option<&str>,
 ) -> Div {
     div()
         .flex()
@@ -226,7 +361,11 @@ fn render_list(
                 .child(div().flex_none().child(
                     start.map_or_else(|| "•".to_string(), |first| format!("{}.", first + index)),
                 ))
-                .child(render_blocks(blocks, base, palette).flex_1().min_w_0())
+                .child(
+                    render_blocks(blocks, base, palette, original)
+                        .flex_1()
+                        .min_w_0(),
+                )
         }))
 }
 
@@ -343,6 +482,17 @@ mod tests {
             vec![
                 Block::Paragraph(vec![span("see:", SpanStyle::default())]),
                 Block::Code("let a  = 1;\n    b".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_suggestion_block_apart_from_code() {
+        assert_eq!(
+            parse_markdown("```suggestion\n    let b = 2;\n```\n\n```suggestions\nx\n```"),
+            vec![
+                Block::Suggestion("    let b = 2;".to_string()),
+                Block::Code("x".to_string()),
             ]
         );
     }

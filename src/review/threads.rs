@@ -3,8 +3,9 @@ use std::collections::HashMap;
 use gpui::{Entity, Focusable, Window, prelude::*};
 use gpui_component::input::{InputEvent, InputState};
 
-use crate::diff::{FileDiff, LineRef, find_file_index, find_line};
+use crate::diff::{FileDiff, LineRef, Side, find_file_index, find_line};
 use crate::load::Thread;
+use crate::review::comments::{SUGGESTION_FENCE, get_original_text};
 use crate::review::{ReviewView, create_comment_input};
 
 pub(super) type ReplyInputs = HashMap<String, (Entity<InputState>, Entity<InputState>)>;
@@ -13,11 +14,18 @@ pub struct PlacedThread {
     pub thread: Thread,
     pub(super) file: Option<usize>,
     pub(super) anchor: Option<LineRef>,
+    original: Option<String>,
     pub reply: Entity<InputState>,
     pub inline_reply: Entity<InputState>,
 }
 
 impl PlacedThread {
+    pub(super) fn get_original(&self, body: &str) -> Option<String> {
+        body.contains(SUGGESTION_FENCE)
+            .then(|| self.original.clone())
+            .flatten()
+    }
+
     pub(super) fn get_reply(&self, inline: bool) -> &Entity<InputState> {
         if inline {
             &self.inline_reply
@@ -130,6 +138,7 @@ pub(super) fn place_threads(
             let anchor = file
                 .zip(thread.line)
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
+            let original = find_original(files, &thread, anchor);
             let (reply, inline_reply) = reply_inputs
                 .entry(thread.id.clone())
                 .or_insert_with(|| {
@@ -143,6 +152,7 @@ pub(super) fn place_threads(
                 thread,
                 file,
                 anchor,
+                original,
                 reply,
                 inline_reply,
             }
@@ -150,6 +160,16 @@ pub(super) fn place_threads(
         .collect();
     placed.sort_by(|a, b| get_thread_order(a).cmp(&get_thread_order(b)));
     placed
+}
+
+fn find_original(files: &[FileDiff], thread: &Thread, anchor: Option<LineRef>) -> Option<String> {
+    let anchor = anchor.filter(|_| thread.side == Side::Right)?;
+    let start = thread.start_line.map_or(Some(anchor), |line| {
+        find_line(files, anchor.file, Side::Right, line)
+    })?;
+    (start.hunk == anchor.hunk && start.line <= anchor.line)
+        .then(|| get_original_text(files, start, anchor))
+        .flatten()
 }
 
 fn get_thread_order(placed: &PlacedThread) -> (usize, &str, Option<LineRef>) {

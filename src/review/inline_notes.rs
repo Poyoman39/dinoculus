@@ -7,6 +7,7 @@ use crate::badge::{DECORATIONS, LABELS, render_badge_chip, render_comment_body};
 use crate::button::{ButtonSize, render_button, render_divider};
 use crate::diff::LineRef;
 use crate::review::panel::{PanelItem, render_comment_actions};
+use crate::review::review_keys::SuggestChange;
 use crate::review::threads::PlacedThread;
 use crate::review::{PULSE_DURATION, ReviewView, render_comment_input};
 use crate::theme::{self, Palette};
@@ -39,6 +40,7 @@ impl ReviewView {
                     .children(self.render_pulse(Some(anchor), palette))
                     .child(render_comment_body(
                         body,
+                        self.get_draft_original(anchor),
                         div()
                             .flex_1()
                             .min_w_0()
@@ -100,6 +102,7 @@ impl ReviewView {
                     )
                     .child(render_comment_body(
                         &comment.body,
+                        placed.get_original(&comment.body),
                         div().flex_1().min_w_0().text_color(rgb(palette.text_muted)),
                     ))
             }))
@@ -125,9 +128,14 @@ impl ReviewView {
         let selected_decoration = badge
             .and_then(|badge| badge.decoration)
             .map(|decoration| decoration.name);
+        let suggestable = self.can_suggest();
         self.render_note_row()
             .child(
                 div()
+                    .key_context("CommentEditor")
+                    .on_action(cx.listener(|view, _: &SuggestChange, window, cx| {
+                        view.insert_suggestion(window, cx)
+                    }))
                     .max_w(px(NOTE_WIDTH))
                     .p_2()
                     .rounded_lg()
@@ -181,6 +189,21 @@ impl ReviewView {
                                         )
                                     })),
                             )
+                            .when(suggestable, |row| {
+                                row.child(
+                                    render_button(
+                                        "suggest-change",
+                                        ButtonSize::Small,
+                                        true,
+                                        palette,
+                                    )
+                                    .bg(transparent_black())
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.insert_suggestion(window, cx)
+                                    }))
+                                    .child("Suggest change"),
+                                )
+                            })
                             .child(
                                 render_button("close-editor", ButtonSize::Small, true, palette)
                                     .bg(transparent_black())
@@ -201,7 +224,11 @@ impl ReviewView {
                         div()
                             .text_size(px(11.))
                             .text_color(rgb(palette.text_faint))
-                            .child("⌘Enter to save · Esc to cancel"),
+                            .child(if suggestable {
+                                "⌘Enter to save · ⌘G to suggest · Esc to cancel"
+                            } else {
+                                "⌘Enter to save · Esc to cancel"
+                            }),
                     ),
             )
             .into_any_element()

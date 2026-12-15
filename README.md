@@ -89,7 +89,7 @@ All the details: [Usage](docs/usage.md).
 
 - **Syntax highlighting and image previews.** Changed files are highlighted in the background; images get a Before/After preview. → [Highlighting and previews](docs/usage.md#syntax-highlighting-and-image-previews)
 
-- **Line comments as drafts.** Click the + next to a line number, or drag in the line-number margin over a range of lines, to comment; drafts are kept until you submit them, and restored when you relaunch the same review. → [Commenting](docs/usage.md#commenting)
+- **Line comments as drafts.** Click the + next to a line number, or drag in the line-number margin over a range of lines, to comment; drafts are kept until you submit them, and restored when you relaunch the same review. Suggest change (Cmd+G) proposes a replacement of the lines, GitHub style, shown as a diff. → [Commenting](docs/usage.md#commenting)
 
 - **Text selection and search.** Drag over code or double-click a word to select, Cmd+C copies; Cmd+F searches (the selection, if any) and Cmd+click searches the word under the mouse, with matches marked on the diff scrollbar and matching rows highlighted. Right-click a line to open it in your editor, comment it or search the word under the mouse. → [Commenting](docs/usage.md#commenting)
 

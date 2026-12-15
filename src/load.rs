@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::attention::Attention;
 use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{
-    DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, expand_tabs, find_file_index, parse_file,
+    DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, build_line, find_file_index, parse_file,
     split_diff,
 };
 
@@ -35,6 +35,7 @@ pub struct Refs {
 pub struct Thread {
     pub id: String,
     pub path: String,
+    pub start_line: Option<u32>,
     pub line: Option<u32>,
     pub side: Side,
     pub resolved: bool,
@@ -306,13 +307,7 @@ fn build_source_file(path: String, text: &str) -> FileDiff {
     let lines: Vec<DiffLine> = text
         .lines()
         .zip(1u32..)
-        .map(|(content, number)| DiffLine {
-            kind: LineKind::Context,
-            old: Some(number),
-            new: Some(number),
-            text: expand_tabs(content).into(),
-            changes: Vec::new(),
-        })
+        .map(|(content, number)| build_line(LineKind::Context, Some(number), Some(number), content))
         .collect();
     let count = lines.last().and_then(|line| line.new).unwrap_or(0);
     FileDiff {
@@ -514,6 +509,7 @@ mod tests {
                 Thread {
                     id: "PRRT_1".to_string(),
                     path: "src/a.rs".to_string(),
+                    start_line: None,
                     line: Some(1),
                     side: Side::Right,
                     resolved: false,
@@ -526,6 +522,7 @@ mod tests {
                 Thread {
                     id: "PRRT_2".to_string(),
                     path: "src/a.rs".to_string(),
+                    start_line: None,
                     line: None,
                     side: Side::Left,
                     resolved: true,

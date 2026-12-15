@@ -85,6 +85,7 @@ Exit 0, stdout = one JSON object:
 - `link`: no longer shown; still accepted and ignored, so older adapters keep working.
 - `viewer`: optional. The current user's login, shown as author of draft replies; absent → "You".
 - `threads[].line`: null → thread listed under its file in the panel, with no jump. `side`: `RIGHT` = new line number, `LEFT` = old line number.
+- `threads[].start_line`: optional. The first line of a multi-line thread, same side as `side`; absent for a single-line thread.
 - `threads[].comments[].created_at`: ISO 8601, shown as its date.
 - `threads[].id` is opaque to dinoculus.
 - `images`: optional. Absolute local files the adapter prepared; `old`/`new` null = the file did not exist on that side. A file listed here gets a preview under its header: Before/After side by side, or a single Added/Deleted pane. Text hunks (e.g. SVG) still show below it.
@@ -158,9 +159,10 @@ Run on Submit in the submit modal (without `--submit`, see one-shot in [Launch](
 
 - `event`: the selected event, or null when `mode.events` is empty.
 - `body`: the general review comment typed in the submit modal, trimmed, or null when empty.
-- `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. For a comment on a range of lines, `line`/`side` are its last line. `quote` = the line's text as shown (tabs expanded to four spaces, not collapsed); for a range, the lines' texts joined with `\n`. `body` raw.
+- `comments[].side`/`line`: RIGHT + new line for added/context lines, LEFT + old line for removed lines. For a comment on a range of lines, `line`/`side` are its last line. `quote` = the line's raw text (tabs kept, not expanded); for a range, the lines' texts joined with `\n`. `body` raw.
 - `comments[].start_side`/`start_line`: the first line of a range, same rules as `side`/`line` (a range may start on LEFT and end on RIGHT). Absent for a single-line comment.
 - `comments[].diff`: the `name` of the diff the comment is on. Present only when the load used `diffs`.
+- Suggested changes: a comment body (draft, reply or thread comment) may contain a ```` ```suggestion ```` fenced block holding the replacement of the commented lines, GitHub's native suggestion format. dinoculus inserts it from the comment editor (Suggest change, Cmd+G) and renders it as a diff of those lines; it is sent unchanged in `body`.
 - [Folder](#folder) load: comments have no `side`/`start_side`; `line`/`start_line` are the file's line numbers: `{ "path": "a.rs", "start_line": 3, "line": 4, "quote": "…", "body": "…" }`.
 - `replies`: thread replies typed in the thread cards (Cmd+Enter or Submit in a reply box saves a draft reply, shown under the thread with Edit/Delete).
 - `resolve`: ids (`threads[].id`) of unresolved threads the user marked with Resolve; the adapter resolves them.

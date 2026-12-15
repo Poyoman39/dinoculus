@@ -140,15 +140,15 @@ pub fn build_badge_markdown(badge: Badge) -> String {
     }
 }
 
-pub fn render_comment_body(body: &str, container: Div) -> Div {
+pub fn render_comment_body(body: &str, original: Option<String>, container: Div) -> Div {
     match parse_badge(body) {
         Some((badge, rest)) => container
             .flex()
             .flex_col()
             .gap_1()
             .child(render_badge(badge))
-            .child(Markdown::new(rest)),
-        None => container.child(Markdown::new(body)),
+            .child(Markdown::new(rest, original)),
+        None => container.child(Markdown::new(body, original)),
     }
 }
 
