@@ -28,11 +28,14 @@ impl ReviewView {
     }
 
     pub(super) fn find_row(&self, target: Row) -> Option<usize> {
-        let key = self.get_row_key(target);
-        let row = self
-            .rows
-            .partition_point(|row| self.get_row_key(*row) < key);
-        (self.rows.get(row) == Some(&target)).then_some(row)
+        find_sorted_row(&self.rows, target, |row| {
+            let (file, at, rank) = self.get_row_key(row);
+            (
+                self.file_ranks.get(file).copied().unwrap_or(usize::MAX),
+                at,
+                rank,
+            )
+        })
     }
 
     pub(super) fn get_owning_file(&self, row: Row) -> usize {
@@ -105,6 +108,25 @@ impl ReviewView {
     }
 }
 
+pub(super) fn build_file_ranks(rows: &[Row], file_count: usize) -> Vec<usize> {
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::File(file) => Some(*file),
+            _ => None,
+        })
+        .enumerate()
+        .fold(vec![usize::MAX; file_count], |mut ranks, (rank, file)| {
+            ranks[file] = rank;
+            ranks
+        })
+}
+
+fn find_sorted_row(rows: &[Row], target: Row, get_key: impl Fn(Row) -> RowKey) -> Option<usize> {
+    let key = get_key(target);
+    let row = rows.partition_point(|row| get_key(*row) < key);
+    (rows.get(row) == Some(&target)).then_some(row)
+}
+
 fn get_anchor_key(anchor: LineRef, rank: u8) -> RowKey {
     (anchor.file, Some((anchor.hunk, anchor.line)), rank)
 }
@@ -114,5 +136,40 @@ fn estimate_row_height(row: Row) -> f32 {
         Row::File(file) => get_header_top_padding(file) + FILE_HEADER_BODY_HEIGHT,
         Row::Line(_) | Row::Expanded(..) | Row::Hunk(..) | Row::Tail(_) => LINE_HEIGHT,
         _ => NOTE_ROW_HEIGHT,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_file_rows_in_attention_order() {
+        let line = |file| {
+            Row::Line(LineRef {
+                file,
+                hunk: 0,
+                line: 0,
+            })
+        };
+        let rows = [Row::File(2), line(2), Row::File(0), line(0), Row::File(1)];
+        let ranks = build_file_ranks(&rows, 4);
+        assert_eq!(ranks, vec![1, 2, 0, usize::MAX]);
+        let get_key = |row: Row| match row {
+            Row::File(file) => (ranks.get(file).copied().unwrap_or(usize::MAX), None, 0),
+            Row::Line(anchor) => {
+                let (file, at, rank) = get_anchor_key(anchor, 1);
+                (ranks[file], at, rank)
+            }
+            _ => unreachable!(),
+        };
+        let found: Vec<_> = (0..4)
+            .map(|file| find_sorted_row(&rows, Row::File(file), get_key))
+            .collect();
+        let expected: Vec<_> = (0..4)
+            .map(|file| rows.iter().position(|row| *row == Row::File(file)))
+            .collect();
+        assert_eq!(found, expected);
+        assert_eq!(found[3], None);
     }
 }

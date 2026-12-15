@@ -142,6 +142,7 @@ pub struct ReviewView {
     pub commands: Commands,
     pub review: Review,
     pub rows: Vec<Row>,
+    file_ranks: Vec<usize>,
     list_state: ListState,
     pub comments: BTreeMap<LineRef, Comment>,
     pub editor: Option<CommentEditor>,
@@ -282,6 +283,7 @@ impl ReviewView {
                 folder,
             },
             rows: Vec::new(),
+            file_ranks: Vec::new(),
             list_state: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
             comments: BTreeMap::new(),
             editor: None,
@@ -404,13 +406,17 @@ impl ReviewView {
         {
             self.save_editor(cx);
         }
-        let Some(header) = self.find_row(Row::File(file)) else {
-            return;
-        };
-        let body_end = self.find_next_header(header).unwrap_or(self.rows.len());
         let top = self.list_state.logical_scroll_top().item_ix;
+        let header_span = self.find_row(Row::File(file)).map(|header| {
+            (
+                header,
+                self.find_next_header(header).unwrap_or(self.rows.len()),
+            )
+        });
         self.sync_rows();
-        if (header + 1..body_end).contains(&top) {
+        if let Some((header, body_end)) = header_span
+            && (header + 1..body_end).contains(&top)
+        {
             self.list_state.scroll_to(ListOffset {
                 item_ix: header,
                 offset_in_item: px(0.),
@@ -600,6 +606,7 @@ impl ReviewView {
 
     fn replace_rows(&mut self, rows: Vec<Row>) {
         self.rows = rows;
+        self.file_ranks = row_model::build_file_ranks(&self.rows, self.review.files.len());
         self.row_tops = self.build_row_tops();
     }
 
