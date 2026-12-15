@@ -24,6 +24,7 @@ actions!(
         CopySelection,
         OpenSettings,
         CloseSettings,
+        SuggestChange,
     ]
 );
 
@@ -50,6 +51,7 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("cmd-c", CopySelection, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-,", OpenSettings, Some(BINDING_CONTEXT)),
         KeyBinding::new("escape", CloseSettings, Some(BINDING_CONTEXT)),
+        KeyBinding::new("cmd-g", SuggestChange, Some("CommentEditor > Input")),
     ]);
 }
 

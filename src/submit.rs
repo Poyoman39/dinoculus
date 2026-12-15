@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
 use crate::command::{TIMEOUT, run_shell};
-use crate::diff::{DiffLine, LineRef, Side, get_line_position};
+use crate::diff::{DiffLine, LineRef, Side, get_line_position, get_raw_text};
 use crate::drafts::{Drafts, write_drafts};
 use crate::review::comments::Comment;
 use crate::review::{ReviewView, create_comment_input, render_comment_input, slice_lines};
@@ -75,7 +75,7 @@ fn build_comment(comment: SentComment, folder: bool) -> Option<SubmittedComment>
     let quote = comment
         .lines
         .iter()
-        .map(|line| line.text.as_ref())
+        .map(get_raw_text)
         .collect::<Vec<&str>>()
         .join("\n");
     Some(SubmittedComment {
@@ -351,6 +351,7 @@ mod tests {
             old: None,
             new: Some(12),
             text: "    let x = 1;".into(),
+            raw: Some("\tlet x = 1;".into()),
             changes: Vec::new(),
         };
         let removed = DiffLine {
@@ -358,6 +359,7 @@ mod tests {
             old: Some(40),
             new: None,
             text: "fn legacy() {}".into(),
+            raw: None,
             changes: Vec::new(),
         };
         let range = [
@@ -366,6 +368,7 @@ mod tests {
                 old: Some(7),
                 new: None,
                 text: "old();".into(),
+                raw: None,
                 changes: Vec::new(),
             },
             DiffLine {
@@ -373,6 +376,7 @@ mod tests {
                 old: None,
                 new: Some(7),
                 text: "new();".into(),
+                raw: None,
                 changes: Vec::new(),
             },
             DiffLine {
@@ -380,6 +384,7 @@ mod tests {
                 old: Some(8),
                 new: Some(8),
                 text: "end();".into(),
+                raw: None,
                 changes: Vec::new(),
             },
         ];
@@ -419,7 +424,7 @@ mod tests {
                 "event": "REQUEST_CHANGES",
                 "body": "Looks good overall",
                 "comments": [
-                    { "path": "src/a.rs", "line": 12, "side": "RIGHT", "quote": "    let x = 1;", "body": "use a\nconst" },
+                    { "path": "src/a.rs", "line": 12, "side": "RIGHT", "quote": "\tlet x = 1;", "body": "use a\nconst" },
                     { "path": "src/b.rs", "line": 40, "side": "LEFT", "quote": "fn legacy() {}", "body": "Keep it" },
                     { "diff": "PR", "path": "src/c.rs", "start_line": 7, "start_side": "LEFT", "line": 8, "side": "RIGHT", "quote": "old();\nnew();\nend();", "body": "Merge these" },
                 ],

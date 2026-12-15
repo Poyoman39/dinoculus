@@ -24,7 +24,25 @@ pub struct DiffLine {
     pub old: Option<u32>,
     pub new: Option<u32>,
     pub text: SharedString,
+    pub raw: Option<SharedString>,
     pub changes: Vec<Range<usize>>,
+}
+
+const TAB: &str = "    ";
+
+pub fn build_line(kind: LineKind, old: Option<u32>, new: Option<u32>, content: &str) -> DiffLine {
+    DiffLine {
+        kind,
+        old,
+        new,
+        text: expand_tabs(content).into(),
+        raw: content.contains('\t').then(|| content.to_string().into()),
+        changes: Vec::new(),
+    }
+}
+
+pub fn get_raw_text(line: &DiffLine) -> &str {
+    line.raw.as_ref().unwrap_or(&line.text)
 }
 
 pub fn get_line_position(line: &DiffLine) -> (Side, Option<u32>) {
@@ -99,7 +117,11 @@ pub fn find_old_line(hunks: &[Hunk], gap: usize, line: u32) -> Option<u32> {
 }
 
 pub fn expand_tabs(text: &str) -> String {
-    text.replace('\t', "    ")
+    text.replace('\t', TAB)
+}
+
+pub fn expand_offset(text: &str, offset: usize) -> usize {
+    offset + (TAB.len() - 1) * text[..offset].matches('\t').count()
 }
 
 pub fn parse_file(chunk: &str) -> FileDiff {
@@ -167,13 +189,12 @@ fn parse_hunk(text: &str) -> Hunk {
         .scan(
             (old_range.start, new_range.start),
             |(old, new), (kind, content)| {
-                let line = DiffLine {
+                let line = build_line(
                     kind,
-                    old: (kind != LineKind::Added).then_some(*old),
-                    new: (kind != LineKind::Removed).then_some(*new),
-                    text: expand_tabs(content).into(),
-                    changes: Vec::new(),
-                };
+                    (kind != LineKind::Added).then_some(*old),
+                    (kind != LineKind::Removed).then_some(*new),
+                    content,
+                );
                 *old += u32::from(kind != LineKind::Added);
                 *new += u32::from(kind != LineKind::Removed);
                 Some(line)
@@ -223,11 +244,19 @@ fn find_partner(lines: &[DiffLine], index: usize) -> Option<usize> {
 }
 
 fn find_changes(line: &DiffLine, partner: &DiffLine) -> Vec<Range<usize>> {
-    let (old, new, own, other) = match line.kind {
-        LineKind::Removed => (line, partner, ChangeTag::Delete, ChangeTag::Insert),
-        _ => (partner, line, ChangeTag::Insert, ChangeTag::Delete),
+    let (old, new, side) = match line.kind {
+        LineKind::Removed => (line, partner, Side::Left),
+        _ => (partner, line, Side::Right),
     };
-    let diff = TextDiff::configure().diff_unicode_words(old.text.as_ref(), new.text.as_ref());
+    find_word_changes(&old.text, &new.text, side)
+}
+
+pub fn find_word_changes(old: &str, new: &str, side: Side) -> Vec<Range<usize>> {
+    let (own, other) = match side {
+        Side::Left => (ChangeTag::Delete, ChangeTag::Insert),
+        Side::Right => (ChangeTag::Insert, ChangeTag::Delete),
+    };
+    let diff = TextDiff::configure().diff_unicode_words(old, new);
     diff.iter_all_changes()
         .filter(|change| change.tag() != other)
         .scan(0, |position, change| {
@@ -306,6 +335,7 @@ mod tests {
             old,
             new,
             text: text.to_string().into(),
+            raw: None,
             changes: Vec::new(),
         }
     }
@@ -350,7 +380,10 @@ eleven\n";
             file.hunks[1].lines,
             vec![
                 line(LineKind::Context, Some(10), Some(10), "ten"),
-                line(LineKind::Added, None, Some(11), "    added"),
+                DiffLine {
+                    raw: Some("\tadded".into()),
+                    ..line(LineKind::Added, None, Some(11), "    added")
+                },
                 line(LineKind::Context, Some(11), Some(12), "eleven"),
             ]
         );

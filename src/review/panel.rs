@@ -185,6 +185,7 @@ impl ReviewView {
             })
             .child(render_comment_body(
                 body,
+                self.get_draft_original(anchor),
                 div().text_color(rgb(palette.text)),
             ))
             .child(render_comment_actions(anchor, palette, cx))
@@ -278,7 +279,12 @@ impl ReviewView {
                     })
                     .children(placed.thread.comments.iter().enumerate().map(
                         |(position, comment)| {
-                            render_thread_message(comment, palette).when(position > 0, |reply| {
+                            render_thread_message(
+                                comment,
+                                placed.get_original(&comment.body),
+                                palette,
+                            )
+                            .when(position > 0, |reply| {
                                 reply.px_2().py_1p5().rounded_md().bg(rgb(palette.inset))
                             })
                         },
@@ -371,7 +377,7 @@ impl ReviewView {
                 "Draft".into(),
                 palette,
             ))
-            .child(render_comment_body(body, div()))
+            .child(render_comment_body(body, placed.get_original(body), div()))
             .child(
                 div()
                     .flex()
@@ -533,7 +539,11 @@ fn render_location(location: String, palette: &Palette) -> impl IntoElement {
         .child(location)
 }
 
-fn render_thread_message(comment: &ThreadComment, palette: &Palette) -> Div {
+fn render_thread_message(
+    comment: &ThreadComment,
+    original: Option<String>,
+    palette: &Palette,
+) -> Div {
     div()
         .flex()
         .flex_col()
@@ -548,7 +558,7 @@ fn render_thread_message(comment: &ThreadComment, palette: &Palette) -> Div {
                 .into(),
             palette,
         ))
-        .child(render_comment_body(&comment.body, div()))
+        .child(render_comment_body(&comment.body, original, div()))
 }
 
 fn render_message_header(author: SharedString, detail: SharedString, palette: &Palette) -> Div {
