@@ -24,14 +24,18 @@ enum Receipt {
 }
 
 enum Outcome {
-    UpToDate { latest: Option<Version> },
+    UpToDate {
+        latest: Option<Version>,
+    },
     Updated {
         from: Version,
         to: Version,
         name: Option<String>,
     },
     NoReceipt,
-    OtherReceipt { prefix: String },
+    OtherReceipt {
+        prefix: String,
+    },
     Homebrew,
 }
 
