@@ -73,7 +73,7 @@ struct Cli {
     submit: Option<String>,
     #[arg(
         long,
-        help = "Print the submission JSON to stdout instead of running --submit"
+        help = "Print the submission JSON to stdout; with --submit, choose at submit time"
     )]
     stdout: bool,
     #[arg(help = "Unified diff or load JSON file, or a folder to review")]
@@ -109,11 +109,16 @@ fn main() -> ExitCode {
         Some(Command::GitDiff) => print_git_diff_load(),
         Some(Command::Folder { dir }) => folder::print_folder_load(&dir),
         Some(Command::Trust) => settings::run_trust(),
-        None => open_review(cli.load, cli.submit.filter(|_| !cli.stdout), cli.file),
+        None => open_review(cli.load, cli.submit, cli.stdout, cli.file),
     }
 }
 
-fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBuf>) -> ExitCode {
+fn open_review(
+    load: Option<String>,
+    submit: Option<String>,
+    stdout: bool,
+    file: Option<PathBuf>,
+) -> ExitCode {
     let source = load
         .map(Source::Command)
         .or_else(|| file.map(get_file_source))
@@ -136,7 +141,7 @@ fn open_review(load: Option<String>, submit: Option<String>, file: Option<PathBu
     let failed_flag = failed.clone();
     Application::new()
         .with_assets(file_icons::Assets)
-        .run(move |cx| open_review_window(source, submit, failed_flag, cx));
+        .run(move |cx| open_review_window(source, submit, stdout, failed_flag, cx));
     if failed.get() {
         ExitCode::FAILURE
     } else {
@@ -234,6 +239,7 @@ fn print_git_diff_load() -> ExitCode {
 fn open_review_window(
     source: Source,
     submit: Option<String>,
+    stdout: bool,
     failed: Rc<Cell<bool>>,
     cx: &mut App,
 ) {
@@ -274,7 +280,7 @@ fn open_review_window(
     }) {
         Ok(handle) => {
             cx.activate(true);
-            start_load(source, submit, failed, progress, handle, cx);
+            start_load(source, submit, stdout, failed, progress, handle, cx);
         }
         Err(error) => {
             eprintln!("dinoculus: cannot open window: {error}");
@@ -286,6 +292,7 @@ fn open_review_window(
 fn start_load(
     source: Source,
     submit: Option<String>,
+    stdout: bool,
     failed: Rc<Cell<bool>>,
     progress: Arc<LoadProgress>,
     handle: WindowHandle<LoadingView>,
@@ -301,7 +308,16 @@ fn start_load(
                 Ok((load, loaded)) => {
                     window.replace_root(cx, |window, cx| {
                         let view = cx.new(|cx| {
-                            ReviewView::new(Commands { load, submit }, loaded, window, cx)
+                            ReviewView::new(
+                                Commands {
+                                    load,
+                                    submit,
+                                    stdout,
+                                },
+                                loaded,
+                                window,
+                                cx,
+                            )
                         });
                         Root::new(view, window, cx)
                     });

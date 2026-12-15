@@ -23,6 +23,23 @@ pub struct Mode {
     pub submit_label: String,
     #[serde(default)]
     pub events: Vec<String>,
+    #[serde(default)]
+    pub outputs: Outputs,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub struct Outputs {
+    pub stdout: String,
+    pub submit: String,
+}
+
+impl Default for Outputs {
+    fn default() -> Self {
+        Self {
+            stdout: "stdout".to_string(),
+            submit: "submit".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Deserialize)]
@@ -385,6 +402,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parses_mode_outputs_with_defaults() {
+        let outputs: Vec<Outputs> = [
+            "",
+            r#", "outputs": { "stdout": "omp", "submit": "GitHub" }"#,
+        ]
+        .iter()
+        .map(|outputs| {
+            let text = format!(
+                r#"{{"title": "t", "mode": {{ "label": "l", "accent": "violet", "empty_hint": "h", "submit_label": "s", "events": []{outputs} }}, "refs": {{ "head": "h", "base": "b" }}, "diff": ""}}"#
+            );
+            parse_load_output(&text, &|_| {})
+                .expect("load output did not parse")
+                .mode
+                .outputs
+        })
+        .collect();
+        assert_eq!(
+            outputs,
+            vec![
+                Outputs::default(),
+                Outputs {
+                    stdout: "omp".to_string(),
+                    submit: "GitHub".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn checks_load_format_version() {
         let body = r#""title": "t", "mode": { "label": "l", "accent": "violet", "empty_hint": "h", "submit_label": "s", "events": [] }, "refs": { "head": "h", "base": "b" }, "diff": """#;
         let results: Vec<Result<(), String>> = [
@@ -482,6 +528,7 @@ mod tests {
                         .to_string(),
                 submit_label: "Submit review".to_string(),
                 events: vec!["COMMENT".to_string(), "REQUEST_CHANGES".to_string()],
+                outputs: Outputs::default(),
             }
         );
         assert_eq!(

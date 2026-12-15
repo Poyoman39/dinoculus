@@ -13,7 +13,7 @@
 
 <p align="center"><a href="assets/dinoculus.mp4"><img src="assets/dinoculus.webp" width="100%" alt="dinoculus in agent mode: a click in the file tree jumps to src/review.rs, the + next to a line number opens the comment editor, a question badge and a comment are saved as a card in the side panel, a praise comment is added on src/rows.rs, then the submit button sends both comments"></a></p>
 
-dinoculus is a pure viewer, built with [GPUI](https://gpui.rs), the UI framework of Zed: it shows a diff in a GitHub-style view (dark or light, following macOS) and collects review comments. It knows nothing of GitHub or rexomp. An adapter gives it two shell commands: one that loads the review, one that receives the comments (see [Adapter contract](docs/adapter-contract.md)). [rexomp](https://github.com/Poyoman39/rexomp) is that adapter. Run with no arguments inside a git repository, it shows the uncommitted changes. Without `--submit` (or with `--stdout`), the "Print to stdout" button prints the comments as JSON on stdout and quits:
+dinoculus is a pure viewer, built with [GPUI](https://gpui.rs), the UI framework of Zed: it shows a diff in a GitHub-style view (dark or light, following macOS) and collects review comments. It knows nothing of GitHub or rexomp. An adapter gives it two shell commands: one that loads the review, one that receives the comments (see [Adapter contract](docs/adapter-contract.md)). [rexomp](https://github.com/Poyoman39/rexomp) is that adapter. Run with no arguments inside a git repository, it shows the uncommitted changes. Without `--submit`, the "Print to stdout" button prints the comments as JSON on stdout and quits:
 
 ```sh
 feedback=$(dinoculus)      # uncommitted changes of the current repository
@@ -101,7 +101,7 @@ All the details: [Usage](docs/usage.md).
 
 - **Refresh keeps your drafts.** Drafts stay on their lines; one whose line left the diff is dropped with a notice. → [Refresh](docs/usage.md#refresh)
 
-- **Submit names its destination.** The submit button names its destination (e.g. "Send to GitHub"), or "Print to stdout" with `--stdout` or without `--submit`; after a successful submit dinoculus quits, a failed one keeps the window open with the error. → [Adapter contract](docs/adapter-contract.md)
+- **Submit names its destination.** The submit button names its destination (e.g. "Send to GitHub"), or "Print to stdout" without `--submit`; with both `--submit` and `--stdout` the submit modal lets you pick stdout, the submit command, or both; after a successful submit dinoculus quits, a failed one keeps the window open with the error. → [Adapter contract](docs/adapter-contract.md)
 
 - **Settings without restart.** Cmd+, (or dinoculus > Settings…, or the Settings pill) edits the editor command, attention command and auto-run, saved to your user config. → [Settings](docs/usage.md#settings)
 
