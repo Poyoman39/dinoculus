@@ -19,7 +19,7 @@ Commands run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, o
 With a load command, drafts and the viewed state of files are cached in the system temp directory, keyed on the cwd and the load command, and restored on the next launch of the same review. With [named diffs](#named-diffs), line drafts are cached per diff name.
 
 - `--load` + `--submit`: Send feedback runs `--submit`; dinoculus exits 0 once it succeeds, and the window stays open on failure.
-- `--stdout`: `--submit` is ignored (never run) and Send feedback is one-shot. Without `--submit`, `--stdout` changes nothing.
+- `--stdout`: with `--submit`, the submit modal shows a 3-segment output toggle: "<stdout> + <submit>" (default), "<stdout>", "<submit>" (labels from [`mode.outputs`](#load)). When the choice includes submit, the `--submit` command runs first; only on its success (or when submit is not chosen) the submission JSON is printed on stdout as in one-shot, then dinoculus quits. A failed submit prints nothing and keeps the window open with the error. Without `--submit`, `--stdout` changes nothing.
 - `--load` alone: one-shot (see below).
 - `--submit` without `--load`, or `<file>` with `--load` → usage on stderr, exit 2.
 - No arguments, stdin a TTY or empty, inside a git working tree: the load command is `'<dinoculus exe>' git-diff`, one-shot. Outside a repo → usage on stderr, exit 2.
@@ -28,7 +28,7 @@ With a load command, drafts and the viewed state of files are cached in the syst
 
 Raw input whose first non-whitespace character is `{` is a load JSON (same contract as `--load` stdout). Otherwise it is a unified diff, wrapped with the `git-diff` defaults (mode "Local changes", violet, refs head "working tree" base "HEAD") and title = the file name, or `stdin`. Raw input has no load command: no Refresh button.
 
-One-shot (no `--submit`, or `--stdout`): Send feedback prints the submission JSON (same shape as `--submit` stdin) as one line on stdout, then dinoculus exits 0, so `feedback=$(dinoculus)` returns it. Closing the window without sending exits with no output.
+One-shot (no `--submit`, or `--stdout` with the "<stdout>" output chosen): Send feedback prints the submission JSON (same shape as `--submit` stdin) as one line on stdout, then dinoculus exits 0, so `feedback=$(dinoculus)` returns it. Closing the window without sending exits with no output.
 
 Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus folder <dir>` prints the [folder](#folder) load JSON of `<dir>`; `dinoculus update [--background]` updates dinoculus; `dinoculus trust` trusts the cwd repo's `.dinoculus/config.toml` (see usage).
 
@@ -81,6 +81,7 @@ Exit 0, stdout = one JSON object:
 - `title`: window title is `dinoculus — <title>`; also shown in the top strip after the mode pill.
 - `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
 - `mode.events`: empty → no event choice; else the event pills shown in the submit modal, first one selected by default. GitHub mode sends `["COMMENT", "REQUEST_CHANGES"]`; pill labels: `COMMENT` → "Comment", `APPROVE` → "Approve", `REQUEST_CHANGES` → "Request changes", other values shown as-is.
+- `mode.outputs`: optional, `{ "stdout": "omp", "submit": "GitHub" }`. Labels of the output toggle shown with `--stdout` and `--submit` together; absent → "stdout" and "submit".
 - `mode.submit_label`: the submit button reads `<submit_label>` when the `--submit` command will run, otherwise (one-shot) "Print to stdout", with a count badge N = drafts + draft replies + threads marked to resolve. It opens a modal titled with the same label, with an optional general comment, the event choice, Cancel and Submit. Cancel (or a click outside) closes it without sending. Name the destination in `submit_label` (e.g. "Send to GitHub").
 - `link`: no longer shown; still accepted and ignored, so older adapters keep working.
 - `viewer`: optional. The current user's login, shown as author of draft replies; absent → "You".

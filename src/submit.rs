@@ -90,10 +90,47 @@ fn build_comment(comment: SentComment, folder: bool) -> Option<SubmittedComment>
     })
 }
 
+struct OutputChoice {
+    stdout: bool,
+    submit: bool,
+}
+
+const OUTPUT_CHOICES: [OutputChoice; 3] = [
+    OutputChoice {
+        stdout: true,
+        submit: true,
+    },
+    OutputChoice {
+        stdout: true,
+        submit: false,
+    },
+    OutputChoice {
+        stdout: false,
+        submit: true,
+    },
+];
+
 impl ReviewView {
     pub fn choose_event(&mut self, event: usize, cx: &mut Context<Self>) {
         self.selected_event = event;
         cx.notify();
+    }
+
+    fn choose_output(&mut self, output: usize, cx: &mut Context<Self>) {
+        self.selected_output = output;
+        cx.notify();
+    }
+
+    fn find_output_choice(&self) -> Option<&OutputChoice> {
+        (self.commands.submit.is_some() && self.commands.stdout)
+            .then(|| &OUTPUT_CHOICES[self.selected_output])
+    }
+
+    fn find_submit_command(&self) -> Option<String> {
+        self.commands
+            .submit
+            .clone()
+            .filter(|_| self.find_output_choice().is_none_or(|choice| choice.submit))
     }
 
     pub fn open_submit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -167,7 +204,7 @@ impl ReviewView {
             .collect();
         let sent_replies = self.replies.clone();
         let sent_resolves = self.resolves.clone();
-        let Some(command) = self.commands.submit.clone() else {
+        let Some(command) = self.find_submit_command() else {
             println!("{payload}");
             stdout().flush().ok();
             if let Some(path) = self.drafts_path.as_deref() {
@@ -176,6 +213,10 @@ impl ReviewView {
             cx.quit();
             return;
         };
+        let echoed = self
+            .find_output_choice()
+            .filter(|choice| choice.stdout)
+            .map(|_| payload.clone());
         self.sending = true;
         self.save_drafts(cx);
         self.error = None;
@@ -185,7 +226,14 @@ impl ReviewView {
                 .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
                 .await;
             view.update(cx, |view, cx| {
-                view.finish_submit(result, sent_comments, sent_replies, sent_resolves, cx)
+                view.finish_submit(
+                    result,
+                    echoed,
+                    sent_comments,
+                    sent_replies,
+                    sent_resolves,
+                    cx,
+                )
             })
             .ok();
         })
@@ -196,6 +244,7 @@ impl ReviewView {
     fn finish_submit(
         &mut self,
         result: Result<String, String>,
+        echoed: Option<String>,
         sent_comments: Vec<BTreeMap<LineRef, Comment>>,
         sent_replies: BTreeMap<String, String>,
         sent_resolves: BTreeSet<String>,
@@ -204,6 +253,10 @@ impl ReviewView {
         self.sending = false;
         match result {
             Ok(_) => {
+                if let Some(payload) = echoed {
+                    println!("{payload}");
+                    stdout().flush().ok();
+                }
                 self.drop_sent_comments(&sent_comments);
                 self.replies
                     .retain(|thread, body| sent_replies.get(thread) != Some(body));
@@ -219,7 +272,7 @@ impl ReviewView {
     }
 
     pub fn get_submit_label(&self) -> String {
-        self.commands.submit.as_ref().map_or_else(
+        self.find_submit_command().map_or_else(
             || "Print to stdout".to_string(),
             |_| self.review.mode.submit_label.clone(),
         )
@@ -243,6 +296,28 @@ impl ReviewView {
                 on_click: Box::new(cx.listener(move |view, _, _, cx| view.choose_event(index, cx))),
             })
             .collect();
+        let outputs = &self.review.mode.outputs;
+        let output_labels = [
+            format!("{} + {}", outputs.stdout, outputs.submit),
+            outputs.stdout.clone(),
+            outputs.submit.clone(),
+        ];
+        let output_segments: Vec<Segment> = self
+            .find_output_choice()
+            .map(|_| {
+                output_labels
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, label)| Segment {
+                        label: label.into(),
+                        selected: index == self.selected_output,
+                        on_click: Box::new(
+                            cx.listener(move |view, _, _, cx| view.choose_output(index, cx)),
+                        ),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Some(
             div()
                 .id("submit-modal")
@@ -287,6 +362,9 @@ impl ReviewView {
                         )
                         .when(!segments.is_empty(), |card| {
                             card.child(render_segmented("event", segments, palette))
+                        })
+                        .when(!output_segments.is_empty(), |card| {
+                            card.child(render_segmented("output", output_segments, palette))
                         })
                         .children(self.error.clone().map(|text| {
                             div()

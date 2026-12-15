@@ -85,6 +85,7 @@ struct CardResize {
 pub struct Commands {
     pub load: Option<String>,
     pub submit: Option<String>,
+    pub stdout: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -165,6 +166,7 @@ pub struct ReviewView {
     pub attention_hovered: Option<usize>,
     pub attention_started: Option<Instant>,
     pub selected_event: usize,
+    pub selected_output: usize,
     pub error: Option<SharedString>,
     pub threads: Vec<PlacedThread>,
     pub replies: BTreeMap<String, String>,
@@ -303,6 +305,7 @@ impl ReviewView {
             loading: false,
             attention_started: None,
             selected_event: 0,
+            selected_output: 0,
             error: None,
             threads: Vec::new(),
             replies: shared.replies,
