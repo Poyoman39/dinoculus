@@ -25,7 +25,11 @@ enum Receipt {
 
 enum Outcome {
     UpToDate { latest: Option<Version> },
-    Updated { from: Version, to: Version },
+    Updated {
+        from: Version,
+        to: Version,
+        name: Option<String>,
+    },
     NoReceipt,
     OtherReceipt { prefix: String },
     Homebrew,
@@ -39,8 +43,11 @@ pub fn run_foreground() -> ExitCode {
             println!("dinoculus {running} is up to date.");
             ExitCode::SUCCESS
         }
-        Ok(Outcome::Updated { from, to }) => {
-            println!("Updated {from} → {to}. The new version runs from the next launch.");
+        Ok(Outcome::Updated { from, to, name }) => {
+            println!(
+                "Updated {from} → {}. The new version runs from the next launch.",
+                to_target_label(&to, name.as_deref())
+            );
             ExitCode::SUCCESS
         }
         Ok(Outcome::NoReceipt) => print_reinstall(
@@ -93,8 +100,11 @@ pub fn run_background() -> ExitCode {
             "{running} is up to date (latest: {})",
             latest.map_or_else(|| "none".to_owned(), |version| version.to_string())
         ),
-        Ok(Outcome::Updated { from, to }) => {
-            format!("updated {from} → {to}; it runs from the next launch")
+        Ok(Outcome::Updated { from, to, name }) => {
+            format!(
+                "updated {from} → {}; it runs from the next launch",
+                to_target_label(&to, name.as_deref())
+            )
         }
         Ok(Outcome::NoReceipt) => "no install receipt: not updating".to_owned(),
         Ok(Outcome::OtherReceipt { prefix }) => {
@@ -257,7 +267,31 @@ fn run_update(
     Ok(Outcome::Updated {
         from: running.clone(),
         to,
+        name: get_installed_name(),
     })
+}
+
+fn get_installed_name() -> Option<String> {
+    Command::new(env::current_exe().ok()?)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|stdout| to_release_name(stdout.trim()))
+}
+
+fn to_release_name(version_line: &str) -> Option<String> {
+    version_line
+        .strip_suffix(')')
+        .and_then(|head| head.rsplit_once(" ("))
+        .map(|(_, name)| name)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+fn to_target_label(to: &Version, name: Option<&str>) -> String {
+    name.map_or_else(|| to.to_string(), |name| format!("{to} “{name}”"))
 }
 
 fn print_reinstall(reason: &str, running: &Version) -> ExitCode {
@@ -289,6 +323,15 @@ mod tests {
             get_newer(&running, Some(to_version("1.2.1"))),
             Some(to_version("1.2.1"))
         );
+    }
+
+    #[test]
+    fn reads_release_name_from_version_line() {
+        assert_eq!(
+            to_release_name("dinoculus 0.14.0 (Unblinking Iguanodon)"),
+            Some("Unblinking Iguanodon".to_owned())
+        );
+        assert_eq!(to_release_name("dinoculus 0.8.1"), None);
     }
 
     #[test]
