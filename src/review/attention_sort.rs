@@ -166,6 +166,8 @@ impl ReviewView {
         div()
             .id("sort-button")
             .flex_none()
+            .m_1()
+            .ml_2()
             .p_1()
             .rounded_md()
             .cursor_pointer()
@@ -202,6 +204,8 @@ impl ReviewView {
     fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity();
         Button::new("sort-button")
+            .m_1()
+            .ml_2()
             .ghost()
             .small()
             .icon(Icon::empty().path(SORT_ICON))
