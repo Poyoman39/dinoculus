@@ -895,6 +895,7 @@ pub fn render_comment_input(
     cx: &mut Context<ReviewView>,
 ) -> Div {
     div()
+        .occlude()
         .capture_action(cx.listener(move |view, action: &Enter, window, cx| {
             if action.secondary {
                 cx.stop_propagation();
