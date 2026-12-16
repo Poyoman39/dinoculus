@@ -92,13 +92,13 @@ dinoculus reads two TOML files, merged key by key; a higher layer wins:
 1. environment variables: `DINOCULUS_EDITOR`, `DINOCULUS_ATTENTION`, `DINOCULUS_ATTENTION_AUTO=1`
 2. user file: `$XDG_CONFIG_HOME/dinoculus/config.toml`, else `~/.config/dinoculus/config.toml`
 3. repo file: `<repo root>/.dinoculus/config.toml` (only inside a git repo)
-4. defaults: editor `zed`, no attention command, `auto = false`
+4. defaults: editor `zed`, the lean attention command of the first of `omp` or `claude` found on PATH (none if neither is), `auto = false`
 
 ```toml
 [editor]
 command = "zed"
 [attention]
-command = 'omp -p --no-session "$(cat)"'
+command = 'omp -p --no-session --no-tools --no-skills --no-rules --no-context-files --no-extensions --no-lsp --no-title --thinking off'
 auto = false
 ```
 

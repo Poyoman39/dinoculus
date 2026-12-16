@@ -7,12 +7,10 @@ use gpui_component::input::InputState;
 use crate::button::{Segment, render_segmented, render_small_button};
 use crate::review::{ReviewView, render_comment_input};
 use crate::settings::{
-    ATTENTION_AUTO_ENV, ATTENTION_ENV, DEFAULT_EDITOR, EDITOR_ENV, get_settings, load_settings,
-    read_env, write_user_settings,
+    ATTENTION_AUTO_ENV, ATTENTION_ENV, DEFAULT_EDITOR, EDITOR_ENV, OMP_ATTENTION_COMMAND,
+    get_settings, load_settings, read_env, write_user_settings,
 };
 use crate::theme::{self, Palette};
-
-const ATTENTION_PLACEHOLDER: &str = "omp -p --no-session \"$(cat)\"";
 
 pub(super) struct SettingsModal {
     editor: Entity<InputState>,
@@ -26,7 +24,9 @@ impl ReviewView {
         let settings = get_settings();
         let editor = create_settings_input(DEFAULT_EDITOR, &settings.editor, window, cx);
         let attention_command = create_settings_input(
-            ATTENTION_PLACEHOLDER,
+            settings
+                .default_attention_command
+                .unwrap_or(OMP_ATTENTION_COMMAND),
             settings.attention_command.as_deref().unwrap_or_default(),
             window,
             cx,

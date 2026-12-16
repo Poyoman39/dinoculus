@@ -64,9 +64,11 @@ Set it up in the Settings modal (Cmd+,) or a config file:
 
 ```toml
 [attention]
-command = 'claude -p "$(cat)"'
+command = 'claude -p --no-session-persistence --tools "" --strict-mcp-config --disable-slash-commands --effort low'
 auto = true
 ```
+
+With no attention command configured, dinoculus uses omp's or Claude Code's lean command when found on PATH.
 
 → [Settings](docs/usage.md#settings), details in [Usage](docs/usage.md).
 

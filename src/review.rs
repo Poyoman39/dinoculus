@@ -783,8 +783,10 @@ impl ReviewView {
         self.loading = false;
         match result {
             Ok(loaded) => {
-                self.apply_review(loaded, window, cx);
-                if get_settings().attention_auto {
+                let same_diff = self.apply_review(loaded, window, cx);
+                if get_settings().attention_auto
+                    && (!same_diff || !self.attention_scores.analyzed)
+                {
                     self.start_attention(cx);
                 }
             }
@@ -793,7 +795,12 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn apply_review(&mut self, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_review(
+        &mut self,
+        loaded: Loaded,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.save_editor(cx);
         let Loaded {
             title,
@@ -851,6 +858,7 @@ impl ReviewView {
         }
         self.save_viewed();
         self.save_drafts(cx);
+        same_diff
     }
 }
 

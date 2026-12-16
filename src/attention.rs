@@ -37,6 +37,7 @@ pub struct FlaggedLine {
 pub struct AttentionScores {
     pub hunks: HashMap<(usize, usize), HunkScore>,
     pub lines: BTreeMap<LineRef, SharedString>,
+    pub analyzed: bool,
 }
 
 impl AttentionScores {
@@ -49,6 +50,8 @@ impl AttentionScores {
 struct AttentionOutput {
     attention: Vec<Attention>,
 }
+
+const MEDIUM_SCORE: f32 = 0.4;
 
 const PROMPT: &str = "You help a human review a code diff. Score each hunk below from 0 to 1 by how much of a human reviewer's attention it deserves: 1 = risky or subtle, read it carefully; 0 = trivial or mechanical.
 Reply with raw JSON only: no markdown code fence, no prose, nothing else, in exactly this format:
@@ -67,7 +70,7 @@ impl AttentionLevel {
     fn from_score(score: f32) -> Option<Self> {
         if score >= 0.7 {
             Some(Self::High)
-        } else if score >= 0.4 {
+        } else if score >= MEDIUM_SCORE {
             Some(Self::Medium)
         } else {
             None
@@ -134,6 +137,7 @@ pub fn build_attention_scores(files: &[FileDiff], attention: &[Attention]) -> At
                 })
             })
             .collect(),
+        analyzed: !attention.is_empty(),
     }
 }
 
@@ -180,7 +184,22 @@ fn build_attention_prompt(files: &[FileDiff]) -> String {
                 .map(move |(index, hunk)| format_hunk(&file.path, index, hunk))
         })
         .collect();
-    format!("{PROMPT}{hunks}")
+    format!(
+        "{PROMPT}List only hunks scoring {MEDIUM_SCORE} or more and omit the others; an empty `attention` list is fine. Still list a hunk scoring below {MEDIUM_SCORE} when it has `lines`: flagged lines show whatever the hunk score.\n{hunks}"
+    )
+}
+
+fn find_analyzed_diff<'a>(
+    diffs: impl IntoIterator<Item = (Option<&'a str>, &'a [FileDiff])>,
+    diff_name: Option<&str>,
+    files: &[FileDiff],
+) -> Option<usize> {
+    diffs
+        .into_iter()
+        .enumerate()
+        .find(|(_, (name, _))| *name == diff_name)
+        .filter(|(_, (_, diff_files))| *diff_files == files)
+        .map(|(index, _)| index)
 }
 
 fn format_hunk(path: &str, index: usize, hunk: &Hunk) -> String {
@@ -210,7 +229,7 @@ impl ReviewView {
         if self.attention_scores.is_empty() {
             return Vec::new();
         }
-        let AttentionScores { hunks, lines } = &self.attention_scores;
+        let AttentionScores { hunks, lines, .. } = &self.attention_scores;
         let total = self.rows.len().max(1) as f32;
         let scored: Vec<(usize, (usize, usize), AttentionLevel)> = self
             .rows
@@ -249,19 +268,20 @@ impl ReviewView {
         if self.review.folder || self.attention_started.is_some() {
             return;
         }
-        let Some(command) = get_settings().attention_command.clone() else {
+        let Some(command) = get_settings().get_attention_command().map(str::to_string) else {
             return;
         };
         self.attention_started = Some(Instant::now());
         self.error = None;
         let files = self.review.files.clone();
+        let run_files = files.clone();
         let diff_name = self.get_active_name().map(str::to_string);
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { run_attention(&command, &files) })
+                .spawn(async move { run_attention(&command, &run_files) })
                 .await;
-            view.update(cx, |view, cx| view.finish_attention(diff_name, result, cx))
+            view.update(cx, |view, cx| view.finish_attention(diff_name, &files, result, cx))
                 .ok();
         })
         .detach();
@@ -271,17 +291,32 @@ impl ReviewView {
     fn finish_attention(
         &mut self,
         diff_name: Option<String>,
+        files: &[FileDiff],
         result: Result<Vec<Attention>, String>,
         cx: &mut Context<Self>,
     ) {
         self.attention_started = None;
         match result {
-            Ok(_) if self.get_active_name() != diff_name.as_deref() => {}
             Ok(attention) => {
-                self.attention_scores = build_attention_scores(&self.review.files, &attention);
-                self.attention_hovered = None;
-                if self.is_attention_sorted() {
-                    self.apply_file_order();
+                let target = find_analyzed_diff(
+                    self.list_diffs().map(|parts| (parts.name, parts.files)),
+                    diff_name.as_deref(),
+                    files,
+                );
+                let scores = AttentionScores {
+                    analyzed: true,
+                    ..build_attention_scores(files, &attention)
+                };
+                match target.map(|index| self.find_parked_attention_scores(index)) {
+                    None => {}
+                    Some(Some(parked)) => *parked = scores,
+                    Some(None) => {
+                        self.attention_scores = scores;
+                        self.attention_hovered = None;
+                        if self.is_attention_sorted() {
+                            self.apply_file_order();
+                        }
+                    }
                 }
             }
             Err(error) => self.error = Some(error.into()),
@@ -508,5 +543,39 @@ mod tests {
     #[test]
     fn rejects_garbage() {
         assert!(parse_attention_output("no json here").is_err());
+    }
+
+    fn build_files(path: &'static str, added: usize) -> Vec<FileDiff> {
+        vec![FileDiff {
+            path: SharedString::from(path),
+            status: crate::diff::FileStatus::Modified,
+            added,
+            removed: 0,
+            binary: false,
+            hunks: Vec::new(),
+        }]
+    }
+
+    #[test]
+    fn finds_parked_diff_after_switch() {
+        let first = build_files("src/a.rs", 1);
+        let second = build_files("src/b.rs", 1);
+        let diffs = [(Some("first"), &first[..]), (Some("second"), &second[..])];
+        assert_eq!(find_analyzed_diff(diffs, Some("first"), &first), Some(0));
+    }
+
+    #[test]
+    fn drops_run_when_diff_files_changed() {
+        let before = build_files("src/a.rs", 1);
+        let after = build_files("src/a.rs", 2);
+        let diffs = [(Some("first"), &after[..])];
+        assert_eq!(find_analyzed_diff(diffs, Some("first"), &before), None);
+    }
+
+    #[test]
+    fn drops_run_when_diff_is_gone() {
+        let files = build_files("src/a.rs", 1);
+        let diffs = [(Some("first"), &files[..])];
+        assert_eq!(find_analyzed_diff(diffs, Some("second"), &files), None);
     }
 }
