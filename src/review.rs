@@ -47,6 +47,7 @@ pub(crate) mod comments;
 mod diff_lines;
 mod dim;
 pub(crate) mod file_finder;
+pub(crate) mod guided;
 mod inline_notes;
 mod line_menu;
 pub(crate) mod named_diffs;
@@ -61,7 +62,6 @@ mod settings_modal;
 mod thread_markers;
 mod threads;
 pub(crate) mod title_strip;
-pub(crate) mod guided;
 mod tree_card;
 
 const TREE_WIDTH: f32 = 252.;
@@ -685,12 +685,13 @@ impl ReviewView {
         });
         let build_file_rows =
             |file: usize| self.build_file_rows(file, &thread_rows, kept_hunks.as_ref());
-        self.build_guided_diff_rows(build_file_rows).unwrap_or_else(|| {
-            self.list_file_order()
-                .into_iter()
-                .flat_map(build_file_rows)
-                .collect()
-        })
+        self.build_guided_diff_rows(build_file_rows)
+            .unwrap_or_else(|| {
+                self.list_file_order()
+                    .into_iter()
+                    .flat_map(build_file_rows)
+                    .collect()
+            })
     }
 
     fn build_file_rows(
@@ -799,12 +800,7 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn apply_review(
-        &mut self,
-        loaded: Loaded,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_review(&mut self, loaded: Loaded, window: &mut Window, cx: &mut Context<Self>) {
         self.save_editor(cx);
         let Loaded {
             title,

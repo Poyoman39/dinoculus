@@ -59,10 +59,7 @@ pub fn load_settings() -> Result<(), String> {
     Ok(())
 }
 
-pub fn write_user_settings(
-    editor: &str,
-    attention_auto_sort: bool,
-) -> Result<(), String> {
+pub fn write_user_settings(editor: &str, attention_auto_sort: bool) -> Result<(), String> {
     let path = get_user_config_path().ok_or("no config directory: set HOME or XDG_CONFIG_HOME")?;
     let table = read_config(&path)?.map_or_else(
         || Ok(Table::new()),
