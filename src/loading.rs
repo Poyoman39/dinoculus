@@ -29,7 +29,14 @@ impl LoadProgress {
 
 fn describe_step(step: &LoadStep) -> String {
     match step {
-        LoadStep::Running { started } => {
+        LoadStep::Running {
+            started,
+            step: Some(text),
+        } => format!("{text}… {}s", started.elapsed().as_secs()),
+        LoadStep::Running {
+            started,
+            step: None,
+        } => {
             format!("Running load command… {}s", started.elapsed().as_secs())
         }
         LoadStep::Reading => "Reading file…".to_string(),

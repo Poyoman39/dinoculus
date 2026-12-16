@@ -95,6 +95,10 @@ Exit 0, stdout = one JSON object:
 - `origins`: optional. A label per hunk (e.g. where it comes from), shown as a small badge at the end of the hunk's `@@` header: `[{ "path": "src/a.rs", "hunk": 0, "origin": "PR" }]`, `hunk` = 0-based index of the hunk within that file in `diff`. Unknown paths and indexes are ignored; absent = no badges.
 - A load needs `refs` + `diff`, a non-empty [`diffs`](#named-diffs), or [`folder`](#folder) (only one of them); otherwise it fails with `unexpected load output: …`.
 
+### Progress steps
+
+Optional. While running, the load command may write progress lines to stderr: `step: <short text>`, one per line (e.g. `step: Fetching PR threads`). The startup loading state then shows `<short text>… Ns` (seconds since the command started) instead of `Running load command… Ns`; each new step line replaces the previous. Step lines are ignored when computing the failure message (first non-empty stderr line among the other lines). Refresh shows no loading state, so steps are only visible at startup.
+
 ### Named diffs
 
 Instead of `refs` + `diff`, a load (version 2) may give `diffs`: several named diffs of the same review, switched in the window. dinoculus never computes or merges them.
