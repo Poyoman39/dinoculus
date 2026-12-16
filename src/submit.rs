@@ -10,7 +10,7 @@ use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position, get_raw_text};
 use crate::drafts::{Drafts, write_drafts};
 use crate::review::comments::Comment;
-use crate::review::{ReviewView, create_comment_input, render_comment_input, slice_lines};
+use crate::review::{ReviewView, create_comment_input, slice_lines};
 use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::{self, Palette};
 
@@ -353,7 +353,7 @@ impl ReviewView {
                                 .py_2()
                                 .rounded_lg()
                                 .bg(rgb(palette.surface))
-                                .child(render_comment_input(
+                                .child(self.render_comment_input(
                                     modal,
                                     |view, _, cx| view.submit(cx),
                                     |view, _, cx| view.close_submit_modal(cx),

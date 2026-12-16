@@ -4,13 +4,13 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, Div, Entity, FocusHandle, IntoElement, ListAlignment, ListOffset, ListState,
-    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels,
-    Render, ScrollHandle, SharedString, Styled, Subscription, Task, Window, div, list, prelude::*,
-    px, rgb,
+    Context, DispatchPhase, Div, Entity, FocusHandle, HitboxBehavior, IntoElement, ListAlignment,
+    ListOffset, ListState, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement, Pixels, Point, Render, ScrollHandle, ScrollWheelEvent, SharedString, Styled,
+    Subscription, Task, TouchPhase, Window, canvas, div, list, prelude::*, px, rgb,
 };
 use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
 
@@ -142,6 +142,56 @@ enum Direction {
 }
 
 const PULSE_DURATION: Duration = Duration::from_millis(600);
+const WHEEL_GESTURE_GAP: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+struct CommentWheel {
+    chained: bool,
+    seen_motion: bool,
+    deciding: bool,
+    last_event: Option<Instant>,
+    release: Option<Task<()>>,
+}
+
+impl CommentWheel {
+    fn track(&mut self, event: &ScrollWheelEvent, cx: &mut Context<ReviewView>) {
+        let now = Instant::now();
+        if matches!(event.touch_phase, TouchPhase::Started)
+            || self.last_event.is_none_or(|last| now - last > WHEEL_GESTURE_GAP)
+        {
+            self.seen_motion = false;
+        }
+        self.deciding = !self.seen_motion;
+        self.seen_motion |= is_moving(event);
+        self.last_event = Some(now);
+        if self.chained {
+            self.arm_release(cx);
+        }
+    }
+
+    fn chain(&mut self, event: &ScrollWheelEvent, cx: &mut Context<ReviewView>) {
+        if self.deciding && is_moving(event) {
+            self.chained = true;
+            self.arm_release(cx);
+            cx.notify();
+        }
+    }
+
+    fn arm_release(&mut self, cx: &mut Context<ReviewView>) {
+        self.release = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(WHEEL_GESTURE_GAP).await;
+            view.update(cx, |view, cx| {
+                view.comment_wheel.chained = false;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+}
+
+fn is_moving(event: &ScrollWheelEvent) -> bool {
+    event.delta.pixel_delta(px(1.)) != Point::default()
+}
 
 pub struct ReviewView {
     pub commands: Commands,
@@ -160,6 +210,7 @@ pub struct ReviewView {
     flash: Option<LineRef>,
     flash_count: usize,
     flash_task: Option<Task<()>>,
+    comment_wheel: CommentWheel,
     cursor: Option<LineRef>,
     pending_reveal: Option<usize>,
     panel_scroll: ScrollHandle,
@@ -305,6 +356,7 @@ impl ReviewView {
             flash: None,
             flash_count: 0,
             flash_task: None,
+            comment_wheel: CommentWheel::default(),
             cursor: None,
             pending_reveal: None,
             panel_scroll: ScrollHandle::new(),
@@ -888,21 +940,46 @@ pub fn slice_lines(files: &[FileDiff], start: LineRef, anchor: LineRef) -> &[Dif
     &files[anchor.file].hunks[anchor.hunk].lines[start.line..=anchor.line]
 }
 
-pub fn render_comment_input(
-    input: &Entity<InputState>,
-    save: impl Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>) + 'static,
-    cancel: impl Fn(&mut ReviewView, &mut Window, &mut Context<ReviewView>) + 'static,
-    cx: &mut Context<ReviewView>,
-) -> Div {
-    div()
-        .capture_action(cx.listener(move |view, action: &Enter, window, cx| {
-            if action.secondary {
-                cx.stop_propagation();
-                save(view, window, cx);
-            }
-        }))
-        .on_action(cx.listener(move |view, _: &Escape, window, cx| cancel(view, window, cx)))
-        .child(render_input(input))
+impl ReviewView {
+    pub fn render_comment_input(
+        &self,
+        input: &Entity<InputState>,
+        save: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cancel: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let view = cx.entity();
+        div()
+            .relative()
+            .when(!self.comment_wheel.chained, |wrapper| wrapper.occlude())
+            .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, _, cx| {
+                view.comment_wheel.chain(event, cx)
+            }))
+            .capture_action(cx.listener(move |view, action: &Enter, window, cx| {
+                if action.secondary {
+                    cx.stop_propagation();
+                    save(view, window, cx);
+                }
+            }))
+            .on_action(cx.listener(move |view, _: &Escape, window, cx| cancel(view, window, cx)))
+            .child(render_input(input))
+            .child(
+                canvas(
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |_, hitbox, window, _| {
+                        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture
+                                && hitbox.should_handle_scroll(window)
+                            {
+                                view.update(cx, |view, cx| view.comment_wheel.track(event, cx));
+                            }
+                        })
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+    }
 }
 
 pub fn create_comment_input(

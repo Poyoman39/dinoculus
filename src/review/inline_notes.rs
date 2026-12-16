@@ -9,7 +9,7 @@ use crate::diff::LineRef;
 use crate::review::panel::{PanelItem, render_comment_actions};
 use crate::review::review_keys::SuggestChange;
 use crate::review::threads::PlacedThread;
-use crate::review::{PULSE_DURATION, ReviewView, render_comment_input};
+use crate::review::{PULSE_DURATION, ReviewView};
 use crate::theme::{self, Palette};
 
 const NOTE_WIDTH: f32 = 720.;
@@ -214,7 +214,7 @@ impl ReviewView {
                                     .child("×"),
                             ),
                     )
-                    .child(render_comment_input(
+                    .child(self.render_comment_input(
                         &editor.input,
                         |view, _, cx| view.save_editor(cx),
                         |view, _, cx| view.close_editor(cx),
