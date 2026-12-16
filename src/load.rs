@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::attention::Attention;
-use crate::command::{TIMEOUT, run_shell};
+use crate::command::{TIMEOUT, run_shell_with_steps};
 use crate::diff::{
     DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, build_line, find_file_index, parse_file,
     split_diff,
@@ -164,7 +164,10 @@ pub struct Diff {
 }
 
 pub enum LoadStep {
-    Running { started: Instant },
+    Running {
+        started: Instant,
+        step: Option<String>,
+    },
     Reading,
     ParsingOutput,
     ParsingFiles { parsed: usize, total: usize },
@@ -180,10 +183,18 @@ pub struct Loaded {
 }
 
 pub fn load_review(command: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
+    let started = Instant::now();
     report(LoadStep::Running {
-        started: Instant::now(),
+        started,
+        step: None,
     });
-    parse_load_output(&run_shell(command, None, Some(TIMEOUT))?, report)
+    let output = run_shell_with_steps(command, None, Some(TIMEOUT), &|step| {
+        report(LoadStep::Running {
+            started,
+            step: Some(step.to_string()),
+        })
+    })?;
+    parse_load_output(&output, report)
 }
 
 pub fn load_raw(content: &str, title: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
