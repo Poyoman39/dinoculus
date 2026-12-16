@@ -38,7 +38,7 @@ use crate::scrollbar::{
     SCROLLBAR_GUTTER, ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks,
 };
 use crate::settings::get_settings;
-use crate::theme;
+use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
 
@@ -913,6 +913,19 @@ impl ReviewView {
     }
 }
 
+pub(super) fn render_corner_mask(palette: &Palette) -> Div {
+    let r = px(theme::CARD_RADIUS);
+    div()
+        .absolute()
+        .top(-r)
+        .left(-r)
+        .right(-r)
+        .bottom(-r)
+        .rounded(r * 2.)
+        .border(r)
+        .border_color(rgb(palette.window))
+}
+
 fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> Div {
     div()
         .flex_none()
@@ -1138,9 +1151,8 @@ impl Render for ReviewView {
                             .h_full()
                             .flex()
                             .flex_col()
+                            .relative()
                             .rounded(px(theme::CARD_RADIUS))
-                            .border_1()
-                            .border_color(rgb(palette.border))
                             .bg(rgb(palette.card))
                             .overflow_hidden()
                             .when(self.search.visible, |card| {
@@ -1184,7 +1196,8 @@ impl Render for ReviewView {
                                             scrollbar,
                                         )
                                     })),
-                            ),
+                            )
+                            .child(render_corner_mask(palette)),
                     )
                     .child(render_resize_handle(ResizedCard::Panel, cx))
                     .child(time_section(

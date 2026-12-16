@@ -10,7 +10,7 @@ use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::load::ThreadComment;
 use crate::review::threads::PlacedThread;
-use crate::review::{ReviewView, slice_lines};
+use crate::review::{ReviewView, render_corner_mask, slice_lines};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::{self, Palette};
@@ -51,9 +51,8 @@ impl ReviewView {
             .h_full()
             .flex()
             .flex_col()
+            .relative()
             .rounded(px(theme::CARD_RADIUS))
-            .border_1()
-            .border_color(rgb(palette.border))
             .bg(rgb(palette.card))
             .overflow_hidden()
             .child(
@@ -86,6 +85,7 @@ impl ReviewView {
                     )),
             )
             .child(self.render_footer(palette, cx))
+            .child(render_corner_mask(palette))
     }
 
     fn build_panel_items(&self) -> Vec<PanelItem> {
