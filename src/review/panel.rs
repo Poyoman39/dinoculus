@@ -305,7 +305,7 @@ impl ReviewView {
             self.pulse_line(anchor, cx);
         } else if let Some(file) = file {
             self.set_file_collapsed(file, false, cx);
-            self.reveal_file(file, cx);
+            self.reveal_guided_file(file, cx);
         }
     }
 

@@ -368,14 +368,18 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn reveal_guided_file(&mut self, file: usize, cx: &mut Context<Self>) {
+    pub(super) fn expand_file_section(&mut self, file: usize) {
         if let Some(section) = self
             .find_file_section(file)
-            .filter(|section| Some(*section) != self.guided_section)
+            .filter(|section| self.is_guided() && Some(*section) != self.guided_section)
         {
             self.guided_section = Some(section);
             self.apply_file_order();
         }
+    }
+
+    pub(super) fn reveal_guided_file(&mut self, file: usize, cx: &mut Context<Self>) {
+        self.expand_file_section(file);
         self.reveal_file(file, cx);
     }
 

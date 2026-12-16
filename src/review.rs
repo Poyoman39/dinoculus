@@ -592,6 +592,7 @@ impl ReviewView {
     }
 
     fn expand_to_line(&mut self, anchor: LineRef, cx: &mut Context<Self>) -> Option<usize> {
+        self.expand_file_section(anchor.file);
         self.set_file_collapsed(anchor.file, false, cx);
         self.find_row(Row::Line(anchor))
     }
