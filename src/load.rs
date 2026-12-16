@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::attention::{Attention, ReviewStep};
-use crate::command::{TIMEOUT, run_shell_with_steps};
+use crate::command::run_shell_with_steps;
 use crate::diff::{
     DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, build_line, find_file_index, parse_file,
     split_diff,
@@ -196,7 +196,7 @@ pub fn load_review(command: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, S
         started,
         step: None,
     });
-    let output = run_shell_with_steps(command, None, Some(TIMEOUT), &|step| {
+    let output = run_shell_with_steps(command, None, None, &|step| {
         report(LoadStep::Running {
             started,
             step: Some(step.to_string()),

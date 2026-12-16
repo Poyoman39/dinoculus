@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{
     Context, Div, Entity, FocusHandle, IntoElement, ListAlignment, ListOffset, ListState,
@@ -168,8 +168,6 @@ pub struct ReviewView {
     pub attention_scores: AttentionScores,
     attention_sort: AttentionSort,
     pub attention_hovered: Option<usize>,
-    pub attention_started: Option<Instant>,
-    pub attention_diff_name: Option<String>,
     pub selected_event: usize,
     pub selected_output: usize,
     pub error: Option<SharedString>,
@@ -312,8 +310,6 @@ impl ReviewView {
             panel_scroll: ScrollHandle::new(),
             sending: false,
             loading: false,
-            attention_started: None,
-            attention_diff_name: None,
             selected_event: 0,
             selected_output: 0,
             error: None,
@@ -353,9 +349,6 @@ impl ReviewView {
         view.reset_file_state(cx);
         view.reset_rows();
         view.restore_drafts(editor, shared.message, window, cx);
-        if get_settings().attention_auto {
-            view.start_attention(cx);
-        }
         view
     }
 
@@ -800,14 +793,7 @@ impl ReviewView {
     ) {
         self.loading = false;
         match result {
-            Ok(loaded) => {
-                let same_diff = self.apply_review(loaded, window, cx);
-                if get_settings().attention_auto
-                    && (!same_diff || !self.attention_scores.analyzed)
-                {
-                    self.start_attention(cx);
-                }
-            }
+            Ok(loaded) => self.apply_review(loaded, window, cx),
             Err(error) => self.error = Some(error.into()),
         }
         cx.notify();
@@ -818,7 +804,7 @@ impl ReviewView {
         loaded: Loaded,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         self.save_editor(cx);
         let Loaded {
             title,
@@ -876,7 +862,6 @@ impl ReviewView {
         }
         self.save_viewed();
         self.save_drafts(cx);
-        same_diff
     }
 }
 

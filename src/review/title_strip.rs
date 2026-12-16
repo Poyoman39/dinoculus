@@ -9,7 +9,6 @@ use gpui_component::tooltip::Tooltip;
 
 use crate::review::ReviewView;
 use crate::review::tree_card::render_tree_toggle;
-use crate::settings::get_settings;
 use crate::theme::{self, Palette};
 
 const DIFF_SWITCH_MIN_WIDTH: f32 = 950.;
@@ -98,10 +97,6 @@ impl ReviewView {
             .when(switch_collapsed, |strip| {
                 strip.child(self.render_overflow_pill(palette, cx))
             })
-            .when(
-                get_settings().get_attention_command().is_some() && !self.review.folder,
-                |strip| strip.child(self.render_attention_pill(palette, cx)),
-            )
             .child(render_settings_pill(palette, cx))
     }
 

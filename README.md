@@ -56,20 +56,14 @@ Building from a clone: [Development](docs/development.md).
 
 Per-hunk scores draw your eye to the code that deserves it: a neutral grey band in the diff margin, marks on the diff scrollbar, and a band on each file in the file tree (the file's highest level). Scores from 0.4 to 0.7 show faint, 0.7 and up stronger, below 0.4 nothing; hovering a band shows its level and score. A line that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug) gets an amber hatched band instead, and hovering it shows why. It only highlights, never hides: you still judge every line.
 
-Scores come from the load JSON (`attention` field, see [Adapter contract](docs/adapter-contract.md)) or from any local LLM or agent CLI that dinoculus runs itself (for example `omp -p` or `claude -p`): on demand with `a` or the Attention pill in the title strip, or automatically after each load. The command reads the hunks and the expected format on stdin.
+Scores, flagged lines and guided review steps come from the caller, in the load JSON (`attention` and `steps` fields, see [Adapter contract](docs/adapter-contract.md)); dinoculus never runs an LLM itself.
 
-Once scores exist, `o`, the Attention pill's menu or the sort button at the top of the file tree sorts the files by attention: a flat list with flagged files first, then the highest scores, and the diff in the same order. With `auto_sort = true`, this happens on its own as soon as scores arrive.
-
-Set it up in the Settings modal (Cmd+,) or a config file:
+Once scores exist, `o` or the sort button at the top of the file tree sorts the files by attention: a flat list with flagged files first, then the highest scores, and the diff in the same order. The sort button's Guided choice orders the files by review step instead. With `auto_sort = true` (Settings modal, Cmd+, or a config file), sorting by attention happens on its own when a load brings scores.
 
 ```toml
 [attention]
-command = 'claude -p --no-session-persistence --tools "" --strict-mcp-config --disable-slash-commands --effort low'
-auto = true
 auto_sort = true
 ```
-
-With no attention command configured, dinoculus uses omp's or Claude Code's lean command when found on PATH.
 
 → [Settings](docs/usage.md#settings), details in [Usage](docs/usage.md).
 
@@ -84,7 +78,7 @@ All the details: [Usage](docs/usage.md).
 
 ## What it does
 
-- **Attention heat map.** Per-hunk scores, from the load or a local LLM CLI, mark the hunks that deserve a close look. → [Attention heat map](#attention-heat-map)
+- **Attention heat map.** Per-hunk scores, from the load, mark the hunks that deserve a close look. → [Attention heat map](#attention-heat-map)
 
 - **Agent or GitHub mode.** A rexompTab or worktree sends comments as one prompt to its agent; a pull request URL turns them into one GitHub review. → [Modes](docs/usage.md#modes)
 
@@ -106,7 +100,7 @@ All the details: [Usage](docs/usage.md).
 
 - **Submit names its destination.** The submit button names its destination (e.g. "Send to GitHub"), or "Print to stdout" without `--submit`; with both `--submit` and `--stdout` the submit modal lets you pick stdout, the submit command, or both; after a successful submit dinoculus quits, a failed one keeps the window open with the error. → [Adapter contract](docs/adapter-contract.md)
 
-- **Settings without restart.** Cmd+, (or dinoculus > Settings…, or the Settings pill) edits the editor command, attention command and auto-run, saved to your user config. → [Settings](docs/usage.md#settings)
+- **Settings without restart.** Cmd+, (or dinoculus > Settings…, or the Settings pill) edits the editor command and auto sort by attention, saved to your user config. → [Settings](docs/usage.md#settings)
 
 - **Plug any adapter.** Two shell commands, one to load the review, one to receive the comments. → [Adapter contract](docs/adapter-contract.md)
 

@@ -1,7 +1,6 @@
 use std::env;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
@@ -13,11 +12,7 @@ use crate::command::{TIMEOUT, run_shell};
 
 pub const DEFAULT_EDITOR: &str = "zed";
 pub const EDITOR_ENV: &str = "DINOCULUS_EDITOR";
-pub const ATTENTION_ENV: &str = "DINOCULUS_ATTENTION";
-pub const ATTENTION_AUTO_ENV: &str = "DINOCULUS_ATTENTION_AUTO";
 pub const ATTENTION_AUTO_SORT_ENV: &str = "DINOCULUS_ATTENTION_AUTO_SORT";
-pub const OMP_ATTENTION_COMMAND: &str = "omp -p --no-session --no-tools --no-skills --no-rules --no-context-files --no-extensions --no-lsp --no-title --thinking off";
-const CLAUDE_ATTENTION_COMMAND: &str = "claude -p --no-session-persistence --tools \"\" --strict-mcp-config --disable-slash-commands --effort low";
 const NO_REPO_CONFIG: &str = "no .dinoculus/config.toml in this repo";
 
 #[derive(Default, Deserialize)]
@@ -36,52 +31,20 @@ struct EditorLayer {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct AttentionLayer {
-    command: Option<String>,
-    auto: Option<bool>,
     auto_sort: Option<bool>,
 }
 
 pub struct Settings {
     pub editor: String,
-    pub attention_command: Option<String>,
-    pub attention_auto: bool,
     pub attention_auto_sort: bool,
-    pub default_attention_command: Option<&'static str>,
-}
-
-impl Settings {
-    pub fn get_attention_command(&self) -> Option<&str> {
-        self.attention_command
-            .as_deref()
-            .or(self.default_attention_command)
-    }
 }
 
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| {
     RwLock::new(Arc::new(Settings {
         editor: DEFAULT_EDITOR.to_string(),
-        attention_command: None,
-        attention_auto: false,
         attention_auto_sort: false,
-        default_attention_command: find_default_attention_command(),
     }))
 });
-
-fn find_default_attention_command() -> Option<&'static str> {
-    [("omp", OMP_ATTENTION_COMMAND), ("claude", CLAUDE_ATTENTION_COMMAND)]
-        .into_iter()
-        .find(|(program, _)| has_executable_on_path(program))
-        .map(|(_, command)| command)
-}
-
-fn has_executable_on_path(program: &str) -> bool {
-    env::var_os("PATH").is_some_and(|paths| {
-        env::split_paths(&paths).any(|folder| {
-            fs::metadata(folder.join(program))
-                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        })
-    })
-}
 
 pub fn get_settings() -> Arc<Settings> {
     SETTINGS
@@ -98,8 +61,6 @@ pub fn load_settings() -> Result<(), String> {
 
 pub fn write_user_settings(
     editor: &str,
-    attention_command: &str,
-    attention_auto: bool,
     attention_auto_sort: bool,
 ) -> Result<(), String> {
     let path = get_user_config_path().ok_or("no config directory: set HOME or XDG_CONFIG_HOME")?;
@@ -114,11 +75,7 @@ pub fn write_user_settings(
     let attention_section = build_section(
         &table,
         "attention",
-        [
-            ("command", build_text_value(attention_command)),
-            ("auto", Some(Value::Boolean(attention_auto))),
-            ("auto_sort", Some(Value::Boolean(attention_auto_sort))),
-        ],
+        [("auto_sort", Some(Value::Boolean(attention_auto_sort)))],
     );
     let updated = replace_entry(
         replace_entry(table, "editor", Some(editor_section)),
@@ -172,19 +129,10 @@ fn read_settings() -> Result<Settings, String> {
             .or(repo.editor.command)
             .filter(|command| !command.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_EDITOR.to_string()),
-        attention_command: read_env(ATTENTION_ENV)
-            .or(user.attention.command)
-            .or(repo.attention.command)
-            .filter(|command| !command.trim().is_empty()),
-        attention_auto: read_env_flag(ATTENTION_AUTO_ENV)
-            .or(user.attention.auto)
-            .or(repo.attention.auto)
-            .unwrap_or(false),
         attention_auto_sort: read_env_flag(ATTENTION_AUTO_SORT_ENV)
             .or(user.attention.auto_sort)
             .or(repo.attention.auto_sort)
             .unwrap_or(false),
-        default_attention_command: find_default_attention_command(),
     })
 }
 

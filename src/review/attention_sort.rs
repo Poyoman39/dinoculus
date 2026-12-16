@@ -3,17 +3,15 @@ use std::cmp::Ordering;
 #[cfg(not(target_os = "macos"))]
 use gpui::Entity;
 #[cfg(target_os = "macos")]
-use gpui::prelude::*;
-use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, px, rgb,
-};
+use gpui::{Window, prelude::*};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
 use gpui_component::Icon;
 #[cfg(not(target_os = "macos"))]
 use gpui_component::button::{Button, ButtonVariants};
 #[cfg(not(target_os = "macos"))]
 use gpui_component::menu::{DropdownMenu, PopupMenu};
 #[cfg(not(target_os = "macos"))]
-use gpui_component::{IconName, Sizable};
+use gpui_component::Sizable;
 
 use crate::attention::AttentionScores;
 use crate::file_icons::SORT_ICON;
@@ -23,7 +21,6 @@ use crate::review::line_menu::build_menu_item;
 use crate::review::path_label::render_path_label;
 use crate::review::tree_card::render_diff_stat;
 use crate::settings::get_settings;
-use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::{self, Palette};
 use crate::tree::{TreeEntry, TreeRow};
 
@@ -84,14 +81,6 @@ impl ReviewView {
         self.guided_section = None;
         self.apply_file_order();
         cx.notify();
-    }
-
-    pub(super) fn sort_by_new_scores(&mut self, cx: &mut Context<Self>) {
-        if get_settings().attention_auto_sort && !self.is_guided() {
-            self.set_sort_mode(SortMode::Attention, cx);
-        } else if self.is_attention_sorted() || self.is_guided() {
-            self.apply_file_order();
-        }
     }
 
     pub(crate) fn apply_file_order(&mut self) {
@@ -178,13 +167,6 @@ impl ReviewView {
             .into_any_element()
     }
 
-    fn list_pill_choices(&self) -> [Choice; 2] {
-        [
-            ("Re-run analysis", false, true),
-            ("Sort by attention", self.is_attention_sorted(), true),
-        ]
-    }
-
     fn list_sort_choices(&self) -> [Choice; 3] {
         let sorted = self.is_attention_sorted();
         let guided = self.is_guided();
@@ -207,34 +189,8 @@ impl ReviewView {
             .gap_1()
             .pt_1()
             .pr(px(theme::GAP))
-            .children(self.render_sort_progress(palette).or_else(|| {
-                self.render_diff_sum(palette)
-                    .map(IntoElement::into_any_element)
-            }))
+            .children(self.render_diff_sum(palette))
             .child(self.render_sort_button(palette, cx))
-    }
-
-    fn render_sort_progress(&self, palette: &Palette) -> Option<AnyElement> {
-        let started = self.attention_started.filter(|_| {
-            get_settings().attention_auto_sort
-                && self.attention_diff_name.as_deref() == self.get_active_name()
-        })?;
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .pl(px(7.))
-                .text_size(px(12.))
-                .child(render_spinner("sort-spinner", SpinnerSize::Small))
-                .child("Sorting by attention…")
-                .child(
-                    div()
-                        .text_color(rgb(palette.text_muted))
-                        .child(format!("{}s", started.elapsed().as_secs())),
-                )
-                .into_any_element(),
-        )
     }
 
     fn render_diff_sum(&self, palette: &Palette) -> Option<impl IntoElement> {
@@ -259,14 +215,6 @@ impl ReviewView {
 
 #[cfg(target_os = "macos")]
 impl ReviewView {
-    pub(crate) fn click_attention_pill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.attention_started.is_some() || self.attention_scores.is_empty() {
-            self.start_attention(cx);
-            return;
-        }
-        open_choice_menu(self.list_pill_choices(), pick_pill_choice, window, cx);
-    }
-
     fn render_sort_button(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("sort-button")
@@ -288,24 +236,6 @@ impl ReviewView {
 
 #[cfg(not(target_os = "macos"))]
 impl ReviewView {
-    pub(crate) fn click_attention_pill(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.start_attention(cx);
-    }
-
-    pub(crate) fn render_attention_menu_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.entity();
-        Button::new("attention")
-            .outline()
-            .small()
-            .icon(IconName::Check)
-            .label("Attention map")
-            .dropdown_menu(move |menu, _, cx| {
-                let choices = view.read(cx).list_pill_choices();
-                build_choice_menu(menu, &view, choices, pick_pill_choice)
-            })
-            .into_any_element()
-    }
-
     fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity();
         Button::new("sort-button")
@@ -359,14 +289,6 @@ fn build_choice_menu<const N: usize>(
                 .disabled(!enabled),
             )
         })
-}
-
-fn pick_pill_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<ReviewView>) {
-    if choice == 0 {
-        view.start_attention(cx)
-    } else {
-        view.toggle_attention_sort(cx)
-    }
 }
 
 fn pick_sort_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<ReviewView>) {
