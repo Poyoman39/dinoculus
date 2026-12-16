@@ -95,13 +95,13 @@ impl ReviewView {
         let stack_limit = pinned_step
             .and_then(|step| step.next_row)
             .filter(|next| self.is_row_in_reach(*next))
-            .and_then(&get_row_top);
+            .and_then(get_row_top);
         let step_part = pinned_step.map(|step| self.render_step_row(step.file, palette, cx));
         let file_part = file_header.map(|(header, file)| {
             let file_limit = self
                 .find_next_header(header)
                 .filter(|next| self.is_row_in_reach(*next))
-                .and_then(&get_row_top)
+                .and_then(get_row_top)
                 .map(|next_top| (next_top + px(FILE_HEADER_TOP_PADDING) - step_height).max(px(0.)));
             div()
                 .flex_none()
