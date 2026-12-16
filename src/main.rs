@@ -19,6 +19,7 @@ mod scrollbar;
 mod search;
 mod settings;
 mod spinner;
+mod stolen_line;
 mod submit;
 mod theme;
 mod trace;
