@@ -9,6 +9,7 @@ use crate::theme::Palette;
 pub enum ButtonSize {
     Regular,
     Small,
+    Compact,
 }
 
 pub fn render_button(
@@ -20,13 +21,18 @@ pub fn render_button(
     let (height, padding, text_size) = match size {
         ButtonSize::Regular => (28., 14., 12.5),
         ButtonSize::Small => (24., 10., 11.),
+        ButtonSize::Compact => (18., 7., 11.),
     };
     div()
         .id(id)
         .flex_none()
         .flex()
         .items_center()
-        .gap_1p5()
+        .gap(px(if matches!(size, ButtonSize::Compact) {
+            4.
+        } else {
+            6.
+        }))
         .h(px(height))
         .px(px(padding))
         .rounded_full()

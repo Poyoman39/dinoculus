@@ -137,7 +137,7 @@ impl ReviewView {
         }
     }
 
-    fn render_file_row(
+    pub(super) fn render_file_row(
         &self,
         base: Stateful<Div>,
         name: &SharedString,

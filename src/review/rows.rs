@@ -2,8 +2,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, FontWeight, ImgResourceLoader, IntoElement, ObjectFit, ParentElement,
-    Resource, Styled, StyledImage, Window, div, img, prelude::*, px, rgb,
+    AnyElement, Context, Div, ElementId, FontWeight, ImgResourceLoader, IntoElement, ObjectFit,
+    ParentElement, Resource, SharedString, Stateful, Styled, StyledImage, Window, div, img,
+    prelude::*, px, rgb,
 };
 
 use gpui_component::Icon;
@@ -11,6 +12,7 @@ use gpui_component::tooltip::Tooltip;
 
 use crate::button::{ButtonSize, render_button};
 use crate::file_icons::get_file_icon;
+use crate::review::guided::BUTTON_INSET;
 use crate::review::path_label::render_path_label;
 use crate::review::tree_card::render_diff_stat;
 use crate::review::{ReviewView, Row};
@@ -21,6 +23,7 @@ const PREVIEW_HEIGHT: f32 = 360.;
 const FIRST_FILE_HEADER_TOP_PADDING: f32 = 8.;
 const FILE_HEADER_TOP_PADDING: f32 = 16.;
 const STICKY_HEADER_TOP_PADDING: f32 = 4.;
+const CHEVRON_GLYPH_RAISE: f32 = 1.5;
 
 impl ReviewView {
     pub(super) fn render_row(
@@ -36,7 +39,13 @@ impl ReviewView {
         let palette = theme::get_palette(cx);
         let element = match kind {
             Some(Row::File(file)) => {
-                self.render_file_header(file, get_header_top_padding(file), palette, cx)
+                let top_padding = if row > 0 && matches!(self.rows.get(row - 1), Some(Row::Step(_)))
+                {
+                    BUTTON_INSET
+                } else {
+                    get_header_top_padding(file)
+                };
+                self.render_file_header(file, top_padding, palette, cx)
             }
             Some(Row::Preview(file)) => self.render_preview(file, palette, window, cx),
             Some(Row::Hunk(file, hunk)) => self.render_hunk_header(row, file, hunk, palette, cx),
@@ -58,6 +67,7 @@ impl ReviewView {
             }
             Some(Row::Comment(anchor)) => self.render_inline_comment(row, anchor, palette, cx),
             Some(Row::Editor) => self.render_editor(palette, cx),
+            Some(Row::Step(file)) => self.render_step_row(file, palette, cx),
             None => div().into_any_element(),
         };
         self.wrap_dimmed_row(row, kind, element, window, cx)
@@ -135,20 +145,7 @@ impl ReviewView {
                     .on_click(
                         cx.listener(move |view, _, _, cx| view.toggle_file_collapsed(file, cx)),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(20.))
-                            .h(px(20.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_md()
-                            .text_color(rgb(palette.text_faint))
-                            .text_size(px(theme::CHEVRON_SIZE))
-                            .hover(|style| style.bg(rgb(palette.hover)))
-                            .child(if collapsed { "▸" } else { "▾" }),
-                    )
+                    .child(render_collapse_chevron(collapsed, palette))
                     .child(
                         div()
                             .flex_1()
@@ -232,6 +229,26 @@ impl ReviewView {
     }
 }
 
+pub(super) fn render_collapse_chevron(collapsed: bool, palette: &Palette) -> Div {
+    div()
+        .flex_none()
+        .w(px(20.))
+        .h(px(20.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .text_color(rgb(palette.text_faint))
+        .text_size(px(theme::CHEVRON_SIZE))
+        .hover(|style| style.bg(rgb(palette.hover)))
+        .child(
+            div()
+                .relative()
+                .top(px(-CHEVRON_GLYPH_RAISE))
+                .child(if collapsed { "▸" } else { "▾" }),
+        )
+}
+
 pub(super) fn get_header_top_padding(file: usize) -> f32 {
     if file == 0 {
         FIRST_FILE_HEADER_TOP_PADDING
@@ -246,19 +263,36 @@ fn render_viewed_toggle(
     palette: &Palette,
     cx: &mut Context<ReviewView>,
 ) -> impl IntoElement {
+    render_viewed_button(
+        ("viewed-file", file),
+        ButtonSize::Small,
+        viewed,
+        "Viewed",
+        palette,
+    )
+    .on_click(cx.listener(move |view, _, _, cx| {
+        cx.stop_propagation();
+        view.toggle_file_viewed(file, cx)
+    }))
+}
+
+pub(super) fn render_viewed_button(
+    id: impl Into<ElementId>,
+    size: ButtonSize,
+    viewed: bool,
+    label: impl Into<SharedString>,
+    palette: &Palette,
+) -> Stateful<Div> {
     let box_color = if viewed {
         palette.accent
     } else {
         palette.text_faint
     };
-    render_button(("viewed-file", file), ButtonSize::Small, true, palette)
-        .on_click(cx.listener(move |view, _, _, cx| {
-            cx.stop_propagation();
-            view.toggle_file_viewed(file, cx)
-        }))
+    let compact = matches!(size, ButtonSize::Compact);
+    render_button(id, size, true, palette)
         .child(
             div()
-                .size(px(12.))
+                .size(px(if compact { 10. } else { 12. }))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -269,11 +303,11 @@ fn render_viewed_toggle(
                     check
                         .bg(rgb(palette.accent))
                         .text_color(rgb(palette.card))
-                        .text_size(px(9.))
+                        .text_size(px(if compact { 8. } else { 9. }))
                         .child("✓")
                 }),
         )
-        .child("Viewed")
+        .child(label.into())
 }
 
 fn render_image_pane(
@@ -343,6 +377,7 @@ fn describe_row(row: Option<Row>) -> &'static str {
         Some(Row::UnplacedThreads(_)) => "unplaced threads",
         Some(Row::Comment(_)) => "comment",
         Some(Row::Editor) => "editor",
+        Some(Row::Step(_)) => "step",
         None => "none",
     }
 }

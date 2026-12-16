@@ -8,7 +8,7 @@ use gpui::SharedString;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::attention::Attention;
+use crate::attention::{Attention, ReviewStep};
 use crate::command::{TIMEOUT, run_shell_with_steps};
 use crate::diff::{
     DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, build_line, find_file_index, parse_file,
@@ -103,6 +103,8 @@ struct LoadOutput {
     #[serde(default)]
     attention: Vec<Attention>,
     #[serde(default)]
+    steps: Vec<ReviewStep>,
+    #[serde(default)]
     origins: Vec<Origin>,
     diffs: Option<Vec<NamedDiffOutput>>,
     selected: Option<String>,
@@ -128,6 +130,8 @@ struct DiffOutput {
     sources: Vec<ImagePair>,
     #[serde(default)]
     attention: Vec<Attention>,
+    #[serde(default)]
+    steps: Vec<ReviewStep>,
     #[serde(default)]
     origins: Vec<Origin>,
 }
@@ -160,6 +164,7 @@ pub struct Diff {
     pub sources: Arc<[Option<Preview>]>,
     pub origins: HashMap<(usize, usize), SharedString>,
     pub attention: Vec<Attention>,
+    pub steps: Vec<ReviewStep>,
     pub threads: Vec<Thread>,
 }
 
@@ -170,7 +175,10 @@ pub enum LoadStep {
     },
     Reading,
     ParsingOutput,
-    ParsingFiles { parsed: usize, total: usize },
+    ParsingFiles {
+        parsed: usize,
+        total: usize,
+    },
 }
 
 pub struct Loaded {
@@ -274,6 +282,7 @@ fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loa
                 images: output.images,
                 sources: output.sources,
                 attention: output.attention,
+                steps: output.steps,
                 origins: output.origins,
             },
             report,
@@ -318,6 +327,7 @@ fn read_folder(files: Vec<FolderFile>, report: &dyn Fn(LoadStep)) -> Result<Diff
         files,
         origins: HashMap::new(),
         attention: Vec::new(),
+        steps: Vec::new(),
         threads: Vec::new(),
     })
 }
@@ -378,6 +388,7 @@ fn read_diff(name: Option<String>, output: DiffOutput, report: &dyn Fn(LoadStep)
         sources,
         origins,
         attention: output.attention,
+        steps: output.steps,
         threads: output.threads,
     }
 }

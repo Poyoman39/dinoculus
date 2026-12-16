@@ -44,9 +44,10 @@ impl ReviewView {
 
     fn get_row_key(&self, row: Row) -> RowKey {
         match row {
-            Row::File(file) => (file, None, 0),
-            Row::UnplacedThreads(file) => (file, None, 1),
-            Row::Preview(file) => (file, None, 3),
+            Row::Step(file) => (file, None, 0),
+            Row::File(file) => (file, None, 1),
+            Row::UnplacedThreads(file) => (file, None, 2),
+            Row::Preview(file) => (file, None, 4),
             Row::Hunk(file, hunk) | Row::Expanded(file, hunk, _) => (file, Some((hunk, 0)), 0),
             Row::Tail(file) => (file, Some((self.review.files[file].hunks.len(), 0)), 0),
             Row::Line(anchor) => get_anchor_key(anchor, 1),
@@ -55,7 +56,7 @@ impl ReviewView {
                 let placed = &self.threads[thread];
                 placed
                     .anchor
-                    .map_or((placed.file.unwrap_or_default(), None, 2), |anchor| {
+                    .map_or((placed.file.unwrap_or_default(), None, 3), |anchor| {
                         get_anchor_key(anchor, 2)
                     })
             }
@@ -111,7 +112,7 @@ impl ReviewView {
 pub(super) fn build_file_ranks(rows: &[Row], file_count: usize) -> Vec<usize> {
     rows.iter()
         .filter_map(|row| match row {
-            Row::File(file) => Some(*file),
+            Row::File(file) | Row::Step(file) => Some(*file),
             _ => None,
         })
         .enumerate()
