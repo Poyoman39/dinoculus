@@ -1,5 +1,3 @@
-use std::iter::once;
-
 use gpui::{
     AnyElement, Context, Entity, Focusable, FontWeight, IntoElement, ParentElement, SharedString,
     Styled, Window, div, prelude::*, px, rgb, rgba,
@@ -10,8 +8,8 @@ use gpui_component::switch::Switch;
 use crate::button::render_small_button;
 use crate::review::ReviewView;
 use crate::settings::{
-    ATTENTION_AUTO_ENV, ATTENTION_AUTO_SORT_ENV, ATTENTION_ENV, DEFAULT_EDITOR, EDITOR_ENV,
-    OMP_ATTENTION_COMMAND, get_settings, load_settings, read_env, write_user_settings,
+    ATTENTION_AUTO_SORT_ENV, DEFAULT_EDITOR, EDITOR_ENV, get_settings, load_settings, read_env,
+    write_user_settings,
 };
 use crate::theme::{self, Palette};
 
@@ -19,8 +17,6 @@ type SetToggle = fn(&mut ReviewView, bool, &mut Context<ReviewView>);
 
 pub(super) struct SettingsModal {
     editor: Entity<InputState>,
-    attention_command: Entity<InputState>,
-    attention_auto: bool,
     attention_auto_sort: bool,
     error: Option<SharedString>,
 }
@@ -38,19 +34,9 @@ impl ReviewView {
     pub(super) fn open_settings_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = get_settings();
         let editor = create_settings_input(DEFAULT_EDITOR, &settings.editor, window, cx);
-        let attention_command = create_settings_input(
-            settings
-                .default_attention_command
-                .unwrap_or(OMP_ATTENTION_COMMAND),
-            settings.attention_command.as_deref().unwrap_or_default(),
-            window,
-            cx,
-        );
         window.focus(&editor.read(cx).focus_handle(cx));
         self.settings_modal = Some(SettingsModal {
             editor,
-            attention_command,
-            attention_auto: settings.attention_auto,
             attention_auto_sort: settings.attention_auto_sort,
             error: None,
         });
@@ -59,14 +45,6 @@ impl ReviewView {
 
     pub(super) fn close_settings_modal(&mut self, cx: &mut Context<Self>) {
         self.settings_modal = None;
-        cx.notify();
-    }
-
-    fn set_attention_auto(&mut self, attention_auto: bool, cx: &mut Context<Self>) {
-        self.settings_modal = self.settings_modal.take().map(|modal| SettingsModal {
-            attention_auto,
-            ..modal
-        });
         cx.notify();
     }
 
@@ -84,8 +62,6 @@ impl ReviewView {
         };
         let result = write_user_settings(
             &modal.editor.read(cx).value(),
-            &modal.attention_command.read(cx).value(),
-            modal.attention_auto,
             modal.attention_auto_sort,
         )
         .and_then(|()| load_settings());
@@ -104,18 +80,10 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let modal = self.settings_modal.as_ref()?;
-        let attention_rows: Vec<AnyElement> = once(render_input_row(
-            "Attention command",
-            ATTENTION_ENV,
-            &modal.attention_command,
-            palette,
-        ))
-        .chain(
-            list_toggles(modal)
-                .into_iter()
-                .map(|toggle| render_toggle_row(toggle, palette, cx)),
-        )
-        .collect();
+        let attention_rows: Vec<AnyElement> = list_toggles(modal)
+            .into_iter()
+            .map(|toggle| render_toggle_row(toggle, palette, cx))
+            .collect();
         Some(
             div()
                 .id("settings-modal")
@@ -187,16 +155,8 @@ impl ReviewView {
     }
 }
 
-fn list_toggles(modal: &SettingsModal) -> [Toggle; 2] {
+fn list_toggles(modal: &SettingsModal) -> [Toggle; 1] {
     [
-        Toggle {
-            id: "attention-auto",
-            title: "Run attention after each load",
-            description: "Starts the analysis whenever a diff loads.",
-            env_name: ATTENTION_AUTO_ENV,
-            value: modal.attention_auto,
-            set: ReviewView::set_attention_auto,
-        },
         Toggle {
             id: "attention-auto-sort",
             title: "Auto sort by attention once available",

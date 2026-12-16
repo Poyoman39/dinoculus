@@ -14,7 +14,7 @@ git diff | dinoculus
 dinoculus
 ```
 
-Commands run with `sh -c`, cwd = dinoculus's cwd, env inherited, timeout 60 s, off the UI thread.
+Commands run with `sh -c`, cwd = dinoculus's cwd, env inherited, off the UI thread. The load command has no timeout (the loading screen shows the elapsed seconds); other commands time out after 60 s.
 
 With a load command, drafts and the viewed state of files are cached in the system temp directory, keyed on the cwd and the load command, and restored on the next launch of the same review. With [named diffs](#named-diffs), line drafts are cached per diff name.
 
@@ -73,6 +73,11 @@ Exit 0, stdout = one JSON object:
   ],
   "attention": [
     { "path": "src/a.rs", "hunk": 0, "score": 0.8, "lines": [{ "line": 12, "side": "RIGHT", "reason": "Leaked secret" }] }
+  ],
+  "steps": [
+    { "step": "contract", "why": "The Review type gains a steps field.", "files": ["src/a.rs"] },
+    { "step": "core", "group": "Parsing", "why": "The load parses and orders the steps.", "files": ["src/load.rs"] },
+    { "step": "tests", "why": "Covers step ordering.", "files": ["tests/load.rs"] }
   ]
 }
 ```
@@ -92,6 +97,17 @@ Exit 0, stdout = one JSON object:
 - `images`: optional. Absolute local files the adapter prepared; `old`/`new` null = the file did not exist on that side. A file listed here gets a preview under its header: Before/After side by side, or a single Added/Deleted pane. Text hunks (e.g. SVG) still show below it.
 - `sources`: optional. Absolute local files holding the full old/new content of a changed text file; `old`/`new` null = the file did not exist on that side. Hunks are then highlighted from the whole file; without it, a hunk starting inside a multi-line construct (template literal, block comment) may be mis-highlighted.
 - `attention`: optional. A score from 0 to 1 per hunk: `hunk` is the 0-based index of the hunk within that file in `diff`. dinoculus shows 3 levels: below 0.4 nothing, 0.4 to below 0.7 medium, 0.7 and up high. A medium or high hunk gets a thin neutral grey band at the left of its header and lines (fainter for medium, stronger for high), and a mark of the same colour in the diff scrollbar track over its rows. Unknown paths and indexes are ignored. The band only draws the eye: it hides nothing. `lines` (optional) flags lines of that file that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug): `line` and `side` as for threads (`RIGHT` = new line number, `LEFT` = old), `reason` a few words. A flagged line gets an amber hatched band at its left, an amber mark in the diff scrollbar, and its reason at the right end of the line while hovered; its file gets an amber hatched band in the tree. Unknown lines are ignored.
+- `steps`: optional. The guided review: the change split into steps, shown by the Guided choice of the file tree's sort button, one header per step. Each step has `step` (its kind, below), `group` (optional, 1 to 3 words splitting a step into parts), `why` (optional, one sentence) and `files` (paths from `diff`; each file in exactly one entry). Steps are shown in the kind order below; an unknown kind and files listed in no step go to a last "Other" step. Kinds:
+  - `contract`: types, interfaces, schemas, public signatures
+  - `usage`: callers adapting to a changed API
+  - `core`: the actual logic change
+  - `data`: migrations, stored formats
+  - `removed`: deleted files, dead code
+  - `mechanical`: renames, moves, imports, formatting
+  - `tests`: tests
+  - `docs`: docs, CI, dependencies, config
+  - `generated`: lockfiles, snapshots, generated code
+- `attention` and `steps` are computed by the caller; dinoculus never runs an LLM. While computing them, the load command should report progress with [`step: <text>` stderr lines](#progress-steps).
 - `origins`: optional. A label per hunk (e.g. where it comes from), shown as a small badge at the end of the hunk's `@@` header: `[{ "path": "src/a.rs", "hunk": 0, "origin": "PR" }]`, `hunk` = 0-based index of the hunk within that file in `diff`. Unknown paths and indexes are ignored; absent = no badges.
 - A load needs `refs` + `diff`, a non-empty [`diffs`](#named-diffs), or [`folder`](#folder) (only one of them); otherwise it fails with `unexpected load output: …`.
 
@@ -118,7 +134,7 @@ Instead of `refs` + `diff`, a load (version 2) may give `diffs`: several named d
 
 - Global (top level): `version`, `title`, `viewer`, `mode`, `selected`.
 - `selected` (optional): the `name` of the diff active at launch; absent, `null` or an unknown name → the first one. Ignored without `diffs`, not re-applied on refresh.
-- Per diff (each item of `diffs`): `name` (required, unique), `refs`, `diff`, `threads`, `images`, `sources`, `attention`, `origins`, same meaning and optionality as at the top level.
+- Per diff (each item of `diffs`): `name` (required, unique), `refs`, `diff`, `threads`, `images`, `sources`, `attention`, `steps`, `origins`, same meaning and optionality as at the top level.
 - The same thread (`threads[].id`) may appear in several diffs, with lines valid in each diff.
 - With 2 or more diffs, a segmented control in the top strip (after the title; in a window narrower than 950 px, behind a "⋯" pill left of Settings) shows the names in order, the `selected` one (else the first) active at launch. Clicking a name shows that diff: files, tree, threads, refs, attention, previews, diff stat.
 - Line drafts and viewed files are per diff, kept when switching. Draft replies, reply boxes and resolve marks are keyed by thread id and shared by all diffs: a reply typed on a thread in one diff shows on that thread in the others and is sent once. Send feedback sends the drafts of all diffs in one submission; the count badge counts all of them.

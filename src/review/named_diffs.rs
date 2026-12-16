@@ -88,26 +88,6 @@ impl ReviewView {
             });
     }
 
-    pub fn store_attention_scores(
-        &mut self,
-        index: usize,
-        scores: AttentionScores,
-        cx: &mut Context<Self>,
-    ) {
-        match self.parked_diffs.get_mut(index).and_then(Option::as_mut) {
-            Some(parked) => {
-                parked.attention_sort = parked.attention_sort.follow_new_scores(&scores);
-                parked.attention_scores = scores;
-            }
-            None => {
-                self.attention_scores = scores;
-                self.attention_hovered = None;
-                self.guided_section = None;
-                self.sort_by_new_scores(cx);
-            }
-        }
-    }
-
     pub(super) fn retain_thread_drafts(&mut self) {
         let open: HashMap<String, bool> = self
             .list_diffs()
