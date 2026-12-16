@@ -157,7 +157,9 @@ impl CommentWheel {
     fn track(&mut self, event: &ScrollWheelEvent, cx: &mut Context<ReviewView>) {
         let now = Instant::now();
         if matches!(event.touch_phase, TouchPhase::Started)
-            || self.last_event.is_none_or(|last| now - last > WHEEL_GESTURE_GAP)
+            || self
+                .last_event
+                .is_none_or(|last| now - last > WHEEL_GESTURE_GAP)
         {
             self.seen_motion = false;
         }
