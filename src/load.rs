@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::SharedString;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use crate::attention::{Attention, ReviewStep};
@@ -23,7 +23,7 @@ pub struct Mode {
     pub submit_label: String,
     #[serde(default)]
     pub events: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub outputs: Outputs,
 }
 
@@ -259,6 +259,14 @@ fn format_load_error(error: serde_json::Error) -> String {
     format!("unexpected load output: {error}")
 }
 
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
 fn read_load_output(output: LoadOutput, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
     let version = output.version.unwrap_or(LOAD_FORMAT);
     if version > LOAD_FORMAT {
@@ -428,6 +436,7 @@ mod tests {
         let outputs: Vec<Outputs> = [
             "",
             r#", "outputs": { "stdout": "omp", "submit": "GitHub" }"#,
+            r#", "outputs": null"#,
         ]
         .iter()
         .map(|outputs| {
@@ -448,6 +457,7 @@ mod tests {
                     stdout: "omp".to_string(),
                     submit: "GitHub".to_string(),
                 },
+                Outputs::default(),
             ]
         );
     }
