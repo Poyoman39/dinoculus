@@ -20,23 +20,16 @@ use crate::review::ReviewView;
 use crate::review::line_menu::build_menu_item;
 use crate::review::path_label::render_path_label;
 use crate::review::tree_card::render_diff_stat;
-use crate::settings::get_settings;
+use crate::settings::{SortMode, get_settings};
 use crate::theme::{self, Palette};
 use crate::tree::{TreeEntry, TreeRow};
 
-type Choice = (&'static str, bool, bool);
+pub(super) type Choice = (&'static str, bool, bool);
 
-type PickChoice = fn(&mut ReviewView, usize, &mut Context<ReviewView>);
+pub(super) type PickChoice = fn(&mut ReviewView, usize, &mut Context<ReviewView>);
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum SortMode {
-    #[default]
-    Default,
-    Attention,
-    Guided,
-}
-
-const SORT_MODES: [SortMode; 3] = [SortMode::Default, SortMode::Attention, SortMode::Guided];
+pub(super) const SORT_MODES: [SortMode; 3] =
+    [SortMode::Default, SortMode::Attention, SortMode::Guided];
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct AttentionSort {
@@ -45,16 +38,34 @@ pub(super) struct AttentionSort {
 
 impl AttentionSort {
     pub(super) fn follow_new_scores(self, scores: &AttentionScores) -> Self {
-        let auto_sorted = self.mode == SortMode::Default
-            && get_settings().attention_auto_sort
-            && !scores.is_empty();
+        let default_sort = get_settings().default_sort;
         Self {
-            mode: if auto_sorted {
-                SortMode::Attention
+            mode: if self.mode == SortMode::Default && is_sort_available(default_sort, scores) {
+                default_sort
             } else {
                 self.mode
             },
         }
+    }
+}
+
+pub(super) fn get_sort_label(mode: SortMode) -> &'static str {
+    match mode {
+        SortMode::Default => "Default order",
+        SortMode::Attention => "Attention",
+        SortMode::Guided => "Guided",
+    }
+}
+
+pub(super) fn list_default_sort_choices(selected: SortMode) -> [Choice; 3] {
+    SORT_MODES.map(|mode| (get_sort_label(mode), mode == selected, true))
+}
+
+fn is_sort_available(mode: SortMode, scores: &AttentionScores) -> bool {
+    match mode {
+        SortMode::Default => true,
+        SortMode::Attention => !scores.is_empty(),
+        SortMode::Guided => !scores.sections.is_empty(),
     }
 }
 
@@ -69,12 +80,7 @@ impl ReviewView {
     }
 
     fn set_sort_mode(&mut self, mode: SortMode, cx: &mut Context<Self>) {
-        let available = match mode {
-            SortMode::Default => true,
-            SortMode::Attention => !self.attention_scores.is_empty(),
-            SortMode::Guided => !self.attention_scores.sections.is_empty(),
-        };
-        if !available {
+        if !is_sort_available(mode, &self.attention_scores) {
             return;
         }
         self.attention_sort = AttentionSort { mode };
@@ -168,13 +174,20 @@ impl ReviewView {
     }
 
     fn list_sort_choices(&self) -> [Choice; 3] {
-        let sorted = self.is_attention_sorted();
-        let guided = self.is_guided();
-        [
-            ("Default order", !sorted && !guided, true),
-            ("Attention", sorted, !self.attention_scores.is_empty()),
-            ("Guided", guided, !self.attention_scores.sections.is_empty()),
-        ]
+        let shown = if self.is_guided() {
+            SortMode::Guided
+        } else if self.is_attention_sorted() {
+            SortMode::Attention
+        } else {
+            SortMode::Default
+        };
+        SORT_MODES.map(|mode| {
+            (
+                get_sort_label(mode),
+                mode == shown,
+                is_sort_available(mode, &self.attention_scores),
+            )
+        })
     }
 
     pub(super) fn render_tree_toolbar(
@@ -252,7 +265,7 @@ impl ReviewView {
 }
 
 #[cfg(target_os = "macos")]
-fn open_choice_menu<const N: usize>(
+pub(super) fn open_choice_menu<const N: usize>(
     choices: [Choice; N],
     pick: PickChoice,
     window: &mut Window,
@@ -271,7 +284,7 @@ fn open_choice_menu<const N: usize>(
 }
 
 #[cfg(not(target_os = "macos"))]
-fn build_choice_menu<const N: usize>(
+pub(super) fn build_choice_menu<const N: usize>(
     menu: PopupMenu,
     view: &Entity<ReviewView>,
     choices: [Choice; N],

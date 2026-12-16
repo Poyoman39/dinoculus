@@ -2,32 +2,31 @@ use gpui::{
     AnyElement, Context, Entity, Focusable, FontWeight, IntoElement, ParentElement, SharedString,
     Styled, Window, div, prelude::*, px, rgb, rgba,
 };
+#[cfg(not(target_os = "macos"))]
+use gpui_component::Sizable;
+#[cfg(not(target_os = "macos"))]
+use gpui_component::button::Button;
 use gpui_component::input::{Enter, Escape, Input, InputState};
-use gpui_component::switch::Switch;
+#[cfg(not(target_os = "macos"))]
+use gpui_component::menu::DropdownMenu;
 
 use crate::button::render_small_button;
 use crate::review::ReviewView;
+#[cfg(not(target_os = "macos"))]
+use crate::review::attention_sort::build_choice_menu;
+#[cfg(target_os = "macos")]
+use crate::review::attention_sort::open_choice_menu;
+use crate::review::attention_sort::{SORT_MODES, get_sort_label, list_default_sort_choices};
 use crate::settings::{
-    ATTENTION_AUTO_SORT_ENV, DEFAULT_EDITOR, EDITOR_ENV, get_settings, load_settings, read_env,
+    DEFAULT_EDITOR, DEFAULT_SORT_ENV, EDITOR_ENV, SortMode, get_settings, load_settings, read_env,
     write_user_settings,
 };
 use crate::theme::{self, Palette};
 
-type SetToggle = fn(&mut ReviewView, bool, &mut Context<ReviewView>);
-
 pub(super) struct SettingsModal {
     editor: Entity<InputState>,
-    attention_auto_sort: bool,
+    default_sort: SortMode,
     error: Option<SharedString>,
-}
-
-struct Toggle {
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    env_name: &'static str,
-    value: bool,
-    set: SetToggle,
 }
 
 impl ReviewView {
@@ -37,7 +36,7 @@ impl ReviewView {
         window.focus(&editor.read(cx).focus_handle(cx));
         self.settings_modal = Some(SettingsModal {
             editor,
-            attention_auto_sort: settings.attention_auto_sort,
+            default_sort: settings.default_sort,
             error: None,
         });
         cx.notify();
@@ -48,9 +47,9 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn set_attention_auto_sort(&mut self, attention_auto_sort: bool, cx: &mut Context<Self>) {
+    fn pick_default_sort(&mut self, choice: usize, cx: &mut Context<Self>) {
         self.settings_modal = self.settings_modal.take().map(|modal| SettingsModal {
-            attention_auto_sort,
+            default_sort: SORT_MODES.get(choice).copied().unwrap_or(modal.default_sort),
             ..modal
         });
         cx.notify();
@@ -60,7 +59,7 @@ impl ReviewView {
         let Some(modal) = self.settings_modal.as_ref() else {
             return;
         };
-        let result = write_user_settings(&modal.editor.read(cx).value(), modal.attention_auto_sort)
+        let result = write_user_settings(&modal.editor.read(cx).value(), modal.default_sort)
             .and_then(|()| load_settings());
         self.settings_modal = result.err().and_then(|error| {
             self.settings_modal.take().map(|modal| SettingsModal {
@@ -77,10 +76,7 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let modal = self.settings_modal.as_ref()?;
-        let attention_rows: Vec<AnyElement> = list_toggles(modal)
-            .into_iter()
-            .map(|toggle| render_toggle_row(toggle, palette, cx))
-            .collect();
+        let default_sort_row = render_default_sort_row(modal.default_sort, palette, cx);
         Some(
             div()
                 .id("settings-modal")
@@ -125,7 +121,7 @@ impl ReviewView {
                             )],
                             palette,
                         ))
-                        .child(render_section("Attention", attention_rows, palette))
+                        .child(render_section("Review", vec![default_sort_row], palette))
                         .when_some(modal.error.clone(), |card, error| {
                             card.child(div().text_color(rgb(palette.removed_text)).child(error))
                         })
@@ -150,17 +146,6 @@ impl ReviewView {
                 ),
         )
     }
-}
-
-fn list_toggles(modal: &SettingsModal) -> [Toggle; 1] {
-    [Toggle {
-        id: "attention-auto-sort",
-        title: "Auto sort by attention once available",
-        description: "Reorders the file list when scores arrive.",
-        env_name: ATTENTION_AUTO_SORT_ENV,
-        value: modal.attention_auto_sort,
-        set: ReviewView::set_attention_auto_sort,
-    }]
 }
 
 fn create_settings_input(
@@ -228,22 +213,62 @@ fn render_input_row(
     )
 }
 
-fn render_toggle_row(
-    toggle: Toggle,
+fn render_default_sort_row(
+    default_sort: SortMode,
     palette: &Palette,
     cx: &mut Context<ReviewView>,
 ) -> AnyElement {
-    let set = toggle.set;
     render_row(
-        toggle.title,
-        describe_override(toggle.env_name).or_else(|| Some(toggle.description.to_string())),
-        Switch::new(toggle.id)
-            .checked(toggle.value)
-            .on_click(cx.listener(move |view, checked: &bool, _, cx| set(view, *checked, cx)))
-            .into_any_element(),
+        "Default sort",
+        describe_override(DEFAULT_SORT_ENV)
+            .or_else(|| Some("Applied when scores or the guide arrive.".to_string())),
+        render_default_sort_button(default_sort, palette, cx),
         false,
         palette,
     )
+}
+
+#[cfg(target_os = "macos")]
+fn render_default_sort_button(
+    default_sort: SortMode,
+    palette: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> AnyElement {
+    render_small_button(
+        "settings-default-sort",
+        get_sort_label(default_sort),
+        palette,
+        cx.listener(move |_, _, window, cx| {
+            open_choice_menu(
+                list_default_sort_choices(default_sort),
+                ReviewView::pick_default_sort,
+                window,
+                cx,
+            )
+        }),
+    )
+    .into_any_element()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn render_default_sort_button(
+    default_sort: SortMode,
+    _: &Palette,
+    cx: &mut Context<ReviewView>,
+) -> AnyElement {
+    let view = cx.entity();
+    Button::new("settings-default-sort")
+        .small()
+        .label(get_sort_label(default_sort))
+        .dropdown_menu(move |menu, _, _| {
+            build_choice_menu(
+                menu,
+                &view,
+                list_default_sort_choices(default_sort),
+                ReviewView::pick_default_sort,
+            )
+        })
+        .into_any_element()
 }
 
 fn render_row(

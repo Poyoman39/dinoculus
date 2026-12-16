@@ -82,26 +82,26 @@ An install from the installer updates itself: a launch checks at most once a day
 
 Attention scores and guided review steps come from the caller, in the load JSON (`attention` and `steps` fields, see [Adapter contract](adapter-contract.md#load)); dinoculus never computes them. Each score says how much a reviewer's attention a hunk deserves. Scores below 0.4 show nothing, 0.4 to below 0.7 a faint grey band at the left of the hunk and a faint mark in the diff scrollbar, 0.7 and up a stronger one; each file in the tree shows its highest level as a band too. Hovering the band highlights it and shows its level and score. The caller may also flag a line that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug): that line gets an amber hatched band at its left and an amber mark in the diff scrollbar, its file gets an amber hatched band in the tree, and hovering the line shows the reason at its right end. A refresh replaces the scores with the new load ones.
 
-The sort button at the top of the file tree offers Default order, Attention (greyed out until there are scores) or Guided (greyed out until there are steps); `o` switches between Default order and Attention. Guided orders the files by review step, under one header per step. Sorted by attention, the file tree becomes a flat list: files with a flagged line first, then by highest hunk score, files without scores last in their usual order. Each row shows the file name and its folder, dimmed and cut from the start when space runs out. The diff follows the same order, and `]` / `[` too. The order follows new scores, and each named diff keeps its own choice; it is off at launch and not saved, unless `attention.auto_sort` is on: then each diff switches to Attention as soon as a load brings scores for it. Going back to Default order holds until the next new scores.
+The sort button at the top of the file tree offers Default order, Attention (greyed out until there are scores) or Guided (greyed out until there are steps); `o` switches between Default order and Attention. Guided orders the files by review step, under one header per step. Sorted by attention, the file tree becomes a flat list: files with a flagged line first, then by highest hunk score, files without scores last in their usual order. Each row shows the file name and its folder, dimmed and cut from the start when space runs out. The diff follows the same order, and `]` / `[` too. The order follows new scores, and each named diff keeps its own choice; it is off at launch and not saved, unless `review.default_sort` is set to `"attention"` or `"guided"`. With either value, each diff switches to that sort as soon as a load brings scores or the guide. Picking Default order holds until the next new scores.
 
 ## Settings
 
 dinoculus reads two TOML files, merged key by key; a higher layer wins:
 
-1. environment variables: `DINOCULUS_EDITOR`, `DINOCULUS_ATTENTION_AUTO_SORT=1`
+1. environment variables: `DINOCULUS_EDITOR`, `DINOCULUS_DEFAULT_SORT`
 2. user file: `$XDG_CONFIG_HOME/dinoculus/config.toml`, else `~/.config/dinoculus/config.toml`
 3. repo file: `<repo root>/.dinoculus/config.toml` (only inside a git repo)
-4. defaults: editor `zed`, `auto_sort = false`
+4. defaults: editor `zed`, `default_sort = "default"`
 
 ```toml
 [editor]
 command = "zed"
-[attention]
-auto_sort = false
+[review]
+default_sort = "default"
 ```
 
-`Cmd+,`, dinoculus > Settings… in the menu bar, or the "Settings" pill at the right of the title strip opens a settings window to change editor command and auto sort by attention. Save writes the user file (created if missing, other keys preserved, comments dropped) and applies at once without restart; it never writes the repo file. A field set by an environment variable shows "Overridden by <VAR>", since that variable wins over the file.
+`Cmd+,`, dinoculus > Settings… in the menu bar, or the "Settings" pill at the right of the title strip opens a settings window to change editor command and default sort preference. Save writes the user file (created if missing, other keys preserved, comments dropped) and applies at once without restart; it never writes the repo file. A field set by an environment variable shows "Overridden by <VAR>", since that variable wins over the file.
 
-`attention.auto_sort = true` sorts the file tree by attention when a load brings scores. A missing file is skipped and unknown keys are ignored. An invalid file prints `dinoculus: <path>: <error>` on stderr and exits 1 before any window opens.
+With `review.default_sort` set to `"attention"` or `"guided"`, each diff automatically switches to that sort when a load brings scores or the guide. Values: `"default"` (Default order), `"attention"` (sort by attention), `"guided"` (sort by review step). A missing file is skipped and unknown keys are ignored. An invalid file prints `dinoculus: <path>: <error>` on stderr and exits 1 before any window opens.
 
 A repo `.dinoculus/config.toml` can set an editor command, which dinoculus runs when you open a file in your editor, so it is ignored until you trust it: `dinoculus trust` (needs a terminal) prints the file and asks `Trust it? [y/N]`. Until then, and again whenever the file changes, dinoculus prints `dinoculus: <path> is not trusted, run 'dinoculus trust'` on stderr and opens without the repo layer.

@@ -5,21 +5,21 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 use crate::command::{TIMEOUT, run_shell};
 
 pub const DEFAULT_EDITOR: &str = "zed";
 pub const EDITOR_ENV: &str = "DINOCULUS_EDITOR";
-pub const ATTENTION_AUTO_SORT_ENV: &str = "DINOCULUS_ATTENTION_AUTO_SORT";
+pub const DEFAULT_SORT_ENV: &str = "DINOCULUS_DEFAULT_SORT";
 const NO_REPO_CONFIG: &str = "no .dinoculus/config.toml in this repo";
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Layer {
     editor: EditorLayer,
-    attention: AttentionLayer,
+    review: ReviewLayer,
 }
 
 #[derive(Default, Deserialize)]
@@ -30,19 +30,28 @@ struct EditorLayer {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct AttentionLayer {
-    auto_sort: Option<bool>,
+struct ReviewLayer {
+    default_sort: Option<SortMode>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortMode {
+    #[default]
+    Default,
+    Attention,
+    Guided,
 }
 
 pub struct Settings {
     pub editor: String,
-    pub attention_auto_sort: bool,
+    pub default_sort: SortMode,
 }
 
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| {
     RwLock::new(Arc::new(Settings {
         editor: DEFAULT_EDITOR.to_string(),
-        attention_auto_sort: false,
+        default_sort: SortMode::Default,
     }))
 });
 
@@ -59,7 +68,7 @@ pub fn load_settings() -> Result<(), String> {
     Ok(())
 }
 
-pub fn write_user_settings(editor: &str, attention_auto_sort: bool) -> Result<(), String> {
+pub fn write_user_settings(editor: &str, default_sort: SortMode) -> Result<(), String> {
     let path = get_user_config_path().ok_or("no config directory: set HOME or XDG_CONFIG_HOME")?;
     let table = read_config(&path)?.map_or_else(
         || Ok(Table::new()),
@@ -69,15 +78,15 @@ pub fn write_user_settings(editor: &str, attention_auto_sort: bool) -> Result<()
         },
     )?;
     let editor_section = build_section(&table, "editor", [("command", build_text_value(editor))]);
-    let attention_section = build_section(
+    let review_section = build_section(
         &table,
-        "attention",
-        [("auto_sort", Some(Value::Boolean(attention_auto_sort)))],
+        "review",
+        [("default_sort", Value::try_from(default_sort).ok())],
     );
     let updated = replace_entry(
         replace_entry(table, "editor", Some(editor_section)),
-        "attention",
-        Some(attention_section),
+        "review",
+        Some(review_section),
     );
     let content = toml::to_string(&updated).map_err(|error| error.to_string())?;
     path.parent()
@@ -126,10 +135,11 @@ fn read_settings() -> Result<Settings, String> {
             .or(repo.editor.command)
             .filter(|command| !command.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_EDITOR.to_string()),
-        attention_auto_sort: read_env_flag(ATTENTION_AUTO_SORT_ENV)
-            .or(user.attention.auto_sort)
-            .or(repo.attention.auto_sort)
-            .unwrap_or(false),
+        default_sort: read_env(DEFAULT_SORT_ENV)
+            .and_then(|value| Value::String(value).try_into().ok())
+            .or(user.review.default_sort)
+            .or(repo.review.default_sort)
+            .unwrap_or_default(),
     })
 }
 
