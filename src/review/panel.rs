@@ -19,11 +19,9 @@ use crate::theme::{self, Palette};
 pub(super) enum PanelItem {
     CommentsHeader,
     CommentsEmpty,
-    CommentGroup { file: usize },
     Comment(LineRef),
     ThreadsHeader,
     ThreadsEmpty,
-    ThreadGroup { first_thread: usize },
     Thread(usize),
 }
 
@@ -89,22 +87,8 @@ impl ReviewView {
     }
 
     fn build_panel_items(&self) -> Vec<PanelItem> {
-        let anchors: Vec<LineRef> = self.comments.keys().copied().collect();
-        let comment_items = anchors.chunk_by(|a, b| a.file == b.file).flat_map(|group| {
-            once(PanelItem::CommentGroup {
-                file: group[0].file,
-            })
-            .chain(group.iter().copied().map(PanelItem::Comment))
-        });
-        let thread_indices: Vec<usize> = (0..self.threads.len()).collect();
-        let thread_items = thread_indices
-            .chunk_by(|a, b| self.threads[*a].thread.path == self.threads[*b].thread.path)
-            .flat_map(|group| {
-                once(PanelItem::ThreadGroup {
-                    first_thread: group[0],
-                })
-                .chain(group.iter().copied().map(PanelItem::Thread))
-            });
+        let comment_items = self.comments.keys().copied().map(PanelItem::Comment);
+        let thread_items = (0..self.threads.len()).map(PanelItem::Thread);
         once(PanelItem::CommentsHeader)
             .chain(self.comments.is_empty().then_some(PanelItem::CommentsEmpty))
             .chain(comment_items)
@@ -128,16 +112,9 @@ impl ReviewView {
             PanelItem::CommentsEmpty => {
                 render_note(self.review.mode.empty_hint.clone().into(), palette)
             }
-            PanelItem::CommentGroup { file } => {
-                render_group(self.review.files[file].path.clone(), palette)
-            }
             PanelItem::Comment(anchor) => self.render_comment_card(index, anchor, palette, cx),
             PanelItem::ThreadsHeader => self.render_threads_header(palette, cx),
             PanelItem::ThreadsEmpty => render_note("No review threads".into(), palette),
-            PanelItem::ThreadGroup { first_thread } => render_group(
-                self.threads[first_thread].thread.path.clone().into(),
-                palette,
-            ),
             PanelItem::Thread(thread) => {
                 self.render_thread_card(index, thread, &self.threads[thread], palette, cx)
             }
@@ -517,18 +494,6 @@ fn render_section_title(title: &'static str, count: usize, palette: &Palette) ->
                 .text_color(rgb(palette.text_muted))
                 .child(format!("— {count}")),
         )
-}
-
-fn render_group(path: SharedString, palette: &Palette) -> AnyElement {
-    div()
-        .px_1()
-        .pt_1p5()
-        .font_family(theme::MONO_FONT)
-        .text_size(px(11.))
-        .text_color(rgb(palette.text_faint))
-        .truncate()
-        .child(path)
-        .into_any_element()
 }
 
 fn render_location(location: String, palette: &Palette) -> impl IntoElement {
