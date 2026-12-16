@@ -41,7 +41,6 @@ impl ReviewView {
             .flex()
             .items_center()
             .gap_2()
-            .pl(px(theme::TRAFFIC_LIGHTS_WIDTH))
             .pr(px(theme::GAP + 6.))
             .text_size(px(12.))
             .text_color(rgb(palette.text_muted))
@@ -50,6 +49,7 @@ impl ReviewView {
                     window.titlebar_double_click();
                 }
             })
+            .child(self.render_title_strip_start(palette, cx))
             .child(
                 div()
                     .flex_1()
@@ -59,7 +59,6 @@ impl ReviewView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(render_tree_toggle(self.tree_visible, palette, cx))
                     .child(img(APP_ICON.clone()).size(px(14.)).flex_none())
                     .child(
                         div()
@@ -98,6 +97,23 @@ impl ReviewView {
                 strip.child(self.render_overflow_pill(palette, cx))
             })
             .child(render_settings_pill(palette, cx))
+    }
+
+    fn render_title_strip_start(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .h_full()
+            .flex()
+            .items_center()
+            .pl(px(theme::TRAFFIC_LIGHTS_WIDTH))
+            .child(render_tree_toggle(self.tree_visible, palette, cx))
+            .when(self.tree_visible, |start| {
+                start
+                    .w(px(theme::GAP + self.tree_width))
+                    .justify_between()
+                    .pr(px(theme::GAP))
+                    .child(self.render_sort_button(palette, cx))
+            })
     }
 
     fn has_collapsed_diff_switch(&self, window: &Window) -> bool {

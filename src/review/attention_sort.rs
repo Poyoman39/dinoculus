@@ -19,9 +19,8 @@ use crate::review::ReviewView;
 #[cfg(not(target_os = "macos"))]
 use crate::review::line_menu::build_menu_item;
 use crate::review::path_label::render_path_label;
-use crate::review::tree_card::render_diff_stat;
 use crate::settings::{SortMode, get_settings};
-use crate::theme::{self, Palette};
+use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow};
 
 pub(super) type Choice = (&'static str, bool, bool);
@@ -189,50 +188,18 @@ impl ReviewView {
             )
         })
     }
-
-    pub(super) fn render_tree_toolbar(
-        &self,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_1()
-            .pt_1()
-            .pr(px(theme::GAP))
-            .children(self.render_diff_sum(palette))
-            .child(self.render_sort_button(palette, cx))
-    }
-
-    fn render_diff_sum(&self, palette: &Palette) -> Option<impl IntoElement> {
-        (!self.review.folder).then(|| {
-            let (added, removed) = self
-                .review
-                .files
-                .iter()
-                .filter(|file| !file.binary)
-                .fold((0, 0), |(added, removed), file| {
-                    (added + file.added, removed + file.removed)
-                });
-            div()
-                .flex()
-                .gap_1()
-                .pl(px(7.))
-                .text_size(px(11.))
-                .children(render_diff_stat(added, removed, palette))
-        })
-    }
 }
 
 #[cfg(target_os = "macos")]
 impl ReviewView {
-    fn render_sort_button(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_sort_button(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .id("sort-button")
             .flex_none()
-            .ml_auto()
             .mr(px(3.))
             .p_1()
             .rounded_md()
@@ -249,10 +216,9 @@ impl ReviewView {
 
 #[cfg(not(target_os = "macos"))]
 impl ReviewView {
-    fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity();
         Button::new("sort-button")
-            .ml_auto()
             .ghost()
             .small()
             .icon(Icon::empty().path(SORT_ICON))

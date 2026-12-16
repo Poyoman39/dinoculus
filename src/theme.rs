@@ -162,7 +162,7 @@ pub const RESOLVED_OPACITY: f32 = 0.55;
 pub const CARD_RADIUS: f32 = 10.;
 pub const GAP: f32 = 8.;
 pub const TITLEBAR_HEIGHT: f32 = 38.;
-pub const TRAFFIC_LIGHTS_WIDTH: f32 = 76.;
+pub const TRAFFIC_LIGHTS_WIDTH: f32 = 79.;
 
 pub const MONO_FONT: &str = "Menlo";
 pub const CHEVRON_SIZE: f32 = 15.;
