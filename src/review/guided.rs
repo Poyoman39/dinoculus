@@ -413,10 +413,6 @@ impl ReviewView {
                 )
                 .when(dimmed, |header| header.opacity(DIMMED_GROUP_OPACITY))
                 .pl_0()
-                .when_some(
-                    self.get_section_why(section).filter(|_| !collapsed),
-                    |header, why| header.tooltip(build_why_tooltip(why)),
-                )
                 .on_click(cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)))
                 .when(comment_count > 0, |header| {
                     header.child(
@@ -470,7 +466,7 @@ impl ReviewView {
                 }),
             )
             .when_some(
-                self.get_section_why(section).filter(|_| collapsed),
+                self.get_section_why(section),
                 |row, why| {
                     row.child(
                         div()
