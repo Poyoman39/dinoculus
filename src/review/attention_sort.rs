@@ -18,7 +18,7 @@ use crate::file_icons::SORT_ICON;
 use crate::review::ReviewView;
 #[cfg(not(target_os = "macos"))]
 use crate::review::line_menu::build_menu_item;
-use crate::review::path_label::render_path_label;
+use crate::review::path_label::{Ellipsis, render_path_label};
 use crate::settings::{SortMode, get_settings};
 use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow};
@@ -150,7 +150,10 @@ impl ReviewView {
     ) -> AnyElement {
         let label = div().flex_1().min_w_0().pl_1p5();
         if !self.is_attention_sorted() {
-            return label.truncate().child(name.clone()).into_any_element();
+            return label
+                .overflow_hidden()
+                .child(render_path_label(name.clone(), Ellipsis::End))
+                .into_any_element();
         }
         label
             .flex()
@@ -167,6 +170,7 @@ impl ReviewView {
                     .text_color(rgb(palette.text_muted))
                     .child(render_path_label(
                         get_folder_path(&self.review.files[file].path).into(),
+                        Ellipsis::Start,
                     )),
             )
             .into_any_element()

@@ -13,7 +13,7 @@ use gpui_component::tooltip::Tooltip;
 use crate::button::{ButtonSize, render_button};
 use crate::file_icons::get_file_icon;
 use crate::review::guided::BUTTON_INSET;
-use crate::review::path_label::render_path_label;
+use crate::review::path_label::{Ellipsis, render_path_label};
 use crate::review::tree_card::render_diff_stat;
 use crate::review::{ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
@@ -206,7 +206,10 @@ impl ReviewView {
                                                     Tooltip::new(path.clone()).build(window, cx)
                                                 }
                                             })
-                                            .child(render_path_label(diff.path.clone())),
+                                            .child(render_path_label(
+                                                diff.path.clone(),
+                                                Ellipsis::Start,
+                                            )),
                                     ),
                             )
                             .when(!diff.binary && !self.review.folder, |title| {
