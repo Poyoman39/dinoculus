@@ -5,8 +5,16 @@ use gpui::{
 
 const ELLIPSIS: &str = "…";
 
+#[derive(Clone, Copy)]
+pub enum Ellipsis {
+    Start,
+    Middle,
+    End,
+}
+
 pub struct PathLabel {
     path: SharedString,
+    ellipsis: Ellipsis,
 }
 
 pub struct PathLabelLayout {
@@ -16,8 +24,50 @@ pub struct PathLabelLayout {
     line_height: Pixels,
 }
 
-pub fn render_path_label(path: SharedString) -> PathLabel {
-    PathLabel { path }
+pub fn render_path_label(path: SharedString, ellipsis: Ellipsis) -> PathLabel {
+    PathLabel { path, ellipsis }
+}
+
+fn find_suffix_start(
+    line: &ShapedLine,
+    available: Pixels,
+    starts: impl IntoIterator<Item = usize>,
+) -> Option<usize> {
+    starts
+        .into_iter()
+        .find(|&index| line.width - line.x_for_index(index) <= available)
+}
+
+fn format_start(path: &str, line: &ShapedLine, available: Pixels) -> String {
+    let start = find_suffix_start(line, available, path.char_indices().map(|(index, _)| index))
+        .unwrap_or(path.len());
+    format!("{ELLIPSIS}{}", &path[start..])
+}
+
+fn format_end(path: &str, line: &ShapedLine, available: Pixels) -> String {
+    let end = path
+        .char_indices()
+        .map(|(index, _)| index)
+        .rev()
+        .find(|&index| line.x_for_index(index) <= available)
+        .unwrap_or(0);
+    format!("{}{ELLIPSIS}", &path[..end])
+}
+
+fn format_middle(path: &str, line: &ShapedLine, available: Pixels) -> String {
+    path.find('/')
+        .map(|slash| slash + 1)
+        .filter(|&head_end| line.x_for_index(head_end) <= available)
+        .map(|head_end| {
+            let rest = &path[head_end..];
+            let segment_starts = rest.match_indices('/').map(|(index, _)| head_end + index);
+            let char_starts = rest.char_indices().map(|(index, _)| head_end + index);
+            let tail_width = available - line.x_for_index(head_end);
+            let start = find_suffix_start(line, tail_width, segment_starts.chain(char_starts))
+                .unwrap_or(path.len());
+            format!("{}{ELLIPSIS}{}", &path[..head_end], &path[start..])
+        })
+        .unwrap_or_else(|| format_end(path, line, available))
 }
 
 fn shape_text(text: SharedString, layout: &PathLabelLayout, window: &Window) -> ShapedLine {
@@ -92,20 +142,18 @@ impl Element for PathLabel {
         window: &mut Window,
         _: &mut App,
     ) -> Self::PrepaintState {
-        let full_width = layout.full_line.width;
-        if full_width <= bounds.size.width {
+        if layout.full_line.width <= bounds.size.width {
             return layout.full_line.clone();
         }
         let ellipsis_width = shape_text(ELLIPSIS.into(), layout, window).width;
-        let suffix_width = bounds.size.width - ellipsis_width;
-        let start = self
-            .path
-            .char_indices()
-            .map(|(index, _)| index)
-            .find(|&index| full_width - layout.full_line.x_for_index(index) <= suffix_width)
-            .unwrap_or(self.path.len());
+        let available = bounds.size.width - ellipsis_width;
+        let format = match self.ellipsis {
+            Ellipsis::Start => format_start,
+            Ellipsis::Middle => format_middle,
+            Ellipsis::End => format_end,
+        };
         shape_text(
-            format!("{ELLIPSIS}{}", &self.path[start..]).into(),
+            format(&self.path, &layout.full_line, available).into(),
             layout,
             window,
         )

@@ -10,6 +10,7 @@ use gpui_component::Icon;
 use crate::attention::{ATTENTION_BAR_WIDTH, render_flag_band};
 use crate::diff::{FileDiff, FileStatus};
 use crate::file_icons::{FOLDER_ICON, FOLDER_OPEN_ICON, get_file_icon};
+use crate::review::path_label::{Ellipsis, render_path_label};
 use crate::review::{ResizedCard, ReviewView, Row, render_resize_handle};
 use crate::scrollbar::{ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
@@ -289,7 +290,13 @@ fn render_folder_row(
                 .size(px(13.))
                 .text_color(rgb(palette.text_muted)),
         )
-        .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(render_path_label(name.clone(), Ellipsis::Middle)),
+        )
         .into_any_element()
 }
 
