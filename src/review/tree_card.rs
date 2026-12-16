@@ -95,7 +95,7 @@ impl ReviewView {
                         cx,
                     )),
             )
-            .child(self.render_tree_footer(palette, cx))
+            .child(self.render_dim_switch(palette, cx))
     }
 
     fn render_tree_row(

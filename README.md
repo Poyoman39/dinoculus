@@ -58,7 +58,7 @@ Per-hunk scores draw your eye to the code that deserves it: a neutral grey band 
 
 Scores come from the load JSON (`attention` field, see [Adapter contract](docs/adapter-contract.md)) or from any local LLM or agent CLI that dinoculus runs itself (for example `omp -p` or `claude -p`): on demand with `a` or the Attention pill in the title strip, or automatically after each load. The command reads the hunks and the expected format on stdin.
 
-Once scores exist, `o`, the Attention pill's menu or the sort button under the file tree sorts the files by attention: a flat list with flagged files first, then the highest scores, and the diff in the same order.
+Once scores exist, `o` or the Attention pill's menu sorts the files by attention: a flat list with flagged files first, then the highest scores, and the diff in the same order.
 
 Set it up in the Settings modal (Cmd+,) or a config file:
 
