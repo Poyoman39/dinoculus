@@ -102,9 +102,7 @@ impl ReviewView {
                 .find_next_header(header)
                 .filter(|next| self.is_row_in_reach(*next))
                 .and_then(&get_row_top)
-                .map(|next_top| {
-                    (next_top + px(FILE_HEADER_TOP_PADDING) - step_height).max(px(0.))
-                });
+                .map(|next_top| (next_top + px(FILE_HEADER_TOP_PADDING) - step_height).max(px(0.)));
             div()
                 .flex_none()
                 .flex()
