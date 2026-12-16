@@ -201,6 +201,9 @@ fn apply_component_theme(palette: &Palette, cx: &mut App) {
     theme.background = rgb(palette.inset).into();
     theme.input = rgb(palette.border).into();
     theme.ring = rgb(palette.accent).into();
+    theme.primary = rgb(palette.accent).into();
+    theme.switch = rgb(palette.button_divider).into();
+    theme.switch_thumb = rgb(0xffffff).into();
     theme.foreground = rgb(palette.text).into();
     theme.muted_foreground = rgb(palette.text_muted).into();
     theme.caret = rgb(palette.accent).into();

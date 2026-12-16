@@ -88,11 +88,23 @@ impl ReviewView {
             });
     }
 
-    pub fn find_parked_attention_scores(&mut self, index: usize) -> Option<&mut AttentionScores> {
-        self.parked_diffs
-            .get_mut(index)?
-            .as_mut()
-            .map(|parked| &mut parked.attention_scores)
+    pub fn store_attention_scores(
+        &mut self,
+        index: usize,
+        scores: AttentionScores,
+        cx: &mut Context<Self>,
+    ) {
+        match self.parked_diffs.get_mut(index).and_then(Option::as_mut) {
+            Some(parked) => {
+                parked.attention_sort = parked.attention_sort.follow_new_scores(&scores);
+                parked.attention_scores = scores;
+            }
+            None => {
+                self.attention_scores = scores;
+                self.attention_hovered = None;
+                self.sort_by_new_scores(cx);
+            }
+        }
     }
 
     pub(super) fn retain_thread_drafts(&mut self) {
@@ -301,9 +313,10 @@ fn build_parked_diff(
     let editor = drafts
         .editor
         .and_then(|draft| locate_comment(&diff.files, draft));
+    let attention_scores = build_attention_scores(&diff.files, &diff.attention);
     let parked = ParkedDiff {
-        attention_scores: build_attention_scores(&diff.files, &diff.attention),
-        attention_sort: AttentionSort::default(),
+        attention_sort: AttentionSort::default().follow_new_scores(&attention_scores),
+        attention_scores,
         comments: drafts
             .comments
             .into_iter()
@@ -346,6 +359,11 @@ fn refresh_parked_diff(
     parked.threads = place_threads(&diff.files, diff.threads, reply_inputs, window, cx);
     if !same_diff || !diff.attention.is_empty() {
         parked.attention_scores = build_attention_scores(&diff.files, &diff.attention);
+    }
+    if !same_diff {
+        parked.attention_sort = parked
+            .attention_sort
+            .follow_new_scores(&parked.attention_scores);
     }
     parked.refs = diff.refs;
     parked.files = diff.files;

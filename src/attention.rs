@@ -276,6 +276,7 @@ impl ReviewView {
         let files = self.review.files.clone();
         let run_files = files.clone();
         let diff_name = self.get_active_name().map(str::to_string);
+        self.attention_diff_name = diff_name.clone();
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_executor()
@@ -307,16 +308,8 @@ impl ReviewView {
                     analyzed: true,
                     ..build_attention_scores(files, &attention)
                 };
-                match target.map(|index| self.find_parked_attention_scores(index)) {
-                    None => {}
-                    Some(Some(parked)) => *parked = scores,
-                    Some(None) => {
-                        self.attention_scores = scores;
-                        self.attention_hovered = None;
-                        if self.is_attention_sorted() {
-                            self.apply_file_order();
-                        }
-                    }
+                if let Some(index) = target {
+                    self.store_attention_scores(index, scores, cx);
                 }
             }
             Err(error) => self.error = Some(error.into()),

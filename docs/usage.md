@@ -83,16 +83,16 @@ An install from the installer updates itself: a launch checks at most once a day
 
 An "Attention" pill in the title strip, or `a`, runs the attention command: it scores each hunk by how much a reviewer's attention it deserves. Its stdin holds the hunks and the expected format; its stdout is `{"attention": [{ "path": "src/a.rs", "hunk": 0, "score": 0.8 }]}` (same shape as the load `attention` field). It runs without a timeout; the pill shows a spinner and the elapsed seconds meanwhile. Scores below 0.4 show nothing, 0.4 to below 0.7 a faint grey band at the left of the hunk and a faint mark in the diff scrollbar, 0.7 and up a stronger one; each file in the tree shows its highest level as a band too. Hovering the band highlights it and shows its level and score. The command may also flag a line that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug): that line gets an amber hatched band at its left and an amber mark in the diff scrollbar, its file gets an amber hatched band in the tree, and hovering the line shows the reason at its right end. Its result replaces the current scores; a failure shows the first stderr line in the footer. A load or refresh resets the scores to the load ones. Without an attention command there is no pill.
 
-Once scores exist, the pill reads "Attention map" and opens a menu: Re-run analysis, and Sort by attention. The sort button at the top of the file tree offers Default order or Attention (Attention is greyed out until there are scores); `o` switches between the two. Sorted by attention, the file tree becomes a flat list: files with a flagged line first, then by highest hunk score, files without scores last in their usual order. Each row shows the file name and its folder, dimmed and cut from the start when space runs out. The diff follows the same order, and `]` / `[` too. The order follows new scores, and each named diff keeps its own choice; it is off at launch and not saved.
+Once scores exist, the pill reads "Attention map" and opens a menu: Re-run analysis, and Sort by attention. The sort button at the top of the file tree offers Default order or Attention (Attention is greyed out until there are scores); `o` switches between the two. Sorted by attention, the file tree becomes a flat list: files with a flagged line first, then by highest hunk score, files without scores last in their usual order. Each row shows the file name and its folder, dimmed and cut from the start when space runs out. The diff follows the same order, and `]` / `[` too. The order follows new scores, and each named diff keeps its own choice; it is off at launch and not saved, unless `attention.auto_sort` is on: then each diff switches to Attention as soon as new scores arrive for it (from the load or a finished analysis), and the top of the file tree shows "Sorting by attention… Ns" while the analysis runs. Going back to Default order holds until the next new scores.
 
 ## Settings
 
 dinoculus reads two TOML files, merged key by key; a higher layer wins:
 
-1. environment variables: `DINOCULUS_EDITOR`, `DINOCULUS_ATTENTION`, `DINOCULUS_ATTENTION_AUTO=1`
+1. environment variables: `DINOCULUS_EDITOR`, `DINOCULUS_ATTENTION`, `DINOCULUS_ATTENTION_AUTO=1`, `DINOCULUS_ATTENTION_AUTO_SORT=1`
 2. user file: `$XDG_CONFIG_HOME/dinoculus/config.toml`, else `~/.config/dinoculus/config.toml`
 3. repo file: `<repo root>/.dinoculus/config.toml` (only inside a git repo)
-4. defaults: editor `zed`, the lean attention command of the first of `omp` or `claude` found on PATH (none if neither is), `auto = false`
+4. defaults: editor `zed`, the lean attention command of the first of `omp` or `claude` found on PATH (none if neither is), `auto = false`, `auto_sort = false`
 
 ```toml
 [editor]
@@ -100,10 +100,11 @@ command = "zed"
 [attention]
 command = 'omp -p --no-session --no-tools --no-skills --no-rules --no-context-files --no-extensions --no-lsp --no-title --thinking off'
 auto = false
+auto_sort = false
 ```
 
-`Cmd+,`, dinoculus > Settings… in the menu bar, or the "Settings" pill at the right of the title strip opens a settings window to change editor command, attention command, and run attention after each load. Save writes the user file (created if missing, other keys preserved, comments dropped) and applies at once without restart; it never writes the repo file. A field set by an environment variable shows "Overridden by <VAR>", since that variable wins over the file.
+`Cmd+,`, dinoculus > Settings… in the menu bar, or the "Settings" pill at the right of the title strip opens a settings window to change editor command, attention command, run attention after each load, and auto sort by attention once available. Save writes the user file (created if missing, other keys preserved, comments dropped) and applies at once without restart; it never writes the repo file. A field set by an environment variable shows "Overridden by <VAR>", since that variable wins over the file.
 
-`attention.auto = true` runs the attention command after each load. A missing file is skipped and unknown keys are ignored. An invalid file prints `dinoculus: <path>: <error>` on stderr and exits 1 before any window opens.
+`attention.auto = true` runs the attention command after each load. `attention.auto_sort = true` sorts the file tree by attention once scores arrive. A missing file is skipped and unknown keys are ignored. An invalid file prints `dinoculus: <path>: <error>` on stderr and exits 1 before any window opens.
 
 A repo `.dinoculus/config.toml` can set an attention command, which then runs when you trigger the analysis, so it is ignored until you trust it: `dinoculus trust` (needs a terminal) prints the file and asks `Trust it? [y/N]`. Until then, and again whenever the file changes, dinoculus prints `dinoculus: <path> is not trusted, run 'dinoculus trust'` on stderr and opens without the repo layer.
