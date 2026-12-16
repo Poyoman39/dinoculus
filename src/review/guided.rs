@@ -465,25 +465,22 @@ impl ReviewView {
                     )
                 }),
             )
-            .when_some(
-                self.get_section_why(section),
-                |row, why| {
-                    row.child(
-                        div()
-                            .id(("diff-section-why", section))
-                            .pl(px(GROUP_CHEVRON_BOX + 4.))
-                            .cursor_pointer()
-                            .when(dimmed, |why| why.opacity(DIMMED_GROUP_OPACITY))
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(rgb(palette.text_faint))
-                            .on_click(
-                                cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)),
-                            )
-                            .child(why),
-                    )
-                },
-            )
+            .when_some(self.get_section_why(section), |row, why| {
+                row.child(
+                    div()
+                        .id(("diff-section-why", section))
+                        .pl(px(GROUP_CHEVRON_BOX + 4.))
+                        .cursor_pointer()
+                        .when(dimmed, |why| why.opacity(DIMMED_GROUP_OPACITY))
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(rgb(palette.text_faint))
+                        .on_click(
+                            cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)),
+                        )
+                        .child(why),
+                )
+            })
             .into_any_element()
     }
 
