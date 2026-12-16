@@ -51,7 +51,7 @@ pub struct Settings {
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| {
     RwLock::new(Arc::new(Settings {
         editor: DEFAULT_EDITOR.to_string(),
-        default_sort: SortMode::Default,
+        default_sort: SortMode::Guided,
     }))
 });
 
@@ -139,7 +139,7 @@ fn read_settings() -> Result<Settings, String> {
             .and_then(|value| Value::String(value).try_into().ok())
             .or(user.review.default_sort)
             .or(repo.review.default_sort)
-            .unwrap_or_default(),
+            .unwrap_or(SortMode::Guided),
     })
 }
 
