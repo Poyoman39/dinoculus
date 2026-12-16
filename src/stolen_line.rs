@@ -6,8 +6,8 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    Animation, AnimationExt, App, IntoElement, RenderImage, SharedString, div, img, prelude::*,
-    px, rgb, rgba,
+    Animation, AnimationExt, App, IntoElement, RenderImage, SharedString, div, img, prelude::*, px,
+    rgb, rgba,
 };
 
 use crate::spinner::rasterize_frame;
@@ -248,7 +248,9 @@ fn build_sprite_frames(poses: [Vec<&str>; 2], color: &str) -> Vec<Arc<RenderImag
     [false, true]
         .iter()
         .flat_map(|&mirrored| poses.iter().map(move |rows| (rows, mirrored)))
-        .map(|(rows, mirrored)| rasterize_frame(&build_sprite_svg(rows, color, mirrored, raster), raster))
+        .map(|(rows, mirrored)| {
+            rasterize_frame(&build_sprite_svg(rows, color, mirrored, raster), raster)
+        })
         .collect::<Option<_>>()
         .unwrap_or_default()
 }
@@ -398,7 +400,9 @@ fn render_label(label: &Label, scene: &Scene, palette: &Palette, delta: f32) -> 
     let center = get_path_position(scene.get_walk(label.by).path, delta) + SPRITE_SIDE / 2.;
     div()
         .absolute()
-        .left(px((center - LABEL_WIDTH / 2.).clamp(0., STRIP_WIDTH - LABEL_WIDTH)))
+        .left(px(
+            (center - LABEL_WIDTH / 2.).clamp(0., STRIP_WIDTH - LABEL_WIDTH)
+        ))
         .top(px(label.top))
         .w(px(LABEL_WIDTH))
         .flex()
@@ -430,7 +434,9 @@ pub fn render_stolen_line(line: StolenLine, cx: &App) -> impl IntoElement {
                             .chips
                             .iter()
                             .filter(|chip| chip.shown.contains(&local))
-                            .map(|chip| render_chip(chip, scene, line.resting_code, palette, local)),
+                            .map(|chip| {
+                                render_chip(chip, scene, line.resting_code, palette, local)
+                            }),
                     )
                     .child(render_sprite(&ECLIPS_FRAMES, &scene.eclips, local))
                     .child(render_sprite(&PISTACHE_FRAMES, &scene.pistache, local))
