@@ -568,7 +568,6 @@ impl ReviewView {
                     .top_0()
                     .right_0(),
             )
-            .child(self.render_tree_toolbar(palette, cx))
             .child(
                 div()
                     .id("guided-panel")

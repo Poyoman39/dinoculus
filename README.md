@@ -58,7 +58,7 @@ Per-hunk scores draw your eye to the code that deserves it: a neutral grey band 
 
 Scores, flagged lines and guided review steps come from the caller, in the load JSON (`attention` and `steps` fields, see [Adapter contract](docs/adapter-contract.md)); dinoculus never runs an LLM itself.
 
-Once scores exist, `o` or the sort button at the top of the file tree sorts the files by attention: a flat list with flagged files first, then the highest scores, and the diff in the same order. The sort button's Guided choice orders the files by review step instead. By default the Guided sort is applied on its own when a load brings the guide; `default_sort` (Settings modal, Cmd+, or a config file) switches it to `"attention"`, or to `"default"` to keep Default order.
+Once scores exist, `o` or the sort button in the title bar, above the file tree sorts the files by attention: a flat list with flagged files first, then the highest scores, and the diff in the same order. The sort button's Guided choice orders the files by review step instead. By default the Guided sort is applied on its own when a load brings the guide; `default_sort` (Settings modal, Cmd+, or a config file) switches it to `"attention"`, or to `"default"` to keep Default order.
 
 ```toml
 [review]
