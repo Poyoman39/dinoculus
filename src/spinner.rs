@@ -68,7 +68,7 @@ fn get_pupil_offset(progress: f32) -> f32 {
         })
 }
 
-fn rasterize_frame(svg: &str, raster: u32) -> Option<Arc<RenderImage>> {
+pub(crate) fn rasterize_frame(svg: &str, raster: u32) -> Option<Arc<RenderImage>> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
     let mut pixmap = tiny_skia::Pixmap::new(raster, raster)?;
     resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());

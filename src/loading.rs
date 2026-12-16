@@ -8,6 +8,7 @@ use gpui::{
 
 use crate::load::LoadStep;
 use crate::spinner::{SpinnerSize, render_spinner};
+use crate::stolen_line::{StolenLine, render_stolen_line};
 use crate::theme;
 
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
@@ -51,6 +52,7 @@ pub struct LoadingView {
     progress: Arc<LoadProgress>,
     error: Option<SharedString>,
     ticker: Option<Task<()>>,
+    stolen_line: StolenLine,
     _appearance: Subscription,
 }
 
@@ -69,6 +71,7 @@ impl LoadingView {
             progress,
             error: None,
             ticker: Some(ticker),
+            stolen_line: StolenLine::pick(),
             _appearance: appearance,
         }
     }
@@ -96,7 +99,8 @@ impl Render for LoadingView {
                     self.progress
                         .describe()
                         .map(|step| div().text_sm().child(step)),
-                ),
+                )
+                .child(render_stolen_line(self.stolen_line, cx)),
             Some(error) => div()
                 .flex()
                 .flex_col()
