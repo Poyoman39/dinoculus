@@ -102,6 +102,7 @@ impl ReviewView {
             None => {
                 self.attention_scores = scores;
                 self.attention_hovered = None;
+                self.guided_section = None;
                 self.sort_by_new_scores(cx);
             }
         }
@@ -153,6 +154,7 @@ impl ReviewView {
         self.review.origins = parked.origins;
         self.attention_scores = parked.attention_scores;
         self.attention_sort = parked.attention_sort;
+        self.guided_section = None;
         self.threads = parked.threads;
         self.comments = parked.comments;
         self.viewed_files = parked.viewed_files;
@@ -313,7 +315,7 @@ fn build_parked_diff(
     let editor = drafts
         .editor
         .and_then(|draft| locate_comment(&diff.files, draft));
-    let attention_scores = build_attention_scores(&diff.files, &diff.attention);
+    let attention_scores = build_attention_scores(&diff.files, &diff.attention, &diff.steps);
     let parked = ParkedDiff {
         attention_sort: AttentionSort::default().follow_new_scores(&attention_scores),
         attention_scores,
@@ -357,8 +359,8 @@ fn refresh_parked_diff(
         );
     }
     parked.threads = place_threads(&diff.files, diff.threads, reply_inputs, window, cx);
-    if !same_diff || !diff.attention.is_empty() {
-        parked.attention_scores = build_attention_scores(&diff.files, &diff.attention);
+    if !same_diff || !diff.attention.is_empty() || !diff.steps.is_empty() {
+        parked.attention_scores = build_attention_scores(&diff.files, &diff.attention, &diff.steps);
     }
     if !same_diff {
         parked.attention_sort = parked

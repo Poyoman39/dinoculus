@@ -1,0 +1,540 @@
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::iter::once;
+
+use gpui::{
+    AnyElement, AnyView, App, Context, Div, FontWeight, IntoElement, ListOffset, ParentElement,
+    SharedString, Stateful, Styled, Window, div, prelude::*, px, rgb, rgba,
+};
+use gpui_component::tooltip::Tooltip;
+
+use crate::attention::ReviewStep;
+use crate::button::ButtonSize;
+use crate::diff::{FileDiff, find_file_index};
+use crate::review::rows::{render_collapse_chevron, render_viewed_button};
+use crate::review::{ResizedCard, ReviewView, Row, render_resize_handle};
+use crate::scrollbar::SCROLLBAR_GUTTER;
+use crate::theme::{self, Palette};
+
+pub struct GuidedSection {
+    label: SharedString,
+    why: Option<SharedString>,
+    files: Vec<usize>,
+}
+
+struct StepEntry<'a> {
+    rank: usize,
+    group: Option<&'a str>,
+    why: Option<&'a str>,
+    files: Vec<usize>,
+}
+
+const STEP_KINDS: [(&str, &str); 9] = [
+    ("contract", "Contract"),
+    ("usage", "Usage"),
+    ("core", "Core"),
+    ("data", "Data"),
+    ("removed", "Removed"),
+    ("mechanical", "Mechanical"),
+    ("tests", "Tests"),
+    ("docs", "Docs & config"),
+    ("generated", "Generated"),
+];
+
+const DIMMED_GROUP_OPACITY: f32 = 0.45;
+const TOOLTIP_WIDTH: f32 = 320.;
+
+fn get_step_rank(step: &str) -> usize {
+    STEP_KINDS
+        .iter()
+        .position(|(kind, _)| *kind == step)
+        .unwrap_or(STEP_KINDS.len())
+}
+
+fn get_step_label(rank: usize) -> &'static str {
+    STEP_KINDS.get(rank).map_or("Other", |(_, label)| label)
+}
+
+pub fn build_guided_sections(files: &[FileDiff], steps: &[ReviewStep]) -> Vec<GuidedSection> {
+    if steps.is_empty() {
+        return Vec::new();
+    }
+    let mut ordered: Vec<&ReviewStep> = steps.iter().collect();
+    ordered.sort_by_key(|step| get_step_rank(&step.step));
+    let mut listed = HashSet::new();
+    let listed_entries: Vec<StepEntry> = ordered
+        .into_iter()
+        .map(|step| StepEntry {
+            rank: get_step_rank(&step.step),
+            group: step.group.as_deref(),
+            why: step.why.as_deref(),
+            files: step
+                .files
+                .iter()
+                .filter_map(|path| find_file_index(files, path))
+                .filter(|file| listed.insert(*file))
+                .collect(),
+        })
+        .collect();
+    let unlisted = StepEntry {
+        rank: STEP_KINDS.len(),
+        group: None,
+        why: None,
+        files: (0..files.len())
+            .filter(|file| !listed.contains(file))
+            .collect(),
+    };
+    let entries: Vec<StepEntry> = listed_entries
+        .into_iter()
+        .chain(once(unlisted))
+        .filter(|entry| !entry.files.is_empty())
+        .collect();
+    entries
+        .chunk_by(|previous, next| previous.rank == next.rank)
+        .enumerate()
+        .flat_map(|(index, siblings)| {
+            let number = index + 1;
+            let title = get_step_label(siblings[0].rank).to_uppercase();
+            let single = siblings.len() == 1 && siblings[0].group.is_none();
+            siblings
+                .iter()
+                .enumerate()
+                .map(move |(position, entry)| GuidedSection {
+                    label: if single {
+                        format!("{number} · {title}")
+                    } else {
+                        format!(
+                            "{number}.{} · {title}{}",
+                            position + 1,
+                            entry
+                                .group
+                                .map(|group| format!(" — {group}"))
+                                .unwrap_or_default()
+                        )
+                    }
+                    .into(),
+                    why: entry.why.map(|why| why.to_string().into()),
+                    files: entry.files.clone(),
+                })
+        })
+        .collect()
+}
+
+fn get_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn build_why_tooltip(why: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| {
+        let why = why.clone();
+        Tooltip::element(move |_, _| div().w(px(TOOLTIP_WIDTH)).py_0p5().child(why.clone()))
+            .build(window, cx)
+    }
+}
+
+const PANEL_HEADER_SIZE: f32 = 9.;
+const DIFF_HEADER_SIZE: f32 = 11.;
+const GROUP_ROW_INSET: f32 = 4.;
+pub(super) const BUTTON_INSET: f32 = 5.;
+const GROUP_CHEVRON_BOX: f32 = 16.;
+const COMPACT_BUTTON_HEIGHT: f32 = 18.;
+
+impl ReviewView {
+    fn render_section_header(
+        &self,
+        prefix: &'static str,
+        section: usize,
+        dimmed: bool,
+        chevron: Option<bool>,
+        size: f32,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let hovered = self.guided_hovered_header == Some((prefix, section));
+        div()
+            .id(SharedString::from(format!("{prefix}-{section}")))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_1p5()
+            .when(dimmed, |header| header.opacity(DIMMED_GROUP_OPACITY))
+            .cursor_pointer()
+            .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                view.hover_section_header(prefix, section, *hovered, cx)
+            }))
+            .text_size(px(size))
+            .line_height(px(size + 4.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(if hovered {
+                palette.text
+            } else {
+                palette.text_muted
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .when_some(chevron, |title, collapsed| {
+                        title.child(
+                            render_collapse_chevron(collapsed, palette)
+                                .text_color(rgb(if hovered {
+                                    palette.text
+                                } else {
+                                    palette.text_faint
+                                }))
+                                .size(px(GROUP_CHEVRON_BOX))
+                                .line_height(px(GROUP_CHEVRON_BOX)),
+                        )
+                    })
+                    .child(self.attention_scores.sections[section].label.clone()),
+            )
+            .child(div().flex_1().min_w_0().h(px(1.)).bg(rgb(palette.border)))
+    }
+
+    fn hover_section_header(
+        &mut self,
+        prefix: &'static str,
+        section: usize,
+        hovered: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let next = if hovered {
+            Some((prefix, section))
+        } else {
+            self.guided_hovered_header
+                .filter(|current| *current != (prefix, section))
+        };
+        if next != self.guided_hovered_header {
+            self.guided_hovered_header = next;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn follow_guided_top_file(&mut self) {
+        let top = self.get_top_file();
+        if !self.is_guided() || top == self.guided_followed_file {
+            return;
+        }
+        self.guided_followed_file = top;
+        if let Some(section) = top.and_then(|file| self.find_file_section(file)) {
+            self.guided_scroll.scroll_to_item(section);
+        }
+    }
+
+    fn get_section_why(&self, section: usize) -> Option<SharedString> {
+        self.attention_scores.sections[section].why.clone()
+    }
+
+    fn get_attention_key(&self, file: usize) -> (bool, Option<f32>) {
+        (self.has_flagged_lines(file), self.get_max_hunk_score(file))
+    }
+
+    fn build_section_files(&self) -> Vec<Vec<usize>> {
+        self.attention_scores
+            .sections
+            .iter()
+            .map(|section| {
+                let mut files = section.files.clone();
+                files.sort_by(|a, b| {
+                    self.get_attention_key(*b)
+                        .partial_cmp(&self.get_attention_key(*a))
+                        .unwrap_or(Ordering::Equal)
+                });
+                files
+            })
+            .collect()
+    }
+
+    pub(super) fn list_guided_order(&self) -> Option<Vec<usize>> {
+        self.is_guided()
+            .then(|| self.build_section_files().into_iter().flatten().collect())
+    }
+
+    pub(super) fn build_guided_diff_rows(
+        &self,
+        build_file_rows: impl Fn(usize) -> Vec<Row>,
+    ) -> Option<Vec<Row>> {
+        self.is_guided().then(|| {
+            self.build_section_files()
+                .iter()
+                .enumerate()
+                .flat_map(|(section, files)| {
+                    let body: Vec<Row> = if self.is_section_expanded(section) {
+                        files
+                            .iter()
+                            .flat_map(|file| build_file_rows(*file))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    files
+                        .first()
+                        .copied()
+                        .map(Row::Step)
+                        .into_iter()
+                        .chain(body)
+                })
+                .collect()
+        })
+    }
+
+    fn find_section_starting_at(&self, file: usize) -> Option<usize> {
+        self.build_section_files()
+            .iter()
+            .position(|files| files.first() == Some(&file))
+    }
+
+    fn find_file_section(&self, file: usize) -> Option<usize> {
+        self.build_section_files()
+            .iter()
+            .position(|files| files.contains(&file))
+    }
+
+    fn is_section_viewed(&self, files: &[usize]) -> bool {
+        self.count_viewed(files) == files.len()
+    }
+
+    fn count_viewed(&self, files: &[usize]) -> usize {
+        files
+            .iter()
+            .filter(|file| self.viewed_files.contains(&self.review.files[**file].path))
+            .count()
+    }
+
+    fn toggle_section_viewed(&mut self, section: usize, cx: &mut Context<Self>) {
+        let files = self.build_section_files().swap_remove(section);
+        let viewed = !self.is_section_viewed(&files);
+        let changed: Vec<usize> = files
+            .into_iter()
+            .filter(|file| self.viewed_files.contains(&self.review.files[*file].path) != viewed)
+            .collect();
+        changed.into_iter().fold(cx, |cx, file| {
+            self.toggle_file_viewed(file, cx);
+            cx
+        });
+    }
+
+    fn is_section_expanded(&self, section: usize) -> bool {
+        self.guided_section == Some(section)
+    }
+
+    fn is_section_dimmed(&self, section: usize) -> bool {
+        self.guided_section.is_some_and(|open| open != section)
+    }
+
+    fn toggle_section(&mut self, section: usize, cx: &mut Context<Self>) {
+        if self.guided_section != Some(section) {
+            return self.activate_section(section, cx);
+        }
+        self.guided_section = None;
+        self.apply_file_order();
+        cx.notify();
+    }
+
+    fn activate_section(&mut self, section: usize, cx: &mut Context<Self>) {
+        self.guided_section = Some(section);
+        self.apply_file_order();
+        if let Some(row) = self.build_section_files()[section]
+            .first()
+            .and_then(|file| self.find_row(Row::Step(*file)))
+        {
+            self.list_state.scroll_to(ListOffset {
+                item_ix: row,
+                offset_in_item: px(0.),
+            });
+        }
+        cx.notify();
+    }
+
+    fn reveal_guided_file(&mut self, file: usize, cx: &mut Context<Self>) {
+        if let Some(section) = self
+            .find_file_section(file)
+            .filter(|section| Some(*section) != self.guided_section)
+        {
+            self.guided_section = Some(section);
+            self.apply_file_order();
+        }
+        self.reveal_file(file, cx);
+    }
+
+    pub(super) fn render_step_row(
+        &self,
+        file: usize,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(section) = self.find_section_starting_at(file) else {
+            return div().into_any_element();
+        };
+        let files = self.build_section_files().swap_remove(section);
+        let viewed_count = self.count_viewed(&files);
+        let collapsed = !self.is_section_expanded(section);
+        let dimmed = self.is_section_dimmed(section);
+        div()
+            .pt(px(BUTTON_INSET))
+            .pl(px(GROUP_ROW_INSET))
+            .pr(px(SCROLLBAR_GUTTER))
+            .child(
+                self.render_section_header(
+                    "diff-section",
+                    section,
+                    dimmed,
+                    Some(collapsed),
+                    DIFF_HEADER_SIZE,
+                    palette,
+                    cx,
+                )
+                .pl_0()
+                .when_some(
+                    self.get_section_why(section).filter(|_| !collapsed),
+                    |header, why| header.tooltip(build_why_tooltip(why)),
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)))
+                .map(|header| {
+                    let label = format!("{viewed_count}/{} viewed", files.len());
+                    if collapsed {
+                        return header.child(
+                            div()
+                                .flex_none()
+                                .h(px(COMPACT_BUTTON_HEIGHT))
+                                .flex()
+                                .items_center()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(label),
+                        );
+                    }
+                    header.child(
+                        render_viewed_button(
+                            SharedString::from(format!("viewed-section-{section}")),
+                            ButtonSize::Compact,
+                            viewed_count == files.len(),
+                            label,
+                            palette,
+                        )
+                        .flex_none()
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            cx.stop_propagation();
+                            view.toggle_section_viewed(section, cx)
+                        })),
+                    )
+                }),
+            )
+            .when_some(
+                self.get_section_why(section).filter(|_| collapsed),
+                |row, why| {
+                    row.child(
+                        div()
+                            .id(("diff-section-why", section))
+                            .pl(px(GROUP_CHEVRON_BOX + 4.))
+                            .cursor_pointer()
+                            .when(dimmed, |why| why.opacity(DIMMED_GROUP_OPACITY))
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(rgb(palette.text_faint))
+                            .on_click(
+                                cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)),
+                            )
+                            .child(why),
+                    )
+                },
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn render_guided_panel(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let section_files = self.build_section_files();
+        let current = self.get_top_file();
+        let rows: Vec<AnyElement> = section_files
+            .iter()
+            .enumerate()
+            .map(|(section, files)| {
+                let header = self
+                    .render_section_header(
+                        "tree-section",
+                        section,
+                        false,
+                        None,
+                        PANEL_HEADER_SIZE,
+                        palette,
+                        cx,
+                    )
+                    .when_some(self.get_section_why(section), |header, why| {
+                        header.tooltip(build_why_tooltip(why))
+                    })
+                    .mt(px(if section == 0 { 4. } else { 12. }))
+                    .mb(px(2.))
+                    .on_click(cx.listener(move |view, _, _, cx| view.activate_section(section, cx)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_weight(FontWeight::NORMAL)
+                            .child(format!("{}/{}", self.count_viewed(files), files.len())),
+                    )
+                    .into_any_element();
+                let file_rows: Vec<AnyElement> = files
+                    .iter()
+                    .map(|file| {
+                        let file = *file;
+                        let name: SharedString =
+                            get_name(&self.review.files[file].path).to_string().into();
+                        let base =
+                            div()
+                                .id(("guided-row", file))
+                                .flex()
+                                .items_center()
+                                .px_1p5()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(rgba(theme::TRANSPARENT))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.reveal_guided_file(file, cx)
+                                }));
+                        self.render_file_row(base, &name, file, current, palette, cx)
+                    })
+                    .collect();
+                div()
+                    .when(self.is_section_dimmed(section), |group| {
+                        group
+                            .opacity(DIMMED_GROUP_OPACITY)
+                            .hover(|style| style.opacity(1.))
+                    })
+                    .children(once(header).chain(file_rows))
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .flex_none()
+            .relative()
+            .w(px(self.tree_width))
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(
+                render_resize_handle(ResizedCard::Tree, cx)
+                    .absolute()
+                    .top_0()
+                    .right_0(),
+            )
+            .child(self.render_tree_toolbar(palette, cx))
+            .child(
+                div()
+                    .id("guided-panel")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.guided_scroll)
+                    .pr(px(theme::GAP))
+                    .pb_2()
+                    .children(rows),
+            )
+            .child(self.render_dim_switch(palette, cx))
+    }
+}

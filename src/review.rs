@@ -61,6 +61,7 @@ mod settings_modal;
 mod thread_markers;
 mod threads;
 pub(crate) mod title_strip;
+pub(crate) mod guided;
 mod tree_card;
 
 const TREE_WIDTH: f32 = 252.;
@@ -103,6 +104,7 @@ pub enum Row {
     UnplacedThreads(usize),
     Comment(LineRef),
     Editor,
+    Step(usize),
 }
 
 fn get_line_anchor(row: &Row) -> Option<LineRef> {
@@ -183,6 +185,10 @@ pub struct ReviewView {
     tree_scroll: ScrollHandle,
     pub scroll_drag: Option<ScrollDrag>,
     tree_width: f32,
+    guided_section: Option<usize>,
+    guided_hovered_header: Option<(&'static str, usize)>,
+    guided_scroll: ScrollHandle,
+    guided_followed_file: Option<usize>,
     panel_width: f32,
     card_resize: Option<CardResize>,
     trace: Option<Rc<FrameTrace>>,
@@ -321,6 +327,10 @@ impl ReviewView {
             tree_scroll: ScrollHandle::new(),
             scroll_drag: None,
             tree_width: TREE_WIDTH,
+            guided_section: None,
+            guided_hovered_header: None,
+            guided_scroll: ScrollHandle::new(),
+            guided_followed_file: None,
             panel_width: PANEL_WIDTH,
             card_resize: None,
             trace,
@@ -680,10 +690,14 @@ impl ReviewView {
                 .map(|found| (found.anchor.file, found.anchor.hunk))
                 .collect()
         });
-        self.list_file_order()
-            .into_iter()
-            .flat_map(|file| self.build_file_rows(file, &thread_rows, kept_hunks.as_ref()))
-            .collect()
+        let build_file_rows =
+            |file: usize| self.build_file_rows(file, &thread_rows, kept_hunks.as_ref());
+        self.build_guided_diff_rows(build_file_rows).unwrap_or_else(|| {
+            self.list_file_order()
+                .into_iter()
+                .flat_map(build_file_rows)
+                .collect()
+        })
     }
 
     fn build_file_rows(
@@ -952,6 +966,7 @@ fn split_gap(
 
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_guided_top_file();
         if let Some(trace) = &self.trace {
             trace.start_frame();
         }
@@ -1051,7 +1066,11 @@ impl Render for ReviewView {
                         cards.child(time_section(
                             self.trace.as_ref(),
                             Section::Tree,
-                            self.render_tree(palette, window, cx),
+                            if self.is_guided() {
+                                self.render_guided_panel(palette, cx).into_any_element()
+                            } else {
+                                self.render_tree(palette, window, cx).into_any_element()
+                            },
                         ))
                     })
                     .child(

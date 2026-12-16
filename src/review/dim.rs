@@ -175,6 +175,8 @@ fn get_row_file(row: Option<Row>) -> Option<usize> {
         | Row::Tail(file) => Some(file),
         Row::Line(anchor) => Some(anchor.file),
         Row::UnplacedThreads(file) => Some(file),
-        Row::Thread(_) | Row::ResolvedThread(_) | Row::Comment(_) | Row::Editor => None,
+        Row::Thread(_) | Row::ResolvedThread(_) | Row::Comment(_) | Row::Editor | Row::Step(_) => {
+            None
+        }
     }
 }

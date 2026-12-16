@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use crate::command::run_shell;
 use crate::diff::{FileDiff, Hunk, LineKind, LineRef, Side, find_file_index, find_line};
+use crate::review::guided::{GuidedSection, build_guided_sections};
 use crate::review::title_strip::render_pill;
 use crate::review::{ReviewView, Row, get_hunk_key};
 use crate::settings::get_settings;
@@ -33,10 +34,22 @@ pub struct FlaggedLine {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ReviewStep {
+    pub step: String,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub why: Option<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct AttentionScores {
     pub hunks: HashMap<(usize, usize), HunkScore>,
     pub lines: BTreeMap<LineRef, SharedString>,
+    pub sections: Vec<GuidedSection>,
     pub analyzed: bool,
 }
 
@@ -47,17 +60,20 @@ impl AttentionScores {
 }
 
 #[derive(Deserialize)]
-struct AttentionOutput {
+pub struct AttentionOutput {
     attention: Vec<Attention>,
+    #[serde(default)]
+    steps: Vec<ReviewStep>,
 }
 
 const MEDIUM_SCORE: f32 = 0.4;
 
 const PROMPT: &str = "You help a human review a code diff. Score each hunk below from 0 to 1 by how much of a human reviewer's attention it deserves: 1 = risky or subtle, read it carefully; 0 = trivial or mechanical.
 Reply with raw JSON only: no markdown code fence, no prose, nothing else, in exactly this format:
-{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8,\"lines\":[{\"line\":12,\"side\":\"RIGHT\",\"reason\":\"Leaked secret\"}]}]}
+{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8,\"lines\":[{\"line\":12,\"side\":\"RIGHT\",\"reason\":\"Leaked secret\"}]}],\"steps\":[{\"step\":\"core\",\"group\":\"Parser\",\"why\":\"The parser now accepts tabs.\",\"files\":[\"src/a.rs\"]}]}
 `path` and `hunk` identify a hunk as given below; `hunk` is its 0-based index within its file. Each hunk line starts with its line number: the old one for a removed line, the new one otherwise.
 Add `lines` only for a line that must not ship as is (leaked secret, debug output left in, destructive change, obvious bug): `line` is its number, `side` is \"LEFT\" for a removed line and \"RIGHT\" otherwise, `reason` is 2 to 5 words. Omit `lines` otherwise.
+Also sort every file of the diff into `steps`, so a reviewer reads related files together. `step` is one of: contract (types, interfaces, schemas, public signatures), usage (callers adapting to a changed API), core (the actual logic change), data (migrations, stored formats), removed (deleted files, dead code), mechanical (renames, moves, imports, formatting), tests, docs (docs, CI, dependencies, config), generated (lockfiles, snapshots, generated code). List each file in exactly one entry. Add `group` (1 to 3 words) only when it helps split a step into 2 to 4 parts; those entries share the same `step`. `why` is one short sentence telling the reviewer what the entry changes.
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -115,7 +131,11 @@ impl HunkScore {
     }
 }
 
-pub fn build_attention_scores(files: &[FileDiff], attention: &[Attention]) -> AttentionScores {
+pub fn build_attention_scores(
+    files: &[FileDiff],
+    attention: &[Attention],
+    steps: &[ReviewStep],
+) -> AttentionScores {
     let located = attention
         .iter()
         .filter_map(|item| find_file_index(files, &item.path).map(|file| (file, item)));
@@ -137,16 +157,17 @@ pub fn build_attention_scores(files: &[FileDiff], attention: &[Attention]) -> At
                 })
             })
             .collect(),
-        analyzed: !attention.is_empty(),
+        sections: build_guided_sections(files, steps),
+        analyzed: !attention.is_empty() || !steps.is_empty(),
     }
 }
 
-pub fn run_attention(command: &str, files: &[FileDiff]) -> Result<Vec<Attention>, String> {
+pub fn run_attention(command: &str, files: &[FileDiff]) -> Result<AttentionOutput, String> {
     run_shell(command, Some(&build_attention_prompt(files)), None)
         .and_then(|output| parse_attention_output(&output))
 }
 
-fn parse_attention_output(output: &str) -> Result<Vec<Attention>, String> {
+fn parse_attention_output(output: &str) -> Result<AttentionOutput, String> {
     let trimmed = output.trim();
     let parse = |text: &str| serde_json::from_str::<AttentionOutput>(text.trim());
     parse(trimmed)
@@ -157,7 +178,6 @@ fn parse_attention_output(output: &str) -> Result<Vec<Attention>, String> {
                 .find_map(|candidate| parse(candidate).ok())
                 .ok_or(error)
         })
-        .map(|parsed| parsed.attention)
         .map_err(|error| format!("unexpected attention output: {error}"))
 }
 
@@ -282,8 +302,10 @@ impl ReviewView {
                 .background_executor()
                 .spawn(async move { run_attention(&command, &run_files) })
                 .await;
-            view.update(cx, |view, cx| view.finish_attention(diff_name, &files, result, cx))
-                .ok();
+            view.update(cx, |view, cx| {
+                view.finish_attention(diff_name, &files, result, cx)
+            })
+            .ok();
         })
         .detach();
         cx.notify();
@@ -293,12 +315,12 @@ impl ReviewView {
         &mut self,
         diff_name: Option<String>,
         files: &[FileDiff],
-        result: Result<Vec<Attention>, String>,
+        result: Result<AttentionOutput, String>,
         cx: &mut Context<Self>,
     ) {
         self.attention_started = None;
         match result {
-            Ok(attention) => {
+            Ok(AttentionOutput { attention, steps }) => {
                 let target = find_analyzed_diff(
                     self.list_diffs().map(|parts| (parts.name, parts.files)),
                     diff_name.as_deref(),
@@ -306,7 +328,7 @@ impl ReviewView {
                 );
                 let scores = AttentionScores {
                     analyzed: true,
-                    ..build_attention_scores(files, &attention)
+                    ..build_attention_scores(files, &attention, &steps)
                 };
                 if let Some(index) = target {
                     self.store_attention_scores(index, scores, cx);
@@ -510,7 +532,7 @@ mod tests {
     #[test]
     fn parses_flagged_lines() {
         let output = "{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8,\"lines\":[{\"line\":12,\"side\":\"LEFT\",\"reason\":\"Destructive change\"}]}]}";
-        let parsed = parse_attention_output(output).map(|attention| attention[0].lines.clone());
+        let parsed = parse_attention_output(output).map(|parsed| parsed.attention[0].lines.clone());
         assert_eq!(
             parsed,
             Ok(vec![FlaggedLine {
@@ -524,13 +546,19 @@ mod tests {
     #[test]
     fn parses_fenced_json_with_tag_and_prose() {
         let output = "Here you go:\n```json\n{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8}]}\n```\nDone.";
-        assert_eq!(parse_attention_output(output), Ok(build_expected()));
+        assert_eq!(
+            parse_attention_output(output).map(|parsed| parsed.attention),
+            Ok(build_expected())
+        );
     }
 
     #[test]
     fn parses_fenced_json_without_tag() {
         let output = "```\n{\"attention\":[{\"path\":\"src/a.rs\",\"hunk\":0,\"score\":0.8}]}\n```";
-        assert_eq!(parse_attention_output(output), Ok(build_expected()));
+        assert_eq!(
+            parse_attention_output(output).map(|parsed| parsed.attention),
+            Ok(build_expected())
+        );
     }
 
     #[test]

@@ -31,37 +31,65 @@ type Choice = (&'static str, bool, bool);
 
 type PickChoice = fn(&mut ReviewView, usize, &mut Context<ReviewView>);
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SortMode {
+    #[default]
+    Default,
+    Attention,
+    Guided,
+}
+
+const SORT_MODES: [SortMode; 3] = [SortMode::Default, SortMode::Attention, SortMode::Guided];
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct AttentionSort {
-    enabled: bool,
+    mode: SortMode,
 }
 
 impl AttentionSort {
     pub(super) fn follow_new_scores(self, scores: &AttentionScores) -> Self {
+        let auto_sorted = self.mode == SortMode::Default
+            && get_settings().attention_auto_sort
+            && !scores.is_empty();
         Self {
-            enabled: self.enabled || (get_settings().attention_auto_sort && !scores.is_empty()),
+            mode: if auto_sorted {
+                SortMode::Attention
+            } else {
+                self.mode
+            },
         }
     }
 }
 
 impl ReviewView {
     pub(super) fn toggle_attention_sort(&mut self, cx: &mut Context<Self>) {
-        self.set_attention_sort(!self.attention_sort.enabled, cx);
+        let mode = if self.is_attention_sorted() {
+            SortMode::Default
+        } else {
+            SortMode::Attention
+        };
+        self.set_sort_mode(mode, cx);
     }
 
-    fn set_attention_sort(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if self.attention_scores.is_empty() {
+    fn set_sort_mode(&mut self, mode: SortMode, cx: &mut Context<Self>) {
+        let available = match mode {
+            SortMode::Default => true,
+            SortMode::Attention => !self.attention_scores.is_empty(),
+            SortMode::Guided => !self.attention_scores.sections.is_empty(),
+        };
+        if !available {
             return;
         }
-        self.attention_sort = AttentionSort { enabled };
+        self.attention_sort = AttentionSort { mode };
+        self.guided_section = None;
         self.apply_file_order();
         cx.notify();
     }
 
     pub(super) fn sort_by_new_scores(&mut self, cx: &mut Context<Self>) {
-        if get_settings().attention_auto_sort {
-            self.set_attention_sort(true, cx);
-        } else if self.is_attention_sorted() {
+        if get_settings().attention_auto_sort && !self.is_guided() {
+            self.set_sort_mode(SortMode::Attention, cx);
+        } else if self.is_attention_sorted() || self.is_guided() {
             self.apply_file_order();
         }
     }
@@ -72,10 +100,17 @@ impl ReviewView {
     }
 
     pub(crate) fn is_attention_sorted(&self) -> bool {
-        self.attention_sort.enabled && !self.attention_scores.is_empty()
+        self.attention_sort.mode == SortMode::Attention && !self.attention_scores.is_empty()
+    }
+
+    pub(super) fn is_guided(&self) -> bool {
+        self.attention_sort.mode == SortMode::Guided && !self.attention_scores.sections.is_empty()
     }
 
     pub(super) fn list_file_order(&self) -> Vec<usize> {
+        if let Some(order) = self.list_guided_order() {
+            return order;
+        }
         let files = 0..self.review.files.len();
         if !self.is_attention_sorted() {
             return files.collect();
@@ -89,7 +124,7 @@ impl ReviewView {
         order
     }
 
-    fn get_max_hunk_score(&self, file: usize) -> Option<f32> {
+    pub(super) fn get_max_hunk_score(&self, file: usize) -> Option<f32> {
         self.attention_scores
             .hunks
             .iter()
@@ -150,11 +185,13 @@ impl ReviewView {
         ]
     }
 
-    fn list_sort_choices(&self) -> [Choice; 2] {
+    fn list_sort_choices(&self) -> [Choice; 3] {
         let sorted = self.is_attention_sorted();
+        let guided = self.is_guided();
         [
-            ("Default order", !sorted, true),
+            ("Default order", !sorted && !guided, true),
             ("Attention", sorted, !self.attention_scores.is_empty()),
+            ("Guided", guided, !self.attention_scores.sections.is_empty()),
         ]
     }
 
@@ -170,10 +207,10 @@ impl ReviewView {
             .gap_1()
             .pt_1()
             .pr(px(theme::GAP))
-            .children(
-                self.render_sort_progress(palette)
-                    .or_else(|| self.render_diff_sum(palette).map(IntoElement::into_any_element)),
-            )
+            .children(self.render_sort_progress(palette).or_else(|| {
+                self.render_diff_sum(palette)
+                    .map(IntoElement::into_any_element)
+            }))
             .child(self.render_sort_button(palette, cx))
     }
 
@@ -285,8 +322,8 @@ impl ReviewView {
 }
 
 #[cfg(target_os = "macos")]
-fn open_choice_menu(
-    choices: [Choice; 2],
+fn open_choice_menu<const N: usize>(
+    choices: [Choice; N],
     pick: PickChoice,
     window: &mut Window,
     cx: &mut Context<ReviewView>,
@@ -304,10 +341,10 @@ fn open_choice_menu(
 }
 
 #[cfg(not(target_os = "macos"))]
-fn build_choice_menu(
+fn build_choice_menu<const N: usize>(
     menu: PopupMenu,
     view: &Entity<ReviewView>,
-    choices: [Choice; 2],
+    choices: [Choice; N],
     pick: PickChoice,
 ) -> PopupMenu {
     choices
@@ -333,7 +370,9 @@ fn pick_pill_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<Revie
 }
 
 fn pick_sort_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<ReviewView>) {
-    view.set_attention_sort(choice == 1, cx)
+    if let Some(mode) = SORT_MODES.get(choice) {
+        view.set_sort_mode(*mode, cx)
+    }
 }
 
 fn get_file_name(path: &str) -> &str {
