@@ -127,7 +127,8 @@ impl ReviewView {
             .flex()
             .items_center()
             .gap_1p5()
-            .child(div().flex_none().child(name.clone()))
+            .overflow_hidden()
+            .child(div().min_w_0().truncate().child(name.clone()))
             .child(
                 div()
                     .flex_1()
