@@ -15,6 +15,7 @@ pub const DEFAULT_EDITOR: &str = "zed";
 pub const EDITOR_ENV: &str = "DINOCULUS_EDITOR";
 pub const ATTENTION_ENV: &str = "DINOCULUS_ATTENTION";
 pub const ATTENTION_AUTO_ENV: &str = "DINOCULUS_ATTENTION_AUTO";
+pub const ATTENTION_AUTO_SORT_ENV: &str = "DINOCULUS_ATTENTION_AUTO_SORT";
 pub const OMP_ATTENTION_COMMAND: &str = "omp -p --no-session --no-tools --no-skills --no-rules --no-context-files --no-extensions --no-lsp --no-title --thinking off";
 const CLAUDE_ATTENTION_COMMAND: &str = "claude -p --no-session-persistence --tools \"\" --strict-mcp-config --disable-slash-commands --effort low";
 const NO_REPO_CONFIG: &str = "no .dinoculus/config.toml in this repo";
@@ -37,12 +38,14 @@ struct EditorLayer {
 struct AttentionLayer {
     command: Option<String>,
     auto: Option<bool>,
+    auto_sort: Option<bool>,
 }
 
 pub struct Settings {
     pub editor: String,
     pub attention_command: Option<String>,
     pub attention_auto: bool,
+    pub attention_auto_sort: bool,
     pub default_attention_command: Option<&'static str>,
 }
 
@@ -59,6 +62,7 @@ static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| {
         editor: DEFAULT_EDITOR.to_string(),
         attention_command: None,
         attention_auto: false,
+        attention_auto_sort: false,
         default_attention_command: find_default_attention_command(),
     }))
 });
@@ -96,6 +100,7 @@ pub fn write_user_settings(
     editor: &str,
     attention_command: &str,
     attention_auto: bool,
+    attention_auto_sort: bool,
 ) -> Result<(), String> {
     let path = get_user_config_path().ok_or("no config directory: set HOME or XDG_CONFIG_HOME")?;
     let table = read_config(&path)?.map_or_else(
@@ -112,6 +117,7 @@ pub fn write_user_settings(
         [
             ("command", build_text_value(attention_command)),
             ("auto", Some(Value::Boolean(attention_auto))),
+            ("auto_sort", Some(Value::Boolean(attention_auto_sort))),
         ],
     );
     let updated = replace_entry(
@@ -173,6 +179,10 @@ fn read_settings() -> Result<Settings, String> {
         attention_auto: read_env_flag(ATTENTION_AUTO_ENV)
             .or(user.attention.auto)
             .or(repo.attention.auto)
+            .unwrap_or(false),
+        attention_auto_sort: read_env_flag(ATTENTION_AUTO_SORT_ENV)
+            .or(user.attention.auto_sort)
+            .or(repo.attention.auto_sort)
             .unwrap_or(false),
         default_attention_command: find_default_attention_command(),
     })
