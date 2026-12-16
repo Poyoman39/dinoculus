@@ -4,7 +4,7 @@ use std::iter::once;
 
 use gpui::{
     AnyElement, AnyView, App, Context, Div, FontWeight, IntoElement, ListOffset, ParentElement,
-    SharedString, Stateful, Styled, Window, div, prelude::*, px, rgb, rgba,
+    Pixels, SharedString, Stateful, Styled, Window, div, prelude::*, px, rgb, rgba,
 };
 use gpui_component::tooltip::Tooltip;
 
@@ -20,6 +20,13 @@ pub struct GuidedSection {
     label: SharedString,
     why: Option<SharedString>,
     files: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PinnedStep {
+    pub(super) file: usize,
+    pub(super) height: Pixels,
+    pub(super) next_row: Option<usize>,
 }
 
 struct StepEntry<'a> {
@@ -145,6 +152,7 @@ const GROUP_ROW_INSET: f32 = 4.;
 pub(super) const BUTTON_INSET: f32 = 5.;
 const GROUP_CHEVRON_BOX: f32 = 16.;
 const COMPACT_BUTTON_HEIGHT: f32 = 18.;
+const STEP_WHY_HEIGHT: f32 = 18.;
 
 impl ReviewView {
     fn render_section_header(
@@ -230,6 +238,34 @@ impl ReviewView {
 
     fn get_section_why(&self, section: usize) -> Option<SharedString> {
         self.attention_scores.sections[section].why.clone()
+    }
+
+    fn get_step_height(&self, section: usize) -> Pixels {
+        let why_height = self.attention_scores.sections[section]
+            .why
+            .as_ref()
+            .map_or(0., |_| STEP_WHY_HEIGHT);
+        px(BUTTON_INSET + COMPACT_BUTTON_HEIGHT + why_height)
+    }
+
+    pub(super) fn find_pinned_step(&self) -> Option<PinnedStep> {
+        let section = self.guided_section?;
+        let top_row = *self
+            .rows
+            .get(self.list_state.logical_scroll_top().item_ix)?;
+        let top_file = self.get_owning_file(top_row);
+        let section_files = self.build_section_files();
+        let files = section_files
+            .get(section)
+            .filter(|files| files.contains(&top_file))?;
+        Some(PinnedStep {
+            file: *files.first()?,
+            height: self.get_step_height(section),
+            next_row: section_files[section + 1..]
+                .iter()
+                .find_map(|files| files.first())
+                .and_then(|file| self.find_row(Row::Step(*file))),
+        })
     }
 
     fn get_attention_key(&self, file: usize) -> (bool, Option<f32>) {
@@ -474,6 +510,7 @@ impl ReviewView {
                         .when(dimmed, |why| why.opacity(DIMMED_GROUP_OPACITY))
                         .truncate()
                         .text_size(px(11.))
+                        .line_height(px(STEP_WHY_HEIGHT))
                         .text_color(rgb(palette.text_faint))
                         .on_click(
                             cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)),
