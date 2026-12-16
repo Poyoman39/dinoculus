@@ -49,7 +49,10 @@ impl ReviewView {
 
     fn pick_default_sort(&mut self, choice: usize, cx: &mut Context<Self>) {
         self.settings_modal = self.settings_modal.take().map(|modal| SettingsModal {
-            default_sort: SORT_MODES.get(choice).copied().unwrap_or(modal.default_sort),
+            default_sort: SORT_MODES
+                .get(choice)
+                .copied()
+                .unwrap_or(modal.default_sort),
             ..modal
         });
         cx.notify();
