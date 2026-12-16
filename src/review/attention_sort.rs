@@ -160,7 +160,12 @@ impl ReviewView {
             .items_center()
             .gap_1p5()
             .overflow_hidden()
-            .child(div().min_w_0().truncate().child(name.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(render_path_label(name.clone(), Ellipsis::End)),
+            )
             .child(
                 div()
                     .flex_1()
