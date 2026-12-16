@@ -144,7 +144,6 @@ impl ReviewView {
         &self,
         prefix: &'static str,
         section: usize,
-        dimmed: bool,
         chevron: Option<bool>,
         size: f32,
         palette: &Palette,
@@ -157,7 +156,6 @@ impl ReviewView {
             .items_center()
             .gap_2()
             .px_1p5()
-            .when(dimmed, |header| header.opacity(DIMMED_GROUP_OPACITY))
             .cursor_pointer()
             .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
                 view.hover_section_header(prefix, section, *hovered, cx)
@@ -380,12 +378,12 @@ impl ReviewView {
                 self.render_section_header(
                     "diff-section",
                     section,
-                    dimmed,
                     Some(collapsed),
                     DIFF_HEADER_SIZE,
                     palette,
                     cx,
                 )
+                .when(dimmed, |header| header.opacity(DIMMED_GROUP_OPACITY))
                 .pl_0()
                 .when_some(
                     self.get_section_why(section).filter(|_| !collapsed),
@@ -459,7 +457,6 @@ impl ReviewView {
                     .render_section_header(
                         "tree-section",
                         section,
-                        false,
                         None,
                         PANEL_HEADER_SIZE,
                         palette,
