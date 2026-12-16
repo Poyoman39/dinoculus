@@ -60,11 +60,8 @@ impl ReviewView {
         let Some(modal) = self.settings_modal.as_ref() else {
             return;
         };
-        let result = write_user_settings(
-            &modal.editor.read(cx).value(),
-            modal.attention_auto_sort,
-        )
-        .and_then(|()| load_settings());
+        let result = write_user_settings(&modal.editor.read(cx).value(), modal.attention_auto_sort)
+            .and_then(|()| load_settings());
         self.settings_modal = result.err().and_then(|error| {
             self.settings_modal.take().map(|modal| SettingsModal {
                 error: Some(error.into()),
@@ -156,16 +153,14 @@ impl ReviewView {
 }
 
 fn list_toggles(modal: &SettingsModal) -> [Toggle; 1] {
-    [
-        Toggle {
-            id: "attention-auto-sort",
-            title: "Auto sort by attention once available",
-            description: "Reorders the file list when scores arrive.",
-            env_name: ATTENTION_AUTO_SORT_ENV,
-            value: modal.attention_auto_sort,
-            set: ReviewView::set_attention_auto_sort,
-        },
-    ]
+    [Toggle {
+        id: "attention-auto-sort",
+        title: "Auto sort by attention once available",
+        description: "Reorders the file list when scores arrive.",
+        env_name: ATTENTION_AUTO_SORT_ENV,
+        value: modal.attention_auto_sort,
+        set: ReviewView::set_attention_auto_sort,
+    }]
 }
 
 fn create_settings_input(

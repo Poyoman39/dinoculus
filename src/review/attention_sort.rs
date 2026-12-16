@@ -2,16 +2,16 @@ use std::cmp::Ordering;
 
 #[cfg(not(target_os = "macos"))]
 use gpui::Entity;
+use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
 #[cfg(target_os = "macos")]
 use gpui::{Window, prelude::*};
-use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
 use gpui_component::Icon;
+#[cfg(not(target_os = "macos"))]
+use gpui_component::Sizable;
 #[cfg(not(target_os = "macos"))]
 use gpui_component::button::{Button, ButtonVariants};
 #[cfg(not(target_os = "macos"))]
 use gpui_component::menu::{DropdownMenu, PopupMenu};
-#[cfg(not(target_os = "macos"))]
-use gpui_component::Sizable;
 
 use crate::attention::AttentionScores;
 use crate::file_icons::SORT_ICON;
