@@ -10,7 +10,7 @@ use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position};
 use crate::load::ThreadComment;
 use crate::review::threads::PlacedThread;
-use crate::review::{ReviewView, render_comment_input, slice_lines};
+use crate::review::{ReviewView, slice_lines};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::{self, Palette};
@@ -327,7 +327,7 @@ impl ReviewView {
             .items_start()
             .gap_1()
             .child(
-                render_comment_input(
+                self.render_comment_input(
                     reply,
                     move |view, window, cx| view.save_reply(thread, inline, window, cx),
                     move |view, window, cx| view.cancel_reply(thread, inline, window, cx),
