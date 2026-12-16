@@ -26,13 +26,15 @@ struct StepEntry<'a> {
     rank: usize,
     group: Option<&'a str>,
     why: Option<&'a str>,
+    label: Option<&'a str>,
     files: Vec<usize>,
 }
 
-const STEP_KINDS: [(&str, &str); 9] = [
+const STEP_KINDS: [(&str, &str); 10] = [
     ("contract", "Contract"),
     ("usage", "Usage"),
     ("core", "Core"),
+    ("ai", "AI rules & skills"),
     ("data", "Data"),
     ("removed", "Removed"),
     ("mechanical", "Mechanical"),
@@ -68,6 +70,7 @@ pub fn build_guided_sections(files: &[FileDiff], steps: &[ReviewStep]) -> Vec<Gu
             rank: get_step_rank(&step.step),
             group: step.group.as_deref(),
             why: step.why.as_deref(),
+            label: step.label.as_deref(),
             files: step
                 .files
                 .iter()
@@ -80,6 +83,7 @@ pub fn build_guided_sections(files: &[FileDiff], steps: &[ReviewStep]) -> Vec<Gu
         rank: STEP_KINDS.len(),
         group: None,
         why: None,
+        label: None,
         files: (0..files.len())
             .filter(|file| !listed.contains(file))
             .collect(),
@@ -94,7 +98,10 @@ pub fn build_guided_sections(files: &[FileDiff], steps: &[ReviewStep]) -> Vec<Gu
         .enumerate()
         .flat_map(|(index, siblings)| {
             let number = index + 1;
-            let title = get_step_label(siblings[0].rank).to_uppercase();
+            let title = siblings[0]
+                .label
+                .unwrap_or_else(|| get_step_label(siblings[0].rank))
+                .to_uppercase();
             let single = siblings.len() == 1 && siblings[0].group.is_none();
             siblings
                 .iter()
@@ -574,5 +581,28 @@ impl ReviewView {
                     .children(rows),
             )
             .child(self.render_dim_switch(palette, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diff::parse_diff;
+
+    #[test]
+    fn provided_label_replaces_default_title() {
+        let files = parse_diff(
+            "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n",
+        );
+        let steps = [ReviewStep {
+            step: "core".into(),
+            group: None,
+            why: None,
+            label: Some("Cœur".into()),
+            files: vec!["src/a.rs".into()],
+        }];
+        let sections = build_guided_sections(&files, &steps);
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].label.as_ref(), "1 · CŒUR");
     }
 }

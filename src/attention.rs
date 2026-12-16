@@ -36,6 +36,8 @@ pub struct ReviewStep {
     #[serde(default)]
     pub why: Option<String>,
     #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
     pub files: Vec<String>,
 }
 
