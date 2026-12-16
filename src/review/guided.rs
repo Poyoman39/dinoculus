@@ -301,6 +301,21 @@ impl ReviewView {
             .count()
     }
 
+    fn count_comments(&self, files: &[usize]) -> usize {
+        let thread_count = self
+            .threads
+            .iter()
+            .filter(|placed| !placed.thread.resolved)
+            .filter(|placed| placed.file.is_some_and(|file| files.contains(&file)))
+            .count();
+        let draft_count = self
+            .comments
+            .keys()
+            .filter(|line| files.contains(&line.file))
+            .count();
+        thread_count + draft_count
+    }
+
     fn toggle_section_viewed(&mut self, section: usize, cx: &mut Context<Self>) {
         let files = self.build_section_files().swap_remove(section);
         let viewed = !self.is_section_viewed(&files);
@@ -368,6 +383,8 @@ impl ReviewView {
         };
         let files = self.build_section_files().swap_remove(section);
         let viewed_count = self.count_viewed(&files);
+        let all_viewed = viewed_count == files.len();
+        let comment_count = self.count_comments(&files);
         let collapsed = !self.is_section_expanded(section);
         let dimmed = self.is_section_dimmed(section);
         div()
@@ -390,6 +407,21 @@ impl ReviewView {
                     |header, why| header.tooltip(build_why_tooltip(why)),
                 )
                 .on_click(cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)))
+                .when(comment_count > 0, |header| {
+                    header.child(
+                        div()
+                            .flex_none()
+                            .h(px(COMPACT_BUTTON_HEIGHT))
+                            .flex()
+                            .items_center()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(match comment_count {
+                                1 => "1 comment".to_string(),
+                                count => format!("{count} comments"),
+                            }),
+                    )
+                })
                 .map(|header| {
                     let label = format!("{viewed_count}/{} viewed", files.len());
                     if collapsed {
@@ -401,6 +433,9 @@ impl ReviewView {
                                 .items_center()
                                 .text_size(px(11.))
                                 .font_weight(FontWeight::MEDIUM)
+                                .when(all_viewed, |label| {
+                                    label.text_color(rgb(palette.added_text))
+                                })
                                 .child(label),
                         );
                     }
@@ -408,11 +443,14 @@ impl ReviewView {
                         render_viewed_button(
                             SharedString::from(format!("viewed-section-{section}")),
                             ButtonSize::Compact,
-                            viewed_count == files.len(),
+                            all_viewed,
                             label,
                             palette,
                         )
                         .flex_none()
+                        .when(all_viewed, |button| {
+                            button.text_color(rgb(palette.added_text))
+                        })
                         .on_click(cx.listener(move |view, _, _, cx| {
                             cx.stop_propagation();
                             view.toggle_section_viewed(section, cx)
@@ -472,6 +510,9 @@ impl ReviewView {
                         div()
                             .flex_none()
                             .font_weight(FontWeight::NORMAL)
+                            .when(self.is_section_viewed(files), |counter| {
+                                counter.text_color(rgb(palette.added_text))
+                            })
                             .child(format!("{}/{}", self.count_viewed(files), files.len())),
                     )
                     .into_any_element();
