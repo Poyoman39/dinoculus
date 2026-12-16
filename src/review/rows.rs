@@ -39,13 +39,7 @@ impl ReviewView {
         let palette = theme::get_palette(cx);
         let element = match kind {
             Some(Row::File(file)) => {
-                let top_padding = if row > 0 && matches!(self.rows.get(row - 1), Some(Row::Step(_)))
-                {
-                    BUTTON_INSET
-                } else {
-                    get_header_top_padding(file)
-                };
-                self.render_file_header(file, top_padding, palette, cx)
+                self.render_file_header(file, self.get_file_row_padding(row, file), palette, cx)
             }
             Some(Row::Preview(file)) => self.render_preview(file, palette, window, cx),
             Some(Row::Hunk(file, hunk)) => self.render_hunk_header(row, file, hunk, palette, cx),
@@ -78,38 +72,73 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (header, file) = self.find_top_header()?;
+        let pinned_step = self.find_pinned_step();
+        let step_height = pinned_step.map_or(px(0.), |step| step.height);
         let top = self.list_state.logical_scroll_top();
-        let scrolled_past = header < top.item_ix
-            || (header == top.item_ix
-                && top.offset_in_item
-                    >= px(get_header_top_padding(file) - STICKY_HEADER_TOP_PADDING));
-        if !scrolled_past {
+        let viewport_top = self.list_state.viewport_bounds().top();
+        let get_row_top = |row: usize| {
+            self.list_state
+                .bounds_for_item(row)
+                .map(|bounds| bounds.top() - viewport_top)
+        };
+        let file_header = self.find_top_header().filter(|(header, file)| {
+            *header < top.item_ix
+                || get_row_top(*header).is_some_and(|row_top| {
+                    row_top
+                        + px(self.get_file_row_padding(*header, *file) - STICKY_HEADER_TOP_PADDING)
+                        <= step_height
+                })
+        });
+        if pinned_step.is_none() && file_header.is_none() {
             return None;
         }
-        let viewport_top = self.list_state.viewport_bounds().top();
-        let offset = self
-            .find_next_header(header)
+        let stack_limit = pinned_step
+            .and_then(|step| step.next_row)
             .filter(|next| self.is_row_in_reach(*next))
-            .and_then(|next| self.list_state.bounds_for_item(next))
-            .map_or(px(0.), |next| {
-                let sticky_height =
-                    next.size.height - px(FILE_HEADER_TOP_PADDING) + px(STICKY_HEADER_TOP_PADDING);
-                let pushed =
-                    next.top() - viewport_top + px(FILE_HEADER_TOP_PADDING) - sticky_height;
-                pushed.min(px(0.))
-            });
+            .and_then(&get_row_top);
+        let step_part = pinned_step.map(|step| self.render_step_row(step.file, palette, cx));
+        let file_part = file_header.map(|(header, file)| {
+            let file_limit = self
+                .find_next_header(header)
+                .filter(|next| self.is_row_in_reach(*next))
+                .and_then(&get_row_top)
+                .map(|next_top| {
+                    (next_top + px(FILE_HEADER_TOP_PADDING) - step_height).max(px(0.))
+                });
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .overflow_hidden()
+                .when_some(file_limit, |part, limit| part.max_h(limit))
+                .child(self.render_file_header(file, STICKY_HEADER_TOP_PADDING, palette, cx))
+        });
         Some(
             div()
                 .absolute()
-                .top(offset)
+                .top_0()
                 .left_0()
                 .right_0()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .overflow_hidden()
+                .when_some(stack_limit, |stack, limit| stack.max_h(limit))
                 .bg(rgb(palette.card))
                 .block_mouse_except_scroll()
-                .child(self.render_file_header(file, STICKY_HEADER_TOP_PADDING, palette, cx))
+                .children(step_part)
+                .children(file_part)
                 .into_any_element(),
         )
+    }
+
+    fn get_file_row_padding(&self, row: usize, file: usize) -> f32 {
+        if row > 0 && matches!(self.rows.get(row - 1), Some(Row::Step(_))) {
+            BUTTON_INSET
+        } else {
+            get_header_top_padding(file)
+        }
     }
 
     fn render_file_header(
