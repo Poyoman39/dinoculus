@@ -88,6 +88,13 @@ impl ReviewView {
             });
     }
 
+    pub fn find_parked_attention_scores(&mut self, index: usize) -> Option<&mut AttentionScores> {
+        self.parked_diffs
+            .get_mut(index)?
+            .as_mut()
+            .map(|parked| &mut parked.attention_scores)
+    }
+
     pub(super) fn retain_thread_drafts(&mut self) {
         let open: HashMap<String, bool> = self
             .list_diffs()
@@ -337,7 +344,9 @@ fn refresh_parked_diff(
         );
     }
     parked.threads = place_threads(&diff.files, diff.threads, reply_inputs, window, cx);
-    parked.attention_scores = build_attention_scores(&diff.files, &diff.attention);
+    if !same_diff || !diff.attention.is_empty() {
+        parked.attention_scores = build_attention_scores(&diff.files, &diff.attention);
+    }
     parked.refs = diff.refs;
     parked.files = diff.files;
     parked.previews = diff.previews;

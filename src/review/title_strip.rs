@@ -99,7 +99,7 @@ impl ReviewView {
                 strip.child(self.render_overflow_pill(palette, cx))
             })
             .when(
-                get_settings().attention_command.is_some() && !self.review.folder,
+                get_settings().get_attention_command().is_some() && !self.review.folder,
                 |strip| strip.child(self.render_attention_pill(palette, cx)),
             )
             .child(render_settings_pill(palette, cx))
