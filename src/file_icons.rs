@@ -4,16 +4,11 @@ use gpui::{AssetSource, Result, SharedString};
 
 pub const FOLDER_ICON: &str = "icons/folder.svg";
 pub const FOLDER_OPEN_ICON: &str = "icons/folder-open.svg";
-pub const SORT_ICON: &str = "file_icons/list-filter.svg";
 
 const OWN_PREFIX: &str = "file_icons/";
 const FALLBACK_ICON: (&str, u32) = ("icons/file.svg", 0x8B949E);
 
 const OWN_ICONS: &[(&str, &[u8])] = &[
-    (
-        "file_icons/list-filter.svg",
-        include_bytes!("../assets/file_icons/list-filter.svg"),
-    ),
     (
         "file_icons/atom.svg",
         include_bytes!("../assets/file_icons/atom.svg"),
