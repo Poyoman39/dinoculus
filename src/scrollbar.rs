@@ -60,6 +60,7 @@ struct ScrollThumb<F: Fn(ScrollDrag, &mut Window, &mut App) + 'static> {
     source: ScrollSource,
     id: &'static str,
     thumb_color: u32,
+    right: Pixels,
     metrics: ScrollMetrics,
     thumb: Thumb,
     on_grab: F,
@@ -159,6 +160,7 @@ impl<F: Fn(ScrollDrag, &mut Window, &mut App) + 'static> RenderOnce for ScrollTh
             source,
             id,
             thumb_color,
+            right,
             metrics,
             thumb,
             on_grab,
@@ -172,7 +174,7 @@ impl<F: Fn(ScrollDrag, &mut Window, &mut App) + 'static> RenderOnce for ScrollTh
             .id(id)
             .absolute()
             .top(px(INSET) + thumb.top)
-            .right(px(SCROLLBAR_GAP))
+            .right(right)
             .w(px(WIDTH))
             .h(thumb.height)
             .rounded_full()
@@ -204,6 +206,7 @@ pub fn render_scrollbar(
     source: &ScrollSource,
     id: &'static str,
     thumb_color: u32,
+    gutter: f32,
     on_grab: impl Fn(ScrollDrag, &mut Window, &mut App) + 'static,
 ) -> Option<AnyElement> {
     let metrics = source.measure();
@@ -213,6 +216,7 @@ pub fn render_scrollbar(
             source: source.clone(),
             id,
             thumb_color,
+            right: px((gutter - WIDTH) / 2.),
             metrics,
             thumb,
             on_grab,
@@ -290,6 +294,7 @@ fn measure_thumb(metrics: &ScrollMetrics) -> Option<Thumb> {
 pub fn render_scrollbar_for(
     source: ScrollSource,
     group: &'static str,
+    gutter: f32,
     palette: &Palette,
     cx: &mut Context<ReviewView>,
 ) -> Option<AnyElement> {
@@ -297,6 +302,7 @@ pub fn render_scrollbar_for(
         &source,
         group,
         palette.scroll_thumb,
+        gutter,
         cx.processor(|view, drag: ScrollDrag, _, cx| {
             view.scroll_drag = Some(drag);
             cx.notify();

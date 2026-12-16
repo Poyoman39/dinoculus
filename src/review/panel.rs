@@ -80,6 +80,7 @@ impl ReviewView {
                     .children(render_scrollbar_for(
                         ScrollSource::Element(self.panel_scroll.clone()),
                         "panel-card",
+                        SCROLLBAR_GUTTER,
                         palette,
                         cx,
                     )),

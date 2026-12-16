@@ -2,9 +2,12 @@ use std::cmp::Ordering;
 
 #[cfg(not(target_os = "macos"))]
 use gpui::Entity;
+#[cfg(target_os = "macos")]
+use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, px, rgb,
 };
+use gpui_component::Icon;
 #[cfg(not(target_os = "macos"))]
 use gpui_component::button::{Button, ButtonVariants};
 #[cfg(not(target_os = "macos"))]
@@ -12,11 +15,13 @@ use gpui_component::menu::{DropdownMenu, PopupMenu};
 #[cfg(not(target_os = "macos"))]
 use gpui_component::{IconName, Sizable};
 
+use crate::file_icons::SORT_ICON;
 use crate::review::ReviewView;
 #[cfg(not(target_os = "macos"))]
 use crate::review::line_menu::build_menu_item;
 use crate::review::path_label::render_path_label;
-use crate::theme::Palette;
+use crate::review::tree_card::render_diff_stat;
+use crate::theme::{self, Palette};
 use crate::tree::{TreeEntry, TreeRow};
 
 type Choice = (&'static str, bool, bool);
@@ -124,6 +129,49 @@ impl ReviewView {
             ("Sort by attention", self.is_attention_sorted(), true),
         ]
     }
+
+    fn list_sort_choices(&self) -> [Choice; 2] {
+        let sorted = self.is_attention_sorted();
+        [
+            ("Default order", !sorted, true),
+            ("Attention", sorted, !self.attention_scores.is_empty()),
+        ]
+    }
+
+    pub(super) fn render_tree_toolbar(
+        &self,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_1()
+            .pt_1()
+            .pr(px(theme::GAP))
+            .children(self.render_diff_sum(palette))
+            .child(self.render_sort_button(palette, cx))
+    }
+
+    fn render_diff_sum(&self, palette: &Palette) -> Option<impl IntoElement> {
+        (!self.review.folder).then(|| {
+            let (added, removed) = self
+                .review
+                .files
+                .iter()
+                .filter(|file| !file.binary)
+                .fold((0, 0), |(added, removed), file| {
+                    (added + file.added, removed + file.removed)
+                });
+            div()
+                .flex()
+                .gap_1()
+                .pl(px(7.))
+                .text_size(px(11.))
+                .children(render_diff_stat(added, removed, palette))
+        })
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -134,6 +182,24 @@ impl ReviewView {
             return;
         }
         open_choice_menu(self.list_pill_choices(), pick_pill_choice, window, cx);
+    }
+
+    fn render_sort_button(&self, palette: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("sort-button")
+            .flex_none()
+            .ml_auto()
+            .mr(px(3.))
+            .p_1()
+            .rounded_md()
+            .cursor_pointer()
+            .text_color(rgb(palette.text_muted))
+            .hover(|style| style.bg(rgb(palette.hover)))
+            .on_click(cx.listener(|view, _, window, cx| {
+                open_choice_menu(view.list_sort_choices(), pick_sort_choice, window, cx)
+            }))
+            .child(Icon::empty().path(SORT_ICON).size(px(14.)))
+            .into_any_element()
     }
 }
 
@@ -153,6 +219,20 @@ impl ReviewView {
             .dropdown_menu(move |menu, _, cx| {
                 let choices = view.read(cx).list_pill_choices();
                 build_choice_menu(menu, &view, choices, pick_pill_choice)
+            })
+            .into_any_element()
+    }
+
+    fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity();
+        Button::new("sort-button")
+            .ml_auto()
+            .ghost()
+            .small()
+            .icon(Icon::empty().path(SORT_ICON))
+            .dropdown_menu(move |menu, _, cx| {
+                let choices = view.read(cx).list_sort_choices();
+                build_choice_menu(menu, &view, choices, pick_sort_choice)
             })
             .into_any_element()
     }
@@ -204,6 +284,10 @@ fn pick_pill_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<Revie
     } else {
         view.toggle_attention_sort(cx)
     }
+}
+
+fn pick_sort_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<ReviewView>) {
+    view.set_attention_sort(choice == 1, cx)
 }
 
 fn get_file_name(path: &str) -> &str {

@@ -10,8 +10,8 @@ use gpui_component::Icon;
 use crate::attention::{ATTENTION_BAR_WIDTH, render_flag_band};
 use crate::diff::{FileDiff, FileStatus};
 use crate::file_icons::{FOLDER_ICON, FOLDER_OPEN_ICON, get_file_icon};
-use crate::review::{ReviewView, Row};
-use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
+use crate::review::{ResizedCard, ReviewView, Row, render_resize_handle};
+use crate::scrollbar::{ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
 use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
 
@@ -64,10 +64,18 @@ impl ReviewView {
         let total = tops.last().copied().unwrap_or_default();
         div()
             .flex_none()
+            .relative()
             .w(px(self.tree_width))
             .h_full()
             .flex()
             .flex_col()
+            .child(
+                render_resize_handle(ResizedCard::Tree, cx)
+                    .absolute()
+                    .top_0()
+                    .right_0(),
+            )
+            .child(self.render_tree_toolbar(palette, cx))
             .child(
                 div()
                     .relative()
@@ -80,7 +88,7 @@ impl ReviewView {
                             .overflow_y_scroll()
                             .track_scroll(&self.tree_scroll)
                             .pt_1()
-                            .pr(px(SCROLLBAR_GUTTER))
+                            .pr(px(theme::GAP))
                             .pb_2()
                             .child(div().h(tops[start]))
                             .children(rows[start..end].iter().zip(start..).map(|(row, index)| {
@@ -91,6 +99,7 @@ impl ReviewView {
                     .children(render_scrollbar_for(
                         ScrollSource::Element(self.tree_scroll.clone()),
                         "tree-card",
+                        theme::GAP,
                         palette,
                         cx,
                     )),

@@ -34,7 +34,9 @@ use crate::review::settings_modal::SettingsModal;
 use crate::review::threads::{PlacedThread, ReplyInputs, create_reply_input};
 use crate::review::title_strip::format_window_title;
 use crate::review::tree_card::{FlatTree, build_file_tree};
-use crate::scrollbar::{ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks};
+use crate::scrollbar::{
+    SCROLLBAR_GUTTER, ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks,
+};
 use crate::settings::get_settings;
 use crate::theme;
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
@@ -862,7 +864,7 @@ impl ReviewView {
     }
 }
 
-fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> impl IntoElement {
+fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> Div {
     div()
         .flex_none()
         .w(px(theme::GAP))
@@ -984,7 +986,8 @@ impl Render for ReviewView {
             .into_any_element()
         };
         let diff_source = ScrollSource::Model(self.list_state.clone(), self.row_tops.clone());
-        let diff_scrollbar = render_scrollbar_for(diff_source, "diff-card", palette, cx);
+        let diff_scrollbar =
+            render_scrollbar_for(diff_source, "diff-card", SCROLLBAR_GUTTER, palette, cx);
         let viewport = self.list_state.viewport_bounds().size.height;
         let attention_marks = render_scrollbar_marks(self.build_attention_marks(palette), viewport);
         self.cache_search_marks();
@@ -1043,13 +1046,11 @@ impl Render for ReviewView {
                     .px(px(theme::GAP))
                     .pb(px(theme::GAP))
                     .when(self.tree_visible, |cards| {
-                        cards
-                            .child(time_section(
-                                self.trace.as_ref(),
-                                Section::Tree,
-                                self.render_tree(palette, window, cx),
-                            ))
-                            .child(render_resize_handle(ResizedCard::Tree, cx))
+                        cards.child(time_section(
+                            self.trace.as_ref(),
+                            Section::Tree,
+                            self.render_tree(palette, window, cx),
+                        ))
                     })
                     .child(
                         div()
