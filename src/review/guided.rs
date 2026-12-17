@@ -255,9 +255,12 @@ impl ReviewView {
             return;
         };
         let end_visible = self.is_row_in_reach(end_row)
-            && self.list_state.bounds_for_item(end_row).is_some_and(|bounds| {
-                bounds.bottom() <= self.list_state.viewport_bounds().bottom()
-            });
+            && self
+                .list_state
+                .bounds_for_item(end_row)
+                .is_some_and(|bounds| {
+                    bounds.bottom() <= self.list_state.viewport_bounds().bottom()
+                });
         if end_visible {
             self.guided_open_sections.insert(next);
             self.sync_rows();
