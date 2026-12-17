@@ -30,9 +30,9 @@ Raw input whose first non-whitespace character is `{` is a load JSON (same contr
 
 One-shot (no `--submit`, or `--stdout` with the "<stdout>" output chosen): Send feedback prints the submission JSON (same shape as `--submit` stdin) as one line on stdout, then dinoculus exits 0, so `feedback=$(dinoculus)` returns it. Closing the window without sending exits with no output.
 
-Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus folder <dir>` prints the [folder](#folder) load JSON of `<dir>`; `dinoculus update [--background]` updates dinoculus; `dinoculus trust` trusts the cwd repo's `.dinoculus/config.toml` (see usage).
+Subcommands: `dinoculus git-diff` prints the load JSON of `git diff HEAD` of the cwd repo; `dinoculus folder <dir>` prints the [folder](#folder) load JSON of `<dir>`; `dinoculus update [--background]` updates dinoculus; `dinoculus trust` trusts the cwd repo's `.dinoculus/config.toml` (see usage); `dinoculus help contract` prints this contract; `dinoculus check` validates a load (see [Checking a load](#checking-a-load)).
 
-`dinoculus --version` prints `dinoculus <version>` on stdout, exit 0. Usage errors exit 2.
+`dinoculus --version` prints `dinoculus <version>` on stdout, exit 0. Exit codes: 0 success, 1 load, settings or check failure, 2 usage error.
 
 ## `--load`
 
@@ -82,6 +82,21 @@ Exit 0, stdout = one JSON object:
 }
 ```
 
+Required fields (all others optional; a missing required field fails the load):
+
+- top level: `title`, `mode`, plus one of `refs` + `diff`, `diffs`, `folder` (see the last bullet)
+- `mode`: `label`, `accent`, `empty_hint`, `submit_label`; `outputs`, when given: `stdout`, `submit`
+- `refs`: `head`, `base`
+- `threads[]`: `id`, `path`, `side`, `resolved`, `comments`; `comments[]`: `author`, `body`, `created_at`
+- `images[]`, `sources[]`: `path`
+- `attention[]`: `path`, `hunk`, `score`; `lines[]`: `line`, `side`, `reason`
+- `steps[]`: `step`
+- `origins[]`: `path`, `hunk`, `origin`
+- `diffs[]`: `name`, `refs`, `diff`
+- `folder[]`: `path`, `source`
+
+Unknown keys are ignored by dinoculus; `dinoculus check` reports them as warnings.
+
 - `version`: load format version, an integer; absent = 1. Current: 3 (version 2 adds [`diffs`](#named-diffs), version 3 adds [`folder`](#folder)); older versions are still accepted. A version newer than this dinoculus knows fails the load with `load format <N> is newer than this dinoculus, update it`.
 - `title`: window title is `dinoculus — <title>`; also shown in the top strip after the mode pill.
 - `mode.accent`: `"violet"` or `"green"` (dinoculus maps to its theme colors; unknown → violet).
@@ -114,6 +129,15 @@ Exit 0, stdout = one JSON object:
 - `origins`: optional. A label per hunk (e.g. where it comes from), shown as a small badge at the end of the hunk's `@@` header: `[{ "path": "src/a.rs", "hunk": 0, "origin": "PR" }]`, `hunk` = 0-based index of the hunk within that file in `diff`. Unknown paths and indexes are ignored; absent = no badges.
 - A load needs `refs` + `diff`, a non-empty [`diffs`](#named-diffs), or [`folder`](#folder) (only one of them); otherwise it fails with `unexpected load output: …`.
 
+### Checking a load
+
+`dinoculus check <file>` or `dinoculus check --load '<shell cmd>'` (exactly one) validates a load without opening a window. `<file>` follows the raw input rules of `dinoculus <file>` (load JSON, or a unified diff wrapped with the `git-diff` defaults); a directory is checked as a [folder](#folder) load. `--load` runs the command as dinoculus does (no timeout, `step:` lines ignored) and checks its stdout.
+
+- Errors: everything that fails the load, plus references dinoculus silently drops, checked against the diff (per diff for [`diffs`](#named-diffs), the message names the diff): an `attention` path not in the diff, a `hunk` out of range or a `lines[]` line not in that file on that side; an `origins` path not in the diff or `hunk` out of range; a `steps[].files` entry not in the diff, or a file listed in more than one step; an `images` or `sources` path not in the diff. Threads outside the diff (outdated) and unknown step kinds are valid.
+- Each error is one `dinoculus: <message>` line on stderr, all of them listed; exit 1.
+- Each unknown key is a `dinoculus: warning: unknown key <path>` line on stderr (e.g. `mode.lable`); the exit code is unchanged.
+- A valid load prints nothing on stdout and exits 0.
+
 ### Progress steps
 
 Optional. While running, the load command may write progress lines to stderr: `step: <short text>`, one per line (e.g. `step: Fetching PR threads`). The startup loading state then shows `<short text>… Ns` (seconds since the command started) instead of `Running load command… Ns`; each new step line replaces the previous. Step lines are ignored when computing the failure message (first non-empty stderr line among the other lines). Refresh shows no loading state, so steps are only visible at startup.
@@ -137,7 +161,7 @@ Instead of `refs` + `diff`, a load (version 2) may give `diffs`: several named d
 
 - Global (top level): `version`, `title`, `viewer`, `mode`, `selected`.
 - `selected` (optional): the `name` of the diff active at launch; absent, `null` or an unknown name → the first one. Ignored without `diffs`, not re-applied on refresh.
-- Per diff (each item of `diffs`): `name` (required, unique), `refs`, `diff`, `threads`, `images`, `sources`, `attention`, `steps`, `origins`, same meaning and optionality as at the top level.
+- Per diff (each item of `diffs`): `name` (unique), `refs`, `diff`, `threads`, `images`, `sources`, `attention`, `steps`, `origins`, same meaning and optionality as at the top level.
 - The same thread (`threads[].id`) may appear in several diffs, with lines valid in each diff.
 - With 2 or more diffs, a segmented control in the top strip (after the title; in a window narrower than 950 px, behind a "⋯" pill left of Settings) shows the names in order, the `selected` one (else the first) active at launch. Clicking a name shows that diff: files, tree, threads, refs, attention, previews, diff stat.
 - Line drafts and viewed files are per diff, kept when switching. Draft replies, reply boxes and resolve marks are keyed by thread id and shared by all diffs: a reply typed on a thread in one diff shows on that thread in the others and is sent once. Send feedback sends the drafts of all diffs in one submission; the count badge counts all of them.
