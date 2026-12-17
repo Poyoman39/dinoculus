@@ -236,6 +236,35 @@ impl ReviewView {
         }
     }
 
+    pub(super) fn open_reached_next_step(&mut self, cx: &mut Context<Self>) {
+        let Some(next) = self
+            .guided_open_sections
+            .last()
+            .map(|last| last + 1)
+            .filter(|next| !self.guided_closed_sections.contains(next))
+        else {
+            return;
+        };
+        let Some(end_row) = self
+            .build_section_files()
+            .get(next)
+            .and_then(|files| files.first())
+            .and_then(|file| self.find_row(Row::Step(*file)))
+            .map(|next_row| next_row - 1)
+        else {
+            return;
+        };
+        let end_visible = self.is_row_in_reach(end_row)
+            && self.list_state.bounds_for_item(end_row).is_some_and(|bounds| {
+                bounds.bottom() <= self.list_state.viewport_bounds().bottom()
+            });
+        if end_visible {
+            self.guided_open_sections.insert(next);
+            self.sync_rows();
+            cx.notify();
+        }
+    }
+
     fn get_section_why(&self, section: usize) -> Option<SharedString> {
         self.attention_scores.sections[section].why.clone()
     }
@@ -249,15 +278,16 @@ impl ReviewView {
     }
 
     pub(super) fn find_pinned_step(&self) -> Option<PinnedStep> {
-        let section = self.guided_section?;
         let top_row = *self
             .rows
             .get(self.list_state.logical_scroll_top().item_ix)?;
         let top_file = self.get_owning_file(top_row);
         let section_files = self.build_section_files();
-        let files = section_files
-            .get(section)
-            .filter(|files| files.contains(&top_file))?;
+        let section = section_files
+            .iter()
+            .position(|files| files.contains(&top_file))
+            .filter(|section| self.guided_open_sections.contains(section))?;
+        let files = &section_files[section];
         Some(PinnedStep {
             file: *files.first()?,
             height: self.get_step_height(section),
@@ -373,24 +403,27 @@ impl ReviewView {
     }
 
     fn is_section_expanded(&self, section: usize) -> bool {
-        self.guided_section == Some(section)
+        self.guided_open_sections.contains(&section)
     }
 
     fn is_section_dimmed(&self, section: usize) -> bool {
-        self.guided_section.is_some_and(|open| open != section)
+        !self.guided_open_sections.is_empty() && !self.is_section_expanded(section)
     }
 
     fn toggle_section(&mut self, section: usize, cx: &mut Context<Self>) {
-        if self.guided_section != Some(section) {
+        if !self.guided_open_sections.remove(&section) {
             return self.activate_section(section, cx);
         }
-        self.guided_section = None;
-        self.apply_file_order();
-        cx.notify();
+        self.guided_closed_sections.insert(section);
+        self.reveal_section(section, cx);
     }
 
     fn activate_section(&mut self, section: usize, cx: &mut Context<Self>) {
-        self.guided_section = Some(section);
+        self.guided_open_sections.insert(section);
+        self.reveal_section(section, cx);
+    }
+
+    fn reveal_section(&mut self, section: usize, cx: &mut Context<Self>) {
         self.apply_file_order();
         if let Some(row) = self.build_section_files()[section]
             .first()
@@ -405,11 +438,9 @@ impl ReviewView {
     }
 
     pub(super) fn expand_file_section(&mut self, file: usize) {
-        if let Some(section) = self
-            .find_file_section(file)
-            .filter(|section| self.is_guided() && Some(*section) != self.guided_section)
+        if let Some(section) = self.find_file_section(file).filter(|_| self.is_guided())
+            && self.guided_open_sections.insert(section)
         {
-            self.guided_section = Some(section);
             self.apply_file_order();
         }
     }
@@ -434,6 +465,21 @@ impl ReviewView {
         let comment_count = self.count_comments(&files);
         let collapsed = !self.is_section_expanded(section);
         let dimmed = self.is_section_dimmed(section);
+        let file_rows = collapsed.then(|| {
+            div()
+                .pl(px(GROUP_CHEVRON_BOX))
+                .pb_1()
+                .when(dimmed, |rows| rows.opacity(DIMMED_GROUP_OPACITY))
+                .children(files.iter().map(|file| {
+                    self.render_guided_file_row(
+                        self.review.files[*file].path.clone(),
+                        *file,
+                        None,
+                        palette,
+                        cx,
+                    )
+                }))
+        });
         div()
             .pt(px(BUTTON_INSET))
             .pl(px(GROUP_ROW_INSET))
@@ -518,7 +564,29 @@ impl ReviewView {
                         .child(why),
                 )
             })
+            .children(file_rows)
             .into_any_element()
+    }
+
+    fn render_guided_file_row(
+        &self,
+        name: SharedString,
+        file: usize,
+        current: Option<usize>,
+        palette: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let base = div()
+            .id(("guided-row", file))
+            .flex()
+            .items_center()
+            .px_1p5()
+            .rounded_lg()
+            .border_1()
+            .border_color(rgba(theme::TRANSPARENT))
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, _, cx| view.reveal_guided_file(file, cx)));
+        self.render_file_row(base, &name, file, current, palette, cx)
     }
 
     pub(super) fn render_guided_panel(
@@ -560,23 +628,13 @@ impl ReviewView {
                 let file_rows: Vec<AnyElement> = files
                     .iter()
                     .map(|file| {
-                        let file = *file;
-                        let name: SharedString =
-                            get_name(&self.review.files[file].path).to_string().into();
-                        let base =
-                            div()
-                                .id(("guided-row", file))
-                                .flex()
-                                .items_center()
-                                .px_1p5()
-                                .rounded_lg()
-                                .border_1()
-                                .border_color(rgba(theme::TRANSPARENT))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.reveal_guided_file(file, cx)
-                                }));
-                        self.render_file_row(base, &name, file, current, palette, cx)
+                        self.render_guided_file_row(
+                            get_name(&self.review.files[*file].path).to_string().into(),
+                            *file,
+                            current,
+                            palette,
+                            cx,
+                        )
                     })
                     .collect();
                 div()

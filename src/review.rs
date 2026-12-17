@@ -236,7 +236,8 @@ pub struct ReviewView {
     tree_scroll: ScrollHandle,
     pub scroll_drag: Option<ScrollDrag>,
     tree_width: f32,
-    guided_section: Option<usize>,
+    guided_open_sections: BTreeSet<usize>,
+    guided_closed_sections: BTreeSet<usize>,
     guided_hovered_header: Option<(&'static str, usize)>,
     guided_scroll: ScrollHandle,
     guided_followed_file: Option<usize>,
@@ -377,7 +378,8 @@ impl ReviewView {
             tree_scroll: ScrollHandle::new(),
             scroll_drag: None,
             tree_width: TREE_WIDTH,
-            guided_section: None,
+            guided_open_sections: BTreeSet::new(),
+            guided_closed_sections: BTreeSet::new(),
             guided_hovered_header: None,
             guided_scroll: ScrollHandle::new(),
             guided_followed_file: None,
@@ -1040,6 +1042,7 @@ fn split_gap(
 
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cx.on_next_frame(window, |view, _, cx| view.open_reached_next_step(cx));
         self.follow_guided_top_file();
         if let Some(trace) = &self.trace {
             trace.start_frame();
