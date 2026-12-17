@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use crate::attention::{Attention, ReviewStep};
 use crate::command::run_shell_with_steps;
 use crate::diff::{
-    DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, build_line, find_file_index, parse_file,
-    split_diff,
+    DiffLine, FileDiff, FileStatus, Hunk, LineKind, Side, build_line, find_file_index, find_line,
+    parse_file, split_diff,
 };
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -190,6 +190,11 @@ pub struct Loaded {
     pub folder: bool,
 }
 
+pub struct LoadCheck {
+    pub unknown_keys: Vec<String>,
+    pub errors: Vec<String>,
+}
+
 pub fn load_review(command: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
     let started = Instant::now();
     report(LoadStep::Running {
@@ -206,12 +211,64 @@ pub fn load_review(command: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, S
 }
 
 pub fn load_raw(content: &str, title: &str, report: &dyn Fn(LoadStep)) -> Result<Loaded, String> {
-    if content.trim_start().starts_with('{') {
+    if is_load_json(content) {
         parse_load_output(content, report)
     } else {
         serde_json::from_value(build_local_changes_load(title, content))
             .map_err(format_load_error)
             .and_then(|output| read_load_output(output, report))
+    }
+}
+
+pub fn check_raw(content: &str, title: &str) -> LoadCheck {
+    if is_load_json(content) {
+        check_load(content)
+    } else {
+        LoadCheck {
+            unknown_keys: Vec::new(),
+            errors: load_raw(content, title, &|_| {}).err().into_iter().collect(),
+        }
+    }
+}
+
+pub fn check_load(content: &str) -> LoadCheck {
+    let mut unknown_keys = Vec::new();
+    let mut deserializer = serde_json::Deserializer::from_str(content);
+    let loaded = serde_ignored::deserialize(&mut deserializer, |path| {
+        unknown_keys.push(path.to_string())
+    })
+    .and_then(|output| deserializer.end().map(|()| output))
+    .map_err(format_load_error)
+    .and_then(|output| read_load_output(output, &|_| {}));
+    match loaded {
+        Err(error) => LoadCheck {
+            unknown_keys,
+            errors: vec![error],
+        },
+        Ok(loaded) => {
+            let value: Value = serde_json::from_str(content).unwrap_or_default();
+            let (diff_keys, outputs): (Vec<Vec<String>>, Vec<Option<DiffOutput>>) = value
+                .get("diffs")
+                .and_then(Value::as_array)
+                .map_or_else(
+                    || vec![(Vec::new(), DiffOutput::deserialize(&value).ok())],
+                    |items| items.iter().enumerate().map(read_named_diff_keys).collect(),
+                )
+                .into_iter()
+                .unzip();
+            LoadCheck {
+                unknown_keys: unknown_keys
+                    .into_iter()
+                    .chain(diff_keys.into_iter().flatten())
+                    .collect(),
+                errors: outputs
+                    .iter()
+                    .zip(&loaded.diffs)
+                    .filter_map(|(output, diff)| output.as_ref().map(|output| (output, diff)))
+                    .flat_map(|(output, diff)| check_references(output, diff))
+                    .collect(),
+            }
+        }
     }
 }
 
@@ -244,6 +301,114 @@ pub fn build_folder_load(title: &str, files: &[FolderFile]) -> Value {
         },
         "folder": files
     })
+}
+
+fn is_load_json(content: &str) -> bool {
+    content.trim_start().starts_with('{')
+}
+
+fn read_named_diff_keys((index, item): (usize, &Value)) -> (Vec<String>, Option<DiffOutput>) {
+    let mut keys = Vec::new();
+    let output = serde_ignored::deserialize(item, |path| keys.push(path.to_string())).ok();
+    (
+        keys.into_iter()
+            .filter(|key| key != "name")
+            .map(|key| format!("diffs.{index}.{key}"))
+            .collect(),
+        output,
+    )
+}
+
+fn check_references(output: &DiffOutput, diff: &Diff) -> Vec<String> {
+    let files = diff.files.as_ref();
+    let prefix = diff
+        .name
+        .as_ref()
+        .map(|name| format!("diff \"{name}\": "))
+        .unwrap_or_default();
+    let listed: Vec<&String> = output.steps.iter().flat_map(|step| &step.files).collect();
+    let attention = output
+        .attention
+        .iter()
+        .flat_map(|item| check_attention(files, item));
+    let origins = output
+        .origins
+        .iter()
+        .filter_map(|origin| check_hunk("origins", files, &origin.path, origin.hunk));
+    let missing_steps = listed
+        .iter()
+        .filter(|path| find_file_index(files, path).is_none())
+        .map(|path| format!("steps: {path} is not in the diff"));
+    let repeated_steps = listed
+        .iter()
+        .enumerate()
+        .filter(|(index, path)| !listed[..*index].contains(path))
+        .filter(|(_, path)| {
+            output
+                .steps
+                .iter()
+                .filter(|step| step.files.contains(path))
+                .count()
+                > 1
+        })
+        .map(|(_, path)| format!("steps: {path} is listed in more than one step"));
+    let pairs = output
+        .images
+        .iter()
+        .map(|pair| ("images", pair))
+        .chain(output.sources.iter().map(|pair| ("sources", pair)))
+        .filter(|(_, pair)| find_file_index(files, &pair.path).is_none())
+        .map(|(field, pair)| format!("{field}: {} is not in the diff", pair.path));
+    attention
+        .chain(origins)
+        .chain(missing_steps)
+        .chain(repeated_steps)
+        .chain(pairs)
+        .map(|error| format!("{prefix}{error}"))
+        .collect()
+}
+
+fn check_attention<'a>(
+    files: &'a [FileDiff],
+    item: &'a Attention,
+) -> impl Iterator<Item = String> + 'a {
+    let lines = find_file_index(files, &item.path)
+        .into_iter()
+        .flat_map(move |file| {
+            item.lines
+                .iter()
+                .filter(move |flagged| find_line(files, file, flagged.side, flagged.line).is_none())
+        })
+        .map(|flagged| {
+            format!(
+                "attention: {} has no line {} on side {}",
+                item.path,
+                flagged.line,
+                get_side_name(flagged.side)
+            )
+        });
+    check_hunk("attention", files, &item.path, item.hunk)
+        .into_iter()
+        .chain(lines)
+}
+
+fn check_hunk(field: &str, files: &[FileDiff], path: &str, hunk: usize) -> Option<String> {
+    match find_file_index(files, path) {
+        None => Some(format!("{field}: {path} is not in the diff")),
+        Some(file) => {
+            let count = files[file].hunks.len();
+            (hunk >= count).then(|| {
+                format!("{field}: {path} hunk {hunk} is out of range, the file has {count} hunks")
+            })
+        }
+    }
+}
+
+fn get_side_name(side: Side) -> &'static str {
+    match side {
+        Side::Left => "LEFT",
+        Side::Right => "RIGHT",
+    }
 }
 
 const LOAD_FORMAT: u64 = 3;

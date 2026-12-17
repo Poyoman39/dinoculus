@@ -35,7 +35,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
+use clap::{ArgGroup, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
     WindowBounds, WindowHandle, WindowOptions, actions, point, px, size,
@@ -43,7 +43,10 @@ use gpui::{
 use gpui_component::Root;
 
 use crate::command::{TIMEOUT, run_shell};
-use crate::load::{LoadStep, Loaded, build_local_changes_load, load_raw, load_review};
+use crate::load::{
+    LoadCheck, LoadStep, Loaded, build_local_changes_load, check_load, check_raw, load_raw,
+    load_review,
+};
 use crate::loading::{LoadProgress, LoadingView};
 use crate::review::file_finder::bind_file_finder_keys;
 use crate::review::review_keys::{OpenSettings, bind_review_keys};
@@ -53,8 +56,24 @@ use crate::settings::get_repo_root;
 
 actions!(dinoculus, [Quit]);
 
+const ENVIRONMENT_HELP: &str = "Environment:
+  DINOCULUS_EDITOR        Editor command, overrides the config files
+  DINOCULUS_DEFAULT_SORT  default, attention or guided
+  DINOCULUS_NO_UPDATE=1   Disable self-update
+Exit codes: 0 success, 1 load, settings or check failure, 2 usage error
+Load and submit JSON format: dinoculus help contract
+Validate a load: dinoculus check <file> | dinoculus check --load <command>";
+
+const CONTRACT: &str = include_str!("../docs/adapter-contract.md");
+
 #[derive(Parser)]
-#[command(version = env!("DINOCULUS_VERSION"), about, args_conflicts_with_subcommands = true)]
+#[command(
+    version = env!("DINOCULUS_VERSION"),
+    about,
+    args_conflicts_with_subcommands = true,
+    disable_help_subcommand = true,
+    after_help = ENVIRONMENT_HELP
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -94,6 +113,22 @@ enum Command {
     Folder { dir: PathBuf },
     #[command(about = "Trust this repo's .dinoculus/config.toml")]
     Trust,
+    #[command(about = "Validate a load without opening a window")]
+    #[command(group(ArgGroup::new("input").required(true).args(["file", "load"])))]
+    Check {
+        #[arg(long, value_name = "COMMAND", help = "Shell command printing the load JSON")]
+        load: Option<String>,
+        #[arg(help = "Unified diff or load JSON file, or a folder")]
+        file: Option<PathBuf>,
+    },
+    #[command(about = "Print a help topic")]
+    Help { topic: HelpTopic },
+}
+
+#[derive(Clone, ValueEnum)]
+enum HelpTopic {
+    #[value(help = "Load and submit JSON format")]
+    Contract,
 }
 
 enum Source {
@@ -110,6 +145,10 @@ fn main() -> ExitCode {
         Some(Command::GitDiff) => print_git_diff_load(),
         Some(Command::Folder { dir }) => folder::print_folder_load(&dir),
         Some(Command::Trust) => settings::run_trust(),
+        Some(Command::Check { load, file }) => check_review(load, file),
+        Some(Command::Help {
+            topic: HelpTopic::Contract,
+        }) => print_contract(),
         None => open_review(cli.load, cli.submit, cli.stdout, cli.file),
     }
 }
@@ -148,6 +187,45 @@ fn open_review(
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn check_review(load: Option<String>, file: Option<PathBuf>) -> ExitCode {
+    load.or_else(|| file.as_deref().and_then(get_folder_load_command))
+        .map(|command| run_shell(&command, None, None).map(|output| check_load(&output)))
+        .or_else(|| file.map(check_file))
+        .map_or(ExitCode::FAILURE, print_load_check)
+}
+
+fn check_file(path: PathBuf) -> Result<LoadCheck, String> {
+    fs::read(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))
+        .map(|bytes| check_raw(&String::from_utf8_lossy(&bytes), &get_file_title(&path)))
+}
+
+fn print_load_check(result: Result<LoadCheck, String>) -> ExitCode {
+    let LoadCheck {
+        unknown_keys,
+        errors,
+    } = result.unwrap_or_else(|error| LoadCheck {
+        unknown_keys: Vec::new(),
+        errors: vec![error],
+    });
+    let report: String = unknown_keys
+        .iter()
+        .map(|key| format!("dinoculus: warning: unknown key {key}\n"))
+        .chain(errors.iter().map(|error| format!("dinoculus: {error}\n")))
+        .collect();
+    eprint!("{report}");
+    if errors.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn print_contract() -> ExitCode {
+    print!("{CONTRACT}");
+    ExitCode::SUCCESS
 }
 
 fn read_source(

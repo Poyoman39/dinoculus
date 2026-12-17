@@ -16,6 +16,10 @@ Run `dinoculus` inside a git repository to review its uncommitted changes (`git 
 
 Run `dinoculus <dir>` to review the files of a folder whole, with no diff (files ignored by git and binary files are skipped).
 
+## For agents and scripts
+
+`dinoculus help contract` prints the [adapter contract](adapter-contract.md) of the installed version: the load and submit JSON formats. `dinoculus check <file>` or `dinoculus check --load '<cmd>'` validates a load without opening a window: errors on stderr, exit 1.
+
 ## Modes
 
 - A rexompTab or worktree opens in agent mode: comments go as one prompt to the agent that owns the worktree.
