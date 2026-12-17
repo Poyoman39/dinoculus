@@ -48,14 +48,26 @@ fn build_fields() -> Vec<(&'static str, String)> {
     let version = env!("CARGO_PKG_VERSION");
     let release = env!("DINOCULUS_RELEASE_NAME");
     let repository = env!("CARGO_PKG_REPOSITORY");
-    let channel = if version.contains('-') { "pre-release" } else { "stable" };
-    let binary = env::current_exe().ok().map(|path| to_home_relative(&path.to_string_lossy()));
+    let channel = if version.contains('-') {
+        "pre-release"
+    } else {
+        "stable"
+    };
+    let binary = env::current_exe()
+        .ok()
+        .map(|path| to_home_relative(&path.to_string_lossy()));
     [
         Some(("Version", version.to_string())),
         (!release.is_empty()).then(|| ("Release", release.to_string())),
         Some(("Channel", channel.to_string())),
         binary.map(|path| ("Binary", path)),
-        Some(("Repo", repository.strip_prefix("https://").unwrap_or(repository).to_string())),
+        Some((
+            "Repo",
+            repository
+                .strip_prefix("https://")
+                .unwrap_or(repository)
+                .to_string(),
+        )),
     ]
     .into_iter()
     .flatten()
@@ -90,7 +102,12 @@ fn to_home_relative(path: &str) -> String {
 }
 
 fn get_terminal_width() -> Option<usize> {
-    let mut size = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+    let mut size = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
     let status = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) };
     (status == 0 && size.ws_col > 0).then_some(usize::from(size.ws_col))
 }

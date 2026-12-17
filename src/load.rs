@@ -257,10 +257,17 @@ pub fn check_load(content: &str) -> LoadCheck {
                 .find(|key| value.get(key).is_some_and(|item| !item.is_null()))
                 .into_iter()
                 .flat_map(|container| {
-                    ["threads", "attention", "steps", "images", "sources", "origins"]
-                        .into_iter()
-                        .filter(|key| value.get(key).is_some())
-                        .map(move |key| format!("{key}: ignored at top level with {container}"))
+                    [
+                        "threads",
+                        "attention",
+                        "steps",
+                        "images",
+                        "sources",
+                        "origins",
+                    ]
+                    .into_iter()
+                    .filter(|key| value.get(key).is_some())
+                    .map(move |key| format!("{key}: ignored at top level with {container}"))
                 })
                 .collect::<Vec<String>>();
             let (diff_keys, outputs): (Vec<Vec<String>>, Vec<Option<DiffOutput>>) = value
