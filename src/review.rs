@@ -23,6 +23,7 @@ use crate::drafts::{
 use crate::highlight::{FileSpans, FullSource, spawn_highlighting};
 use crate::load::{Loaded, Refs, Review, load_review};
 use crate::review::attention_sort::AttentionSort;
+use crate::review::collapse_slide::CollapseSlide;
 use crate::review::comments::{Comment, CommentEditor};
 use crate::review::dim::Dimming;
 use crate::review::file_finder::FileFinder;
@@ -43,6 +44,7 @@ use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_
 use crate::tree::TreeNode;
 
 mod attention_sort;
+mod collapse_slide;
 pub(crate) mod comments;
 mod diff_lines;
 mod dim;
@@ -263,6 +265,7 @@ pub struct ReviewView {
     active_diff: usize,
     parked_diffs: Vec<Option<ParkedDiff>>,
     overflow_menu_open: bool,
+    collapse_slide: Option<CollapseSlide>,
 }
 
 impl ReviewView {
@@ -399,6 +402,7 @@ impl ReviewView {
             active_diff: selected,
             parked_diffs,
             overflow_menu_open: false,
+            collapse_slide: None,
         };
         view.activate_diff(selected);
         view.retain_thread_drafts();
@@ -439,7 +443,7 @@ impl ReviewView {
 
     fn toggle_file_collapsed(&mut self, file: usize, cx: &mut Context<Self>) {
         let collapsed = !self.collapsed_files.contains(&self.review.files[file].path);
-        self.set_file_collapsed(file, collapsed, cx);
+        self.set_file_collapsed_animated(file, collapsed, cx);
         cx.notify();
     }
 
@@ -449,7 +453,7 @@ impl ReviewView {
         if viewed {
             self.viewed_files.insert(path);
         }
-        self.set_file_collapsed(file, viewed, cx);
+        self.set_file_collapsed_animated(file, viewed, cx);
         self.save_viewed();
         cx.notify();
     }
@@ -1048,6 +1052,7 @@ impl Render for ReviewView {
             trace.start_frame();
         }
         self.snap_diff_scroll(window.scale_factor());
+        self.advance_collapse_slide(window);
         if let Some(row) = self.pending_reveal.take() {
             cx.on_next_frame(window, move |view, _, cx| {
                 view.reveal_row(row);
