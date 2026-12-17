@@ -106,7 +106,9 @@ Exit 0, stdout = one JSON object:
   - `removed`: deleted files, dead code
   - `mechanical`: renames, moves, imports, formatting
   - `tests`: tests
-  - `docs`: docs for humans, CI, dependencies, config (agent rules and skills go in `ai`)
+  - `config`: CI, dependencies, tooling and app configuration, feature-flag files
+  - `docs`: documentation for humans (agent rules and skills go in `ai`)
+  - `translations`: i18n and locale files
   - `generated`: lockfiles, snapshots, generated code
 - `attention` and `steps` are computed by the caller; dinoculus never runs an LLM. While computing them, the load command should report progress with [`step: <text>` stderr lines](#progress-steps).
 - `origins`: optional. A label per hunk (e.g. where it comes from), shown as a small badge at the end of the hunk's `@@` header: `[{ "path": "src/a.rs", "hunk": 0, "origin": "PR" }]`, `hunk` = 0-based index of the hunk within that file in `diff`. Unknown paths and indexes are ignored; absent = no badges.
