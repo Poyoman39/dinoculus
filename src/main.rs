@@ -116,12 +116,18 @@ enum Command {
     #[command(about = "Validate a load without opening a window")]
     #[command(group(ArgGroup::new("input").required(true).args(["file", "load"])))]
     Check {
-        #[arg(long, value_name = "COMMAND", help = "Shell command printing the load JSON")]
+        #[arg(
+            long,
+            value_name = "COMMAND",
+            help = "Shell command printing the load JSON"
+        )]
         load: Option<String>,
         #[arg(help = "Unified diff or load JSON file, or a folder")]
         file: Option<PathBuf>,
     },
-    #[command(about = "Print help for a subcommand, or `contract` for the load and submit JSON format")]
+    #[command(
+        about = "Print help for a subcommand, or `contract` for the load and submit JSON format"
+    )]
     Help {
         #[arg(value_name = "SUBCOMMAND|contract")]
         topic: Option<String>,

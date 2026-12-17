@@ -228,7 +228,10 @@ pub fn check_raw(content: &str, title: &str) -> LoadCheck {
     } else {
         LoadCheck {
             unknown_keys: Vec::new(),
-            errors: load_raw(content, title, &|_| {}).err().into_iter().collect(),
+            errors: load_raw(content, title, &|_| {})
+                .err()
+                .into_iter()
+                .collect(),
         }
     }
 }
