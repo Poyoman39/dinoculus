@@ -37,7 +37,7 @@ struct StepEntry<'a> {
     files: Vec<usize>,
 }
 
-const STEP_KINDS: [(&str, &str); 10] = [
+const STEP_KINDS: [(&str, &str); 12] = [
     ("contract", "Contract"),
     ("usage", "Usage"),
     ("core", "Core"),
@@ -46,7 +46,9 @@ const STEP_KINDS: [(&str, &str); 10] = [
     ("removed", "Removed"),
     ("mechanical", "Mechanical"),
     ("tests", "Tests"),
-    ("docs", "Docs & config"),
+    ("config", "Config"),
+    ("docs", "Docs"),
+    ("translations", "Translations"),
     ("generated", "Generated"),
 ];
 
