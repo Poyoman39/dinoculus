@@ -109,6 +109,8 @@ struct LoadOutput {
     diffs: Option<Vec<NamedDiffOutput>>,
     selected: Option<String>,
     folder: Option<Vec<FolderFile>>,
+    #[serde(rename = "link")]
+    _link: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -247,6 +249,17 @@ pub fn check_load(content: &str) -> LoadCheck {
         },
         Ok(loaded) => {
             let value: Value = serde_json::from_str(content).unwrap_or_default();
+            let ignored = ["diffs", "folder"]
+                .into_iter()
+                .find(|key| value.get(key).is_some_and(|item| !item.is_null()))
+                .into_iter()
+                .flat_map(|container| {
+                    ["threads", "attention", "steps"]
+                        .into_iter()
+                        .filter(|key| value.get(key).is_some())
+                        .map(move |key| format!("{key}: ignored at top level with {container}"))
+                })
+                .collect::<Vec<String>>();
             let (diff_keys, outputs): (Vec<Vec<String>>, Vec<Option<DiffOutput>>) = value
                 .get("diffs")
                 .and_then(Value::as_array)
@@ -261,11 +274,17 @@ pub fn check_load(content: &str) -> LoadCheck {
                     .into_iter()
                     .chain(diff_keys.into_iter().flatten())
                     .collect(),
-                errors: outputs
-                    .iter()
-                    .zip(&loaded.diffs)
-                    .filter_map(|(output, diff)| output.as_ref().map(|output| (output, diff)))
-                    .flat_map(|(output, diff)| check_references(output, diff))
+                errors: ignored
+                    .into_iter()
+                    .chain(
+                        outputs
+                            .iter()
+                            .zip(&loaded.diffs)
+                            .filter_map(|(output, diff)| {
+                                output.as_ref().map(|output| (output, diff))
+                            })
+                            .flat_map(|(output, diff)| check_references(output, diff)),
+                    )
                     .collect(),
             }
         }
