@@ -577,16 +577,24 @@ impl ReviewView {
 
     fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         let (_, line) = get_line_position(self.get_diff_line(anchor));
-        let location = format!(
-            "{}:{}",
-            self.review.files[anchor.file].path,
-            line.unwrap_or(1)
-        );
+        let path = &self.review.files[anchor.file].path;
+        let line = line.unwrap_or(1);
+        let editor = &get_settings().editor;
+        let is_zed = std::path::Path::new(editor).file_name() == Some("zed".as_ref());
+        let args = is_zed
+            .then(crate::settings::get_repo_root)
+            .flatten()
+            .map_or_else(
+                || vec![format!("{path}:{line}")],
+                |root| {
+                    vec![
+                        root.display().to_string(),
+                        format!("{}:{line}", root.join(path).display()),
+                    ]
+                },
+            );
         self.error = None;
-        match std::process::Command::new(&get_settings().editor)
-            .arg(location)
-            .spawn()
-        {
+        match std::process::Command::new(editor).args(args).spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }
