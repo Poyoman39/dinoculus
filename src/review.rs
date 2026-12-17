@@ -972,6 +972,7 @@ impl ReviewView {
     ) -> Div {
         let view = cx.entity();
         div()
+            .key_context("CommentInput")
             .relative()
             .when(!self.comment_wheel.chained, |wrapper| wrapper.occlude())
             .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, _, cx| {
