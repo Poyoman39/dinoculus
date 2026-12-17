@@ -134,7 +134,8 @@ impl ReviewView {
         self.review.origins = parked.origins;
         self.attention_scores = parked.attention_scores;
         self.attention_sort = parked.attention_sort;
-        self.guided_section = None;
+        self.guided_open_sections.clear();
+        self.guided_closed_sections.clear();
         self.threads = parked.threads;
         self.comments = parked.comments;
         self.viewed_files = parked.viewed_files;

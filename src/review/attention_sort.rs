@@ -83,7 +83,8 @@ impl ReviewView {
             return;
         }
         self.attention_sort = AttentionSort { mode };
-        self.guided_section = None;
+        self.guided_open_sections.clear();
+        self.guided_closed_sections.clear();
         self.apply_file_order();
         cx.notify();
     }
