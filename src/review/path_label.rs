@@ -1,7 +1,8 @@
 use gpui::{
-    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, ShapedLine, SharedString, TextRun, Window, size,
+    AnyView, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
+    IntoElement, LayoutId, Pixels, ShapedLine, SharedString, TextRun, Window, size,
 };
+use gpui_component::tooltip::Tooltip;
 
 const ELLIPSIS: &str = "…";
 
@@ -15,6 +16,7 @@ pub enum Ellipsis {
 pub struct PathLabel {
     path: SharedString,
     ellipsis: Ellipsis,
+    dir_color: Option<Hsla>,
 }
 
 pub struct PathLabelLayout {
@@ -25,7 +27,59 @@ pub struct PathLabelLayout {
 }
 
 pub fn render_path_label(path: SharedString, ellipsis: Ellipsis) -> PathLabel {
-    PathLabel { path, ellipsis }
+    PathLabel {
+        path,
+        ellipsis,
+        dir_color: None,
+    }
+}
+
+impl PathLabel {
+    pub fn dir_color(mut self, color: impl Into<Hsla>) -> Self {
+        self.dir_color = Some(color.into());
+        self
+    }
+}
+
+pub fn build_path_tooltip(
+    path: SharedString,
+    dir_color: Hsla,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| {
+        let path = path.clone();
+        Tooltip::element(move |_, _| {
+            render_path_label(path.clone(), Ellipsis::Start).dir_color(dir_color)
+        })
+        .build(window, cx)
+    }
+}
+
+fn build_runs(text: &str, run: &TextRun, dir_color: Option<Hsla>) -> Vec<TextRun> {
+    let split = dir_color.and_then(|color| text.rfind('/').map(|index| (index + 1, color)));
+    split.map_or_else(
+        || {
+            vec![TextRun {
+                len: text.len(),
+                ..run.clone()
+            }]
+        },
+        |(dir_len, color)| {
+            [
+                TextRun {
+                    len: dir_len,
+                    color,
+                    ..run.clone()
+                },
+                TextRun {
+                    len: text.len() - dir_len,
+                    ..run.clone()
+                },
+            ]
+            .into_iter()
+            .filter(|run| run.len > 0)
+            .collect()
+        },
+    )
 }
 
 fn find_suffix_start(
@@ -70,14 +124,16 @@ fn format_middle(path: &str, line: &ShapedLine, available: Pixels) -> String {
         .unwrap_or_else(|| format_end(path, line, available))
 }
 
-fn shape_text(text: SharedString, layout: &PathLabelLayout, window: &Window) -> ShapedLine {
-    let run = TextRun {
-        len: text.len(),
-        ..layout.run.clone()
-    };
+fn shape_text(
+    text: SharedString,
+    layout: &PathLabelLayout,
+    dir_color: Option<Hsla>,
+    window: &Window,
+) -> ShapedLine {
+    let runs = build_runs(&text, &layout.run, dir_color);
     window
         .text_system()
-        .shape_line(text, layout.font_size, &[run], None)
+        .shape_line(text, layout.font_size, &runs, None)
 }
 
 impl IntoElement for PathLabel {
@@ -116,7 +172,7 @@ impl Element for PathLabel {
         let full_line = window.text_system().shape_line(
             self.path.clone(),
             font_size,
-            std::slice::from_ref(&run),
+            &build_runs(&self.path, &run, self.dir_color),
             None,
         );
         let full_width = full_line.width.ceil();
@@ -145,7 +201,7 @@ impl Element for PathLabel {
         if layout.full_line.width <= bounds.size.width {
             return layout.full_line.clone();
         }
-        let ellipsis_width = shape_text(ELLIPSIS.into(), layout, window).width;
+        let ellipsis_width = shape_text(ELLIPSIS.into(), layout, None, window).width;
         let available = bounds.size.width - ellipsis_width;
         let format = match self.ellipsis {
             Ellipsis::Start => format_start,
@@ -155,6 +211,7 @@ impl Element for PathLabel {
         shape_text(
             format(&self.path, &layout.full_line, available).into(),
             layout,
+            self.dir_color,
             window,
         )
     }

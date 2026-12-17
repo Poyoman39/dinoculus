@@ -10,7 +10,7 @@ use gpui_component::Icon;
 use crate::attention::{ATTENTION_BAR_WIDTH, render_flag_band};
 use crate::diff::{FileDiff, FileStatus};
 use crate::file_icons::{FOLDER_ICON, FOLDER_OPEN_ICON, get_file_icon};
-use crate::review::path_label::{Ellipsis, render_path_label};
+use crate::review::path_label::{Ellipsis, build_path_tooltip, render_path_label};
 use crate::review::{ResizedCard, ReviewView, Row, render_resize_handle};
 use crate::scrollbar::{ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
@@ -169,6 +169,10 @@ impl ReviewView {
                 }
             })
             .on_click(cx.listener(move |view, _, _, cx| view.reveal_file(file, cx)))
+            .tooltip(build_path_tooltip(
+                diff.path.clone(),
+                rgb(palette.text_muted).into(),
+            ))
             .when(viewed, |row| row.opacity(VIEWED_OPACITY))
             .when_some(level, |row, level| {
                 row.child(
