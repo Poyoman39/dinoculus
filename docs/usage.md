@@ -43,7 +43,7 @@ When the adapter sends full files (`sources`), the arrows in a hunk header revea
 
 Click the + next to a line number to comment, or drag in the line-number margin over lines of a hunk to comment on that range: Enter adds a line, Cmd+Enter saves, Esc cancels. Suggest change (Cmd+G in the editor) inserts a ```` ```suggestion ```` block holding the commented lines, to edit into the change you propose (not offered when the range has removed lines); comments and threads show such a block as a diff against those lines. A saved comment shows under its (last) line and as a card in the side panel (Edit, Delete); click either to edit or jump. Comments are drafts kept until you submit them; they are restored when you relaunch the same review. Clicking code moves the line cursor there; the cursor's line is also marked on the diff scrollbar. Dragging over code selects text, double-clicking selects a word: Cmd+C copies it, Cmd+F searches it. Holding Cmd underlines the word under the mouse; Cmd+clicking it opens the search with that word.
 
-Right-clicking a diff line opens a menu: "Open in <editor>" opens that file and line in your editor, run as `<editor command> <path>:<line>`; "Comment line" comments it; "Find word" searches the word under the mouse (right-clicking code selects it). On macOS it is the system menu.
+Right-clicking a diff line opens a menu: "Open in <editor>" opens that file and line in your editor, run as `<editor command> <path>:<line>` (with Zed, `zed <repo root> <repo root>/<path>:<line>`, so the file opens in the project window); "Comment line" comments it; "Find word" searches the word under the mouse (right-clicking code selects it). On macOS it is the system menu.
 
 ## Keyboard shortcuts
 
