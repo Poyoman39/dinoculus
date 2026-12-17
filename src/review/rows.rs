@@ -63,7 +63,13 @@ impl ReviewView {
             Some(Row::Step(file)) => self.render_step_row(file, palette, cx),
             None => div().into_any_element(),
         };
-        self.wrap_dimmed_row(row, kind, element, window, cx)
+        self.wrap_dimmed_row(
+            row,
+            kind,
+            self.wrap_sliding_row(row, element, palette),
+            window,
+            cx,
+        )
     }
 
     pub(super) fn render_sticky_header(
