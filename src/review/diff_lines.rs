@@ -142,7 +142,7 @@ impl ReviewView {
             .flex()
             .w_full()
             .font_family(theme::MONO_FONT)
-            .text_size(px(12.))
+            .text_size(px(theme::CODE_SIZE))
             .line_height(px(LINE_HEIGHT))
             .child(div().flex_none().w(px(MARKER_WIDTH)))
             .child(render_number(
@@ -221,7 +221,7 @@ impl ReviewView {
                 background
             }))
             .font_family(theme::MONO_FONT)
-            .text_size(px(12.))
+            .text_size(px(theme::CODE_SIZE))
             .line_height(px(LINE_HEIGHT))
             .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button == Some(MouseButton::Left) {

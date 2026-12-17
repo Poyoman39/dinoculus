@@ -225,6 +225,7 @@ fn render_block(
             .rounded_md()
             .bg(rgb(palette.inset))
             .font_family(MONO_FONT)
+            .text_size(px(theme::CODE_SIZE))
             .child(code)
             .into_any_element(),
         Block::Suggestion(code) => render_suggestion(code, original, palette).into_any_element(),
@@ -281,34 +282,42 @@ fn render_suggestion(code: String, original: Option<&str>, palette: &Palette) ->
 }
 
 fn render_change(text: &str, changes: &[Range<usize>], side: &ChangeSide) -> Div {
-    div().flex().flex_col().font_family(MONO_FONT).children(
-        text.split_terminator('\n')
-            .scan(0, |start, line| {
-                let range = *start..*start + line.len();
-                *start = range.end + 1;
-                Some((line, range))
-            })
-            .map(|(line, range)| {
-                div()
-                    .flex()
-                    .rounded_sm()
-                    .bg(rgba(side.line))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(16.))
-                            .text_center()
-                            .text_color(rgb(side.text))
-                            .child(side.sign),
-                    )
-                    .child(
-                        div().flex_1().min_w_0().pr_2().child(
-                            StyledText::new(expand_tabs(line))
-                                .with_highlights(clip_changes(changes, range, line, side.word)),
-                        ),
-                    )
-            }),
-    )
+    div()
+        .flex()
+        .flex_col()
+        .font_family(MONO_FONT)
+        .text_size(px(theme::CODE_SIZE))
+        .children(
+            text.split_terminator('\n')
+                .scan(0, |start, line| {
+                    let range = *start..*start + line.len();
+                    *start = range.end + 1;
+                    Some((line, range))
+                })
+                .map(|(line, range)| {
+                    div()
+                        .flex()
+                        .rounded_sm()
+                        .bg(rgba(side.line))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(px(16.))
+                                .text_center()
+                                .text_color(rgb(side.text))
+                                .child(side.sign),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .pr_2()
+                                .child(StyledText::new(expand_tabs(line)).with_highlights(
+                                    clip_changes(changes, range, line, side.word),
+                                )),
+                        )
+                }),
+        )
 }
 
 fn clip_changes(
