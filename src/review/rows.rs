@@ -8,12 +8,11 @@ use gpui::{
 };
 
 use gpui_component::Icon;
-use gpui_component::tooltip::Tooltip;
 
 use crate::button::{ButtonSize, render_button};
 use crate::file_icons::get_file_icon;
 use crate::review::guided::BUTTON_INSET;
-use crate::review::path_label::{Ellipsis, render_path_label};
+use crate::review::path_label::{Ellipsis, build_path_tooltip, render_path_label};
 use crate::review::tree_card::render_diff_stat;
 use crate::review::{ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
@@ -200,16 +199,17 @@ impl ReviewView {
                                             .min_w_0()
                                             .font_family(theme::MONO_FONT)
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .tooltip({
-                                                let path = diff.path.clone();
-                                                move |window, cx| {
-                                                    Tooltip::new(path.clone()).build(window, cx)
-                                                }
-                                            })
-                                            .child(render_path_label(
+                                            .tooltip(build_path_tooltip(
                                                 diff.path.clone(),
-                                                Ellipsis::Start,
-                                            )),
+                                                rgb(palette.text_muted).into(),
+                                            ))
+                                            .child(
+                                                render_path_label(
+                                                    diff.path.clone(),
+                                                    Ellipsis::Start,
+                                                )
+                                                .dir_color(rgb(palette.text_muted)),
+                                            ),
                                     ),
                             )
                             .when(!diff.binary && !self.review.folder, |title| {
