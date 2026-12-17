@@ -35,7 +35,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use clap::{ArgGroup, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
+use clap::{ArgGroup, CommandFactory, Parser, Subcommand, error::ErrorKind};
 use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
     WindowBounds, WindowHandle, WindowOptions, actions, point, px, size,
@@ -121,14 +121,11 @@ enum Command {
         #[arg(help = "Unified diff or load JSON file, or a folder")]
         file: Option<PathBuf>,
     },
-    #[command(about = "Print a help topic")]
-    Help { topic: HelpTopic },
-}
-
-#[derive(Clone, ValueEnum)]
-enum HelpTopic {
-    #[value(help = "Load and submit JSON format")]
-    Contract,
+    #[command(about = "Print help for a subcommand, or `contract` for the load and submit JSON format")]
+    Help {
+        #[arg(value_name = "SUBCOMMAND|contract")]
+        topic: Option<String>,
+    },
 }
 
 enum Source {
@@ -146,9 +143,7 @@ fn main() -> ExitCode {
         Some(Command::Folder { dir }) => folder::print_folder_load(&dir),
         Some(Command::Trust) => settings::run_trust(),
         Some(Command::Check { load, file }) => check_review(load, file),
-        Some(Command::Help {
-            topic: HelpTopic::Contract,
-        }) => print_contract(),
+        Some(Command::Help { topic }) => print_help_topic(topic.as_deref()),
         None => open_review(cli.load, cli.submit, cli.stdout, cli.file),
     }
 }
@@ -221,6 +216,40 @@ fn print_load_check(result: Result<LoadCheck, String>) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+fn print_help_topic(topic: Option<&str>) -> ExitCode {
+    let mut command = Cli::command();
+    command.build();
+    match topic {
+        None => print_command_help(&mut command),
+        Some("contract") => print_contract(),
+        Some(name) => match command.find_subcommand_mut(name) {
+            Some(subcommand) => print_command_help(subcommand),
+            None => {
+                let topics: Vec<&str> = command
+                    .get_subcommands()
+                    .map(clap::Command::get_name)
+                    .chain(["contract"])
+                    .collect();
+                command
+                    .error(
+                        ErrorKind::InvalidValue,
+                        format!(
+                            "unknown help topic '{name}', expected one of: {}",
+                            topics.join(", ")
+                        ),
+                    )
+                    .exit()
+            }
+        },
+    }
+}
+
+fn print_command_help(command: &mut clap::Command) -> ExitCode {
+    command
+        .print_help()
+        .map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS)
 }
 
 fn print_contract() -> ExitCode {
