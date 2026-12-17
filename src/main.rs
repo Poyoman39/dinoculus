@@ -25,6 +25,7 @@ mod theme;
 mod trace;
 mod tree;
 mod update;
+mod version;
 
 use std::cell::Cell;
 use std::env;
@@ -141,7 +142,13 @@ enum Source {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        if error.kind() == ErrorKind::DisplayVersion && io::stdout().is_terminal() {
+            version::print_banner();
+            std::process::exit(0);
+        }
+        error.exit()
+    });
     match cli.command {
         Some(Command::Update { background: true }) => update::run_background(),
         Some(Command::Update { background: false }) => update::run_foreground(),
