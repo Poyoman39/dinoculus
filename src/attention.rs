@@ -134,16 +134,15 @@ pub fn build_attention_scores(
         lines: located
             .flat_map(|(file, item)| {
                 item.lines.iter().filter_map(move |flagged| {
-                    find_line(files, file, flagged.side, flagged.line)
-                        .map(|anchor| {
+                    find_line(files, file, flagged.side, flagged.line).map(|anchor| {
+                        (
+                            anchor,
                             (
-                                anchor,
-                                (
-                                    SharedString::from(flagged.reason.clone()),
-                                    flagged.detail.clone().map(SharedString::from),
-                                ),
-                            )
-                        })
+                                SharedString::from(flagged.reason.clone()),
+                                flagged.detail.clone().map(SharedString::from),
+                            ),
+                        )
+                    })
                 })
             })
             .collect(),
