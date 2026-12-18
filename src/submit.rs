@@ -143,7 +143,7 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.sending || self.count_pending() == 0 {
+        if !self.can_submit() {
             return;
         }
         let input = create_comment_input("Leave a comment (optional)", message, window, cx);
@@ -160,7 +160,7 @@ impl ReviewView {
     }
 
     pub fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.sending || self.count_pending() == 0 {
+        if !self.can_submit() {
             return;
         }
         let body = self
