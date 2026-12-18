@@ -1,6 +1,6 @@
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -52,6 +52,7 @@ pub fn run_foreground() -> ExitCode {
                 "Updated {from} → {}. The new version runs from the next launch.",
                 to_target_label(&to, name.as_deref())
             );
+            run_installed_version();
             ExitCode::SUCCESS
         }
         Ok(Outcome::NoReceipt) => print_reinstall(
@@ -74,6 +75,15 @@ pub fn run_foreground() -> ExitCode {
             eprintln!("dinoculus: update failed: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn run_installed_version() {
+    let _ = io::stdout().flush();
+    match env::current_exe().and_then(|exe| Command::new(exe).arg("--version").status()) {
+        Ok(status) if status.success() => {}
+        Ok(status) => eprintln!("dinoculus: could not run the new version: exited with {status}"),
+        Err(error) => eprintln!("dinoculus: could not run the new version: {error}"),
     }
 }
 
