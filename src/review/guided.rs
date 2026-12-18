@@ -140,7 +140,9 @@ fn get_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-fn build_why_tooltip(why: SharedString) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+pub(crate) fn build_why_tooltip(
+    why: SharedString,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |window, cx| {
         let why = why.clone();
         Tooltip::element(move |_, _| div().w(px(TOOLTIP_WIDTH)).py_0p5().child(why.clone()))
