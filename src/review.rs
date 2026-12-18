@@ -581,7 +581,7 @@ impl ReviewView {
 
     fn open_in_editor(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
         let (_, line) = get_line_position(self.get_diff_line(anchor));
-        let path = &self.review.files[anchor.file].path;
+        let path: &str = &self.review.files[anchor.file].path;
         let line = line.unwrap_or(1);
         let editor = &get_settings().editor;
         let is_zed = std::path::Path::new(editor).file_name() == Some("zed".as_ref());
