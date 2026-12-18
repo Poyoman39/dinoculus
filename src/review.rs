@@ -441,6 +441,10 @@ impl ReviewView {
             + self.resolves.len()
     }
 
+    pub fn can_submit(&self) -> bool {
+        !self.sending && (self.count_pending() > 0 || !self.review.mode.events.is_empty())
+    }
+
     fn toggle_file_collapsed(&mut self, file: usize, cx: &mut Context<Self>) {
         let collapsed = !self.collapsed_files.contains(&self.review.files[file].path);
         self.set_file_collapsed_animated(file, collapsed, cx);

@@ -408,7 +408,7 @@ impl ReviewView {
     fn render_footer(&self, palette: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.review.mode.get_mode_colors(palette);
         let count = self.count_pending();
-        let enabled = !self.sending && count > 0;
+        let enabled = self.can_submit();
         let label = if self.sending {
             "Sending…".to_string()
         } else {
