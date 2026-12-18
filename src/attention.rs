@@ -8,7 +8,7 @@ use gpui::{
 use serde::Deserialize;
 
 use crate::diff::{FileDiff, LineRef, Side, find_file_index, find_line};
-use crate::review::guided::{GuidedSection, build_guided_sections};
+use crate::review::guided::{GuidedSection, build_guided_sections, build_why_tooltip};
 use crate::review::{ReviewView, Row, get_hunk_key};
 use crate::theme::Palette;
 
@@ -26,6 +26,8 @@ pub struct FlaggedLine {
     pub line: u32,
     pub side: Side,
     pub reason: String,
+    #[serde(default)]
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -44,7 +46,7 @@ pub struct ReviewStep {
 #[derive(Default)]
 pub struct AttentionScores {
     pub hunks: HashMap<(usize, usize), HunkScore>,
-    pub lines: BTreeMap<LineRef, SharedString>,
+    pub lines: BTreeMap<LineRef, (SharedString, Option<SharedString>)>,
     pub sections: Vec<GuidedSection>,
 }
 
@@ -133,7 +135,15 @@ pub fn build_attention_scores(
             .flat_map(|(file, item)| {
                 item.lines.iter().filter_map(move |flagged| {
                     find_line(files, file, flagged.side, flagged.line)
-                        .map(|anchor| (anchor, SharedString::from(flagged.reason.clone())))
+                        .map(|anchor| {
+                            (
+                                anchor,
+                                (
+                                    SharedString::from(flagged.reason.clone()),
+                                    flagged.detail.clone().map(SharedString::from),
+                                ),
+                            )
+                        })
                 })
             })
             .collect(),
@@ -259,8 +269,14 @@ pub fn render_flag_band(palette: &Palette) -> Div {
         ))
 }
 
-pub fn render_flag_reason(reason: &SharedString, palette: &Palette) -> Div {
+pub fn render_flag_reason(
+    row: usize,
+    reason: &SharedString,
+    detail: Option<&SharedString>,
+    palette: &Palette,
+) -> Stateful<Div> {
     div()
+        .id(("flag-reason", row))
         .absolute()
         .top(px(2.))
         .right_2()
@@ -277,6 +293,9 @@ pub fn render_flag_reason(reason: &SharedString, palette: &Palette) -> Div {
         .invisible()
         .group_hover("line", Styled::visible)
         .child(format!("⚠ {reason}"))
+        .when_some(detail.cloned(), |pill, detail| {
+            pill.tooltip(build_why_tooltip(detail))
+        })
 }
 
 fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoElement {

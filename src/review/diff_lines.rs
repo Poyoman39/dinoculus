@@ -348,7 +348,9 @@ impl ReviewView {
                     )
                     .child(highlighted),
             )
-            .children(flag.map(|reason| render_flag_reason(reason, palette)))
+            .children(flag.map(|(reason, detail)| {
+                render_flag_reason(row, reason, detail.as_ref(), palette)
+            }))
             .map(|row| attach_line_menu(row, anchor, palette, cx))
             .into_any_element()
     }
