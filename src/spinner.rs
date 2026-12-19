@@ -83,5 +83,16 @@ fn build_frame_svg(offset: f32, raster: u32) -> String {
 }
 
 pub fn show_spinner(ui: &mut Ui<'_>, size: SpinnerSize) {
-    ui.spinner().size(size.get_display_pixels());
+    let side = size.get_display_pixels();
+    let progress = (ui.elapsed().as_secs_f32() / CYCLE.as_secs_f32()).fract();
+    let index = (progress * FRAME_COUNT as f32) as usize % FRAME_COUNT;
+    match size.get_frames().get(index) {
+        Some(frame) => {
+            ui.image(frame).size(side, side);
+        }
+        None => {
+            ui.row().size(side, side);
+        }
+    }
+    ui.request_repaint_after(CYCLE.div_f32(FRAME_COUNT as f32));
 }
