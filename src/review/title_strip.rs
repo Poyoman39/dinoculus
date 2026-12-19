@@ -122,6 +122,7 @@ impl ReviewView {
                                 .flex_none()
                                 .max_w(px(layout.mode_width))
                                 .overflow_hidden()
+                                .whitespace_nowrap()
                                 .px_2()
                                 .py_0p5()
                                 .rounded_full()
@@ -564,7 +565,8 @@ fn text_width(text: &str, font_size: Pixels, font_weight: FontWeight, window: &W
         window
             .text_system()
             .layout_line(text, font_size, &[style.to_run(text.len())], None)
-            .width,
+            .width
+            .ceil(),
     )
 }
 
