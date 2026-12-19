@@ -4,10 +4,6 @@ use crate::diff::LineRef;
 use crate::review::ReviewView;
 use crate::settings::get_settings;
 
-#[cfg(target_os = "macos")]
-const LINE_ACTION_SYMBOLS: [&str; 3] =
-    ["arrow.up.forward.square", "plus.bubble", "magnifyingglass"];
-
 const LINE_ACTION_ICONS: [IconName; 3] = [IconName::ExternalLink, IconName::Plus, IconName::Search];
 
 impl ReviewView {
@@ -40,6 +36,18 @@ pub(super) fn attach_line_menu(
 ) {
     if row.secondary_clicked() {
         view.cursor = Some(anchor);
-        ui.request_repaint();
+    }
+    let chosen = ui.context_menu(row).children(|ui| {
+        get_line_action_labels()
+            .into_iter()
+            .zip(LINE_ACTION_ICONS)
+            .enumerate()
+            .filter_map(|(action, (label, icon))| {
+                ui.menu_item(label).icon(icon).clicked().then_some(action)
+            })
+            .last()
+    });
+    if let Some(action) = chosen.flatten() {
+        view.run_line_action(action, anchor);
     }
 }

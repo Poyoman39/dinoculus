@@ -3,15 +3,26 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use cpui::Ui;
+use cpui::{Color, CursorIcon, IconName, Key, Response, Ui};
 
 use crate::diff::LineRef;
 use crate::review::{DiffScroll, FocusTarget, ReviewView, Row, RowScroll, get_line_anchor, is_due};
 use crate::search::{SearchMatch, SearchOption, find_matches};
-use crate::theme::Palette;
+use crate::theme::{self, Palette};
 
 const MARK_BUCKETS: f32 = 1000.;
 const COUNTER_WIDTH: f32 = 80.;
+const BAR_GAP: f32 = 4.;
+const BAR_PADDING_X: f32 = 8.;
+const BAR_PADDING_Y: f32 = 6.;
+const FIELD_PADDING_RIGHT: f32 = 4.;
+const TOGGLE_GAP: f32 = 2.;
+const TOGGLE_HEIGHT: f32 = 20.;
+const TOGGLE_PADDING: f32 = 4.;
+const TOGGLE_RADIUS: f32 = 4.;
+const BAR_TEXT_SIZE: f32 = 12.;
+const DIVIDER_MARGIN: f32 = 4.;
+const DIVIDER_HEIGHT: f32 = 16.;
 const REFRESH_DELAY: Duration = Duration::from_millis(150);
 const OPTION_LABELS: [(SearchOption, &str); 3] = [
     (SearchOption::CaseSensitive, "Aa"),
@@ -33,6 +44,7 @@ pub(super) struct SearchBar {
     pub(super) filtering: bool,
     full_list: Option<(Vec<Row>, DiffScroll)>,
     refresh_at: Option<Instant>,
+    input_focused: bool,
 }
 
 impl ReviewView {
@@ -239,5 +251,141 @@ impl ReviewView {
 }
 
 pub(super) fn show(view: &mut ReviewView, ui: &mut Ui<'_>) {
-    ui.text_input(&mut view.search.query).placeholder("Search");
+    if view.search.input_focused && ui.take_key(Key::Escape) {
+        view.search.input_focused = false;
+        return view.close_search();
+    }
+    let palette = theme::get_palette(ui);
+    let counter = describe_counter(view, palette);
+    ui.column().w_fill().children(|ui| {
+        ui.row()
+            .w_fill()
+            .items_center()
+            .gap(BAR_GAP)
+            .px(BAR_PADDING_X)
+            .py(BAR_PADDING_Y)
+            .children(|ui| {
+                ui.row()
+                    .w_fill()
+                    .items_center()
+                    .pr(FIELD_PADDING_RIGHT)
+                    .rounded_md()
+                    .border(1, theme::rgb(palette.border))
+                    .children(|ui| show_search_field(view, ui, palette));
+                ui.row()
+                    .mx(DIVIDER_MARGIN)
+                    .size(1, DIVIDER_HEIGHT)
+                    .bg(theme::rgb(palette.border));
+                if show_bar_button(ui, "Previous match", IconName::ChevronLeft).clicked() {
+                    view.select_previous_match();
+                    view.focus_request = Some(FocusTarget::Search);
+                }
+                if show_bar_button(ui, "Next match", IconName::ChevronRight).clicked() {
+                    view.select_next_match();
+                    view.focus_request = Some(FocusTarget::Search);
+                }
+                ui.row()
+                    .w(COUNTER_WIDTH)
+                    .px(TOGGLE_PADDING)
+                    .text_size(BAR_TEXT_SIZE)
+                    .children(|ui| {
+                        if let Some((text, color)) = counter {
+                            ui.text(text).text_color(color);
+                        }
+                    });
+                if show_bar_button(ui, "Close search", IconName::Close).clicked() {
+                    view.close_search();
+                }
+            });
+        ui.row().w_fill().h(1).bg(theme::rgb(palette.border_muted));
+    });
+}
+
+fn show_search_field(view: &mut ReviewView, ui: &mut Ui<'_>, palette: &Palette) {
+    let input = ui
+        .text_input(&mut view.search.query)
+        .placeholder("Search")
+        .unframed()
+        .response();
+    if view.focus_request == Some(FocusTarget::Search) {
+        ui.focus(&input);
+        view.focus_request = None;
+    }
+    view.search.input_focused = input.focused();
+    if input.changed() {
+        view.schedule_refresh();
+    }
+    if input.submitted() {
+        if ui.input().shift {
+            view.select_previous_match();
+        } else {
+            view.select_next_match();
+        }
+    }
+    ui.row().gap(TOGGLE_GAP).children(|ui| {
+        for (option, label) in OPTION_LABELS {
+            let enabled = view.search.options.contains(&option);
+            let (_, toggle) = ui
+                .row()
+                .h(TOGGLE_HEIGHT)
+                .px(TOGGLE_PADDING)
+                .items_center()
+                .rounded(TOGGLE_RADIUS)
+                .mono()
+                .text_size(BAR_TEXT_SIZE)
+                .text_color(theme::rgb(if enabled {
+                    palette.accent
+                } else {
+                    palette.text_muted
+                }))
+                .when(enabled, |toggle| {
+                    toggle.bg(theme::rgba(palette.accent_subtle))
+                })
+                .hover(|style| style.bg(theme::rgb(palette.hover)))
+                .children_with_response(|ui| {
+                    ui.rich_text::<()>(|text| {
+                        let run = text.text(label);
+                        if option == SearchOption::WholeWord {
+                            run.underline();
+                        }
+                    });
+                });
+            if toggle.hovered() {
+                ui.set_cursor(CursorIcon::Pointer);
+            }
+            if toggle.clicked() {
+                view.toggle_search_option(option);
+                view.focus_request = Some(FocusTarget::Search);
+            }
+        }
+    });
+}
+
+fn show_bar_button(ui: &mut Ui<'_>, label: &str, icon: IconName) -> Response {
+    ui.button(label)
+        .icon(icon)
+        .icon_only()
+        .ghost()
+        .small()
+        .tooltip(label)
+        .response()
+}
+
+fn describe_counter(view: &ReviewView, palette: &Palette) -> Option<(String, Color)> {
+    let count = view.search.matches.len();
+    if view.search.invalid {
+        Some((
+            "Invalid regex".to_string(),
+            theme::rgb(palette.removed_text),
+        ))
+    } else if count > 0 {
+        Some((
+            format!("{}/{count}", view.search.current + 1),
+            theme::rgb(palette.text_muted),
+        ))
+    } else if view.search.query.is_empty() {
+        None
+    } else {
+        Some(("No results".to_string(), theme::rgb(palette.text_muted)))
+    }
 }

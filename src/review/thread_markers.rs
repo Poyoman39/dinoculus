@@ -1,13 +1,21 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use cpui::Ui;
+use cpui::{CursorIcon, Ui};
 
 use crate::review::threads::PlacedThread;
 use crate::review::{ReviewView, Row};
-use crate::theme::Palette;
+use crate::scrollbar::SCROLLBAR_GUTTER;
+use crate::theme::{self, Palette};
 
 const UNPLACED_BAR_ALPHA: u32 = 0x8c;
+const UNPLACED_BOTTOM_PADDING: f32 = 4.;
+const UNPLACED_MARGIN: f32 = 4.;
+const UNPLACED_BAR_WIDTH: f32 = 2.;
+const UNPLACED_PADDING: f32 = 8.;
+const UNPLACED_GAP: f32 = 6.;
+const UNPLACED_TEXT_SIZE: f32 = 11.;
+const HOVER_KEY: &str = "unplaced-threads-hovered";
 
 impl ReviewView {
     pub(super) fn get_thread_row(&self, thread: usize) -> Row {
@@ -130,11 +138,50 @@ pub(super) fn format_count(count: usize, singular: &str, plural: &str) -> String
     }
 }
 
-pub(super) fn show_unplaced_threads(
-    view: &mut ReviewView,
-    ui: &mut Ui<'_>,
-    row: usize,
-    file: usize,
-) {
-    ui.text(format_args!("{row}: {}", view.describe_unplaced(file)));
+pub(super) fn show_unplaced_threads(view: &mut ReviewView, ui: &mut Ui<'_>, _: usize, file: usize) {
+    let palette = theme::get_palette(ui);
+    let hovered = ui.local(HOVER_KEY, || false);
+    let expanded = view.is_unplaced_expanded(file);
+    let summary = ui
+        .row()
+        .w_fill()
+        .px(SCROLLBAR_GUTTER)
+        .pb(UNPLACED_BOTTOM_PADDING)
+        .children(|ui| {
+            let (_, summary) = ui
+                .row()
+                .items_stretch()
+                .ml(UNPLACED_MARGIN)
+                .children_with_response(|ui| {
+                    ui.row()
+                        .w(UNPLACED_BAR_WIDTH)
+                        .bg(theme::rgba(palette.github_mark << 8 | UNPLACED_BAR_ALPHA));
+                    ui.row()
+                        .items_center()
+                        .gap(UNPLACED_GAP)
+                        .pl(UNPLACED_PADDING)
+                        .text_size(UNPLACED_TEXT_SIZE)
+                        .text_color(theme::rgb(if hovered {
+                            palette.text_muted
+                        } else {
+                            palette.text_faint
+                        }))
+                        .children(|ui| {
+                            ui.text(view.describe_unplaced(file));
+                            ui.text(if expanded { "▾" } else { "▸" })
+                                .text_color(theme::rgb(palette.text_faint));
+                        });
+                });
+            summary
+        });
+    if summary.hovered() != hovered {
+        ui.local_mut(HOVER_KEY, || false, |kept| *kept = summary.hovered());
+        ui.request_repaint();
+    }
+    if summary.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
+    }
+    if summary.clicked() {
+        view.toggle_unplaced(file);
+    }
 }
