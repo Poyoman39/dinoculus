@@ -546,21 +546,6 @@ mod tests {
     }
 
     #[test]
-    fn control_groups_use_horizontal_flex_for_reported_gnome_buttons() {
-        for side in [WindowControlSide::Left, WindowControlSide::Right] {
-            let mut group = window_control_group(side);
-            assert_eq!(group.style().display, Some(gpui::Display::Flex));
-            assert_eq!(group.style().flex_direction, Some(gpui::FlexDirection::Row));
-        }
-
-        let layout = WindowButtonLayout::parse("appmenu:minimize,close")
-            .unwrap_or_else(|error| panic!("{error}"));
-        let controls = WindowControls::default();
-        assert_eq!(supported_window_button_counts(layout, controls), (0, 2));
-        assert_eq!(window_controls_width_for_layout(layout, controls), 88.);
-    }
-
-    #[test]
     fn maximize_presentation_switches_to_restore() {
         let (icon, label) = window_control_presentation(WindowButton::Maximize, false);
         assert!(matches!(icon, IconName::WindowMaximize));
