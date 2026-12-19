@@ -98,6 +98,7 @@ impl ReviewView {
             .flex()
             .items_center()
             .gap_2()
+            .pl(px(layout.leading_inset))
             .pr(px(OUTER_RIGHT_PADDING))
             .text_size(TITLE_FONT_SIZE)
             .text_color(rgb(palette.text_muted))
@@ -226,10 +227,10 @@ impl ReviewView {
             - window_chrome::window_controls_width(window, cx)
             - stock_padding)
             .max(0.);
-        let start_left = if cfg!(target_os = "linux") {
-            theme::GAP
+        let (start_left, hidden_start_inset) = if cfg!(target_os = "linux") {
+            (theme::GAP, 0.)
         } else {
-            theme::TRAFFIC_LIGHTS_WIDTH
+            (theme::TRAFFIC_LIGHTS_WIDTH, theme::TRAFFIC_LIGHTS_WIDTH)
         };
         let start_min_width = start_left + TREE_TOGGLE_WIDTH;
         let start_full_width = if self.tree_visible {
@@ -263,6 +264,7 @@ impl ReviewView {
             start_full_width,
             start_min_width,
             start_sort_min_width: start_left + theme::GAP + TREE_TOGGLE_WIDTH + SORT_BUTTON_RESERVE,
+            hidden_start_inset,
             settings_width: pill_width("Settings", MODE_FONT_SIZE, FontWeight::NORMAL, window),
             overflow_width: pill_width("⋯", MODE_FONT_SIZE, FontWeight::NORMAL, window),
             icon_width: APP_ICON_WIDTH,
@@ -354,6 +356,7 @@ struct TitleStripMetrics {
     start_full_width: f32,
     start_min_width: f32,
     start_sort_min_width: f32,
+    hidden_start_inset: f32,
     settings_width: f32,
     overflow_width: f32,
     icon_width: f32,
@@ -366,6 +369,7 @@ struct TitleStripPlan {
     strip_width: f32,
     start_visible: bool,
     start_width: f32,
+    leading_inset: f32,
     show_sort: bool,
     switch_collapsed: bool,
     show_icon: bool,
@@ -413,6 +417,7 @@ fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStr
     if available_middle_width(metrics, &plan) < title_target {
         plan.start_visible = false;
         plan.start_width = 0.;
+        plan.leading_inset = metrics.hidden_start_inset;
     } else if tree_visible {
         plan.start_width = metrics.start_sort_min_width;
         if available_middle_width(metrics, &plan) >= title_target {
@@ -525,7 +530,7 @@ fn full_non_title_width(metrics: &TitleStripMetrics, collapsed: bool, tree_visib
 }
 
 fn available_middle_width(metrics: &TitleStripMetrics, plan: &TitleStripPlan) -> f32 {
-    let mut fixed_width = metrics.settings_width + OUTER_RIGHT_PADDING;
+    let mut fixed_width = metrics.settings_width + OUTER_RIGHT_PADDING + plan.leading_inset;
     let mut child_count = 2;
     if plan.start_visible {
         fixed_width += plan.start_width;
@@ -681,6 +686,7 @@ mod tests {
             start_full_width: 308.,
             start_min_width: 36.,
             start_sort_min_width: 76.,
+            hidden_start_inset: 0.,
             settings_width: 80.,
             overflow_width: 30.,
             icon_width: 14.,
@@ -690,7 +696,7 @@ mod tests {
     }
 
     fn assert_outer_content_fits(metrics: &TitleStripMetrics, plan: &TitleStripPlan) {
-        let mut fixed_width = metrics.settings_width + OUTER_RIGHT_PADDING;
+        let mut fixed_width = metrics.settings_width + OUTER_RIGHT_PADDING + plan.leading_inset;
         let mut child_count = 2;
         if plan.start_visible {
             fixed_width += plan.start_width;
@@ -743,6 +749,20 @@ mod tests {
         assert!(!plan.start_visible);
         assert!(!plan.show_icon && !plan.show_app_name && !plan.show_mode);
         assert_eq!(plan.title_width, MIN_TITLE_WIDTH);
+        assert_outer_content_fits(&metrics, &plan);
+    }
+
+    #[test]
+    fn hidden_start_keeps_traffic_lights_inset() {
+        let metrics = TitleStripMetrics {
+            start_min_width: 107.,
+            start_sort_min_width: 147.,
+            hidden_start_inset: theme::TRAFFIC_LIGHTS_WIDTH,
+            ..metrics(220., 300., 4)
+        };
+        let plan = plan_title_strip(&metrics, true);
+        assert!(!plan.start_visible);
+        assert_eq!(plan.leading_inset, theme::TRAFFIC_LIGHTS_WIDTH);
         assert_outer_content_fits(&metrics, &plan);
     }
 

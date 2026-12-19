@@ -219,7 +219,7 @@ fn component_theme_colors(palette: &Palette, mode: ThemeMode) -> ThemeColor {
     colors.border = rgb(palette.border).into();
     colors.input = rgb(palette.border).into();
     colors.ring = rgb(palette.accent).into();
-    colors.accent = rgb(palette.accent).into();
+    colors.accent = rgb(palette.hover).into();
     colors.accent_foreground = rgb(palette.text).into();
     colors.primary = rgb(palette.accent).into();
     colors.muted = rgb(palette.surface).into();
@@ -296,7 +296,7 @@ mod tests {
             (colors.button_hover, rgb(palette.button_hover).into()),
             (colors.button_active, rgb(palette.pill_selected).into()),
             (colors.button_foreground, rgb(palette.button_text).into()),
-            (colors.accent, rgb(palette.accent).into()),
+            (colors.accent, rgb(palette.hover).into()),
             (colors.accent_foreground, rgb(palette.text).into()),
             (colors.primary, rgb(palette.accent).into()),
             (colors.border, rgb(palette.border).into()),

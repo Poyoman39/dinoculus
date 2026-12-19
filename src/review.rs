@@ -1002,13 +1002,12 @@ impl ReviewView {
             }))
             .on_action(cx.listener(move |view, _: &Escape, window, cx| cancel(view, window, cx)))
             .child(
-                div()
+                Textarea::new(input)
                     .h_auto()
                     .px_2()
                     .py_1p5()
                     .text_size(px(13.))
-                    .line_height(px(20.))
-                    .child(Textarea::new(input)),
+                    .line_height(px(20.)),
             )
             .child(
                 canvas(
