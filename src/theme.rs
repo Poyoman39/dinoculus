@@ -1,4 +1,4 @@
-use gpui::{App, Global, WindowAppearance, px, rgb, rgba};
+use gpui::{App, Global, Window, WindowAppearance, px, rgb, rgba};
 use gpui_component::{Theme, ThemeColor, ThemeMode};
 
 use crate::highlight::Token;
@@ -220,6 +220,10 @@ fn scale_component_fonts(theme: &mut Theme) {
 
 pub fn apply_component_font_size(cx: &mut App) {
     Theme::update(cx, scale_component_fonts);
+}
+
+pub fn sync_component_rem_size(window: &mut Window, cx: &App) {
+    window.set_rem_size(Theme::global(cx).font_size);
 }
 
 fn component_theme_colors(palette: &Palette, mode: ThemeMode) -> ThemeColor {

@@ -32,6 +32,8 @@ actions!(
 pub(super) const KEY_CONTEXT: &str = "SearchBar";
 const MARK_BUCKETS: f32 = 1000.;
 const COUNTER_WIDTH: f32 = 80.;
+const NAV_BUTTON_WIDTH: f32 = 28.;
+const NAV_ICON_SIZE: f32 = NAV_BUTTON_WIDTH / 2.;
 const REFRESH_DELAY: Duration = Duration::from_millis(150);
 const OPTION_LABELS: [(SearchOption, &str); 3] = [
     (SearchOption::CaseSensitive, "Aa"),
@@ -304,15 +306,15 @@ impl ReviewView {
             )
             .child(
                 render_bar_button("search-previous", palette)
-                    .w(px(28.))
+                    .w(px(NAV_BUTTON_WIDTH))
                     .on_click(cx.listener(|view, _, _, cx| view.select_previous_match(cx)))
-                    .child(Icon::new(IconName::ChevronLeft).size_3p5()),
+                    .child(Icon::new(IconName::ChevronLeft).size(px(NAV_ICON_SIZE))),
             )
             .child(
                 render_bar_button("search-next", palette)
-                    .w(px(28.))
+                    .w(px(NAV_BUTTON_WIDTH))
                     .on_click(cx.listener(|view, _, _, cx| view.select_next_match(cx)))
-                    .child(Icon::new(IconName::ChevronRight).size_3p5()),
+                    .child(Icon::new(IconName::ChevronRight).size(px(NAV_ICON_SIZE))),
             )
             .child(
                 div()
@@ -328,9 +330,9 @@ impl ReviewView {
             )
             .child(
                 render_bar_button("search-close", palette)
-                    .w(px(28.))
+                    .w(px(NAV_BUTTON_WIDTH))
                     .on_click(cx.listener(|view, _, _, cx| view.close_search(cx)))
-                    .child(Icon::new(IconName::Close).size_3p5()),
+                    .child(Icon::new(IconName::Close).size(px(NAV_ICON_SIZE))),
             )
     }
 

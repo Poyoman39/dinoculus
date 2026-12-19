@@ -20,6 +20,11 @@ use crate::window_chrome;
 
 const FOLDER_ROW_HEIGHT: f32 = 24.;
 const FILE_ROW_HEIGHT: f32 = 28.;
+const TREE_TOGGLE_ICON_WIDTH: f32 = 16.;
+const TREE_TOGGLE_PADDING: f32 = 4.;
+const TREE_TOGGLE_MARGIN: f32 = 4.;
+pub(super) const TREE_TOGGLE_WIDTH: f32 =
+    TREE_TOGGLE_ICON_WIDTH + 2. * TREE_TOGGLE_PADDING + TREE_TOGGLE_MARGIN;
 const INDENT: f32 = 14.;
 const TREE_OVERDRAW: f32 = 200.;
 
@@ -320,8 +325,8 @@ pub(super) fn render_tree_toggle(
         div()
             .id("sidebar-toggle")
             .flex_none()
-            .p_1()
-            .mr_1()
+            .p(px(TREE_TOGGLE_PADDING))
+            .mr(px(TREE_TOGGLE_MARGIN))
             .rounded_md()
             .cursor_pointer()
             .hover(|style| style.bg(rgb(palette.hover)))
@@ -331,7 +336,7 @@ pub(super) fn render_tree_toggle(
             }))
             .child(
                 div()
-                    .w(px(16.))
+                    .w(px(TREE_TOGGLE_ICON_WIDTH))
                     .h(px(12.))
                     .flex()
                     .rounded(px(3.))

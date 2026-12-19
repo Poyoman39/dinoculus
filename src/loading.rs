@@ -88,6 +88,7 @@ impl LoadingView {
 
 impl Render for LoadingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        theme::sync_component_rem_size(window, cx);
         let palette = theme::get_palette(cx);
         let radii = window_chrome::update_window(window, cx);
         let client_decorated = window_chrome::is_client_decorated(window);

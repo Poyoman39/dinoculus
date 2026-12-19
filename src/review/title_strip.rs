@@ -9,7 +9,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{TITLE_BAR_HEIGHT, window_paddings};
 
 use crate::review::ReviewView;
-use crate::review::tree_card::render_tree_toggle;
+use crate::review::tree_card::{TREE_TOGGLE_WIDTH, render_tree_toggle};
 use crate::text_zoom::{self, scaled_px};
 use crate::theme::{self, Palette};
 use crate::window_chrome;
@@ -24,7 +24,6 @@ const MIN_TITLE_WIDTH: f32 = 48.;
 const MIN_MODE_WIDTH: f32 = 32.;
 const MODE_PILL_PADDING: f32 = 16.;
 const PILL_PADDING_AND_BORDER: f32 = 18.;
-const TREE_TOGGLE_WIDTH: f32 = 28.;
 const SORT_BUTTON_RESERVE: f32 = 32.;
 const APP_ICON_WIDTH: f32 = 14.;
 const STOCK_TITLE_BAR_LEFT_PADDING: f32 = 12.;
@@ -75,7 +74,7 @@ impl ReviewView {
             .h(title_strip_height(window))
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(OUTER_GAP))
             .pl(px(layout.leading_inset))
             .pr(px(OUTER_RIGHT_PADDING))
             .text_size(scaled_px(TITLE_FONT_SIZE))
@@ -103,7 +102,7 @@ impl ReviewView {
                     .overflow_hidden()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(INNER_GAP))
                     .when(layout.show_icon, |strip| {
                         strip.child(img(APP_ICON.clone()).size(px(APP_ICON_WIDTH)).flex_none())
                     })
