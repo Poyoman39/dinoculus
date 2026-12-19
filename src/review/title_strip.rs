@@ -621,15 +621,16 @@ mod tests {
 
     #[test]
     fn hidden_start_keeps_traffic_lights_inset() {
+        let traffic_lights_inset = 79.;
         let metrics = TitleStripMetrics {
             start_min_width: 107.,
             start_sort_min_width: 147.,
-            hidden_start_inset: theme::TRAFFIC_LIGHTS_WIDTH,
+            hidden_start_inset: traffic_lights_inset,
             ..metrics(220., 300., 4)
         };
         let plan = plan_title_strip(&metrics, true);
         assert!(!plan.start_visible);
-        assert_eq!(plan.leading_inset, theme::TRAFFIC_LIGHTS_WIDTH);
+        assert_eq!(plan.leading_inset, traffic_lights_inset);
         assert_outer_content_fits(&metrics, &plan);
     }
 
