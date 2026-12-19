@@ -13,6 +13,7 @@ use crate::file_icons::{FOLDER_ICON, FOLDER_OPEN_ICON, get_file_icon};
 use crate::review::path_label::{Ellipsis, build_path_tooltip, render_path_label};
 use crate::review::{ResizedCard, ReviewView, Row, render_resize_handle};
 use crate::scrollbar::{ScrollSource, render_scrollbar_for};
+use crate::text_zoom::{self, scaled_px};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
 use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
 use crate::window_chrome;
@@ -158,8 +159,8 @@ impl ReviewView {
             .map(|(_, scored)| scored.level)
             .max();
         base.relative()
-            .h(px(FILE_ROW_HEIGHT))
-            .text_size(px(13.))
+            .h(scaled_px(FILE_ROW_HEIGHT))
+            .text_size(scaled_px(13.))
             .text_color(rgb(palette.text))
             .map(|row| {
                 if current == Some(file) {
@@ -208,7 +209,7 @@ impl ReviewView {
                     div()
                         .flex_none()
                         .pl_2()
-                        .text_size(px(11.))
+                        .text_size(scaled_px(11.))
                         .text_color(rgb(palette.text_muted))
                         .child("✓"),
                 )
@@ -220,7 +221,7 @@ impl ReviewView {
                         .flex()
                         .gap_1()
                         .pl_2()
-                        .text_size(px(11.))
+                        .text_size(scaled_px(11.))
                         .children(render_diff_stat(diff.added, diff.removed, palette)),
                 )
             })
@@ -252,10 +253,10 @@ impl ReviewView {
 }
 
 fn get_tree_row_height(row: &TreeRow) -> f32 {
-    match row.entry {
+    text_zoom::scale(match row.entry {
         TreeEntry::Folder { .. } => FOLDER_ROW_HEIGHT,
         TreeEntry::File { .. } => FILE_ROW_HEIGHT,
-    }
+    })
 }
 
 fn render_folder_row(
@@ -267,8 +268,8 @@ fn render_folder_row(
     cx: &mut Context<ReviewView>,
 ) -> AnyElement {
     let folder_path = path.to_string();
-    base.h(px(FOLDER_ROW_HEIGHT))
-        .text_size(px(11.))
+    base.h(scaled_px(FOLDER_ROW_HEIGHT))
+        .text_size(scaled_px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(palette.text_muted))
         .hover(|style| style.text_color(rgb(palette.text)))
@@ -280,7 +281,7 @@ fn render_folder_row(
                 .justify_center()
                 .w(px(INDENT))
                 .text_color(rgb(palette.text_faint))
-                .text_size(px(theme::CHEVRON_SIZE))
+                .text_size(scaled_px(theme::CHEVRON_SIZE))
                 .child(if collapsed { "▸" } else { "▾" }),
         )
         .child(

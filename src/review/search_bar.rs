@@ -14,6 +14,7 @@ use gpui_component::{Icon, IconName};
 use crate::diff::LineRef;
 use crate::review::{LIST_OVERDRAW, ReviewView, Row, get_line_anchor, render_input};
 use crate::search::{SearchMatch, SearchOption, find_matches};
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 
 actions!(
@@ -262,10 +263,10 @@ impl ReviewView {
             .gap_0p5()
             .children(OPTION_LABELS.iter().map(|&(option, label)| {
                 render_bar_button(label, palette)
-                    .h(px(20.))
-                    .px_1()
+                    .h(scaled_px(20.))
+                    .px(scaled_px(4.))
                     .font_family(theme::MONO_FONT)
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .when(option == SearchOption::WholeWord, Styled::underline)
                     .when(self.search.options.contains(&option), |button| {
                         button
@@ -299,7 +300,7 @@ impl ReviewView {
                     .flex()
                     .items_center()
                     .mx_1()
-                    .child(div().w(px(1.)).h(px(16.)).bg(rgb(palette.border))),
+                    .child(div().w(px(1.)).h(scaled_px(16.)).bg(rgb(palette.border))),
             )
             .child(
                 render_bar_button("search-previous", palette)
@@ -318,9 +319,9 @@ impl ReviewView {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .w(px(COUNTER_WIDTH))
-                    .px_1()
-                    .text_size(px(12.))
+                    .w(scaled_px(COUNTER_WIDTH))
+                    .px(scaled_px(4.))
+                    .text_size(scaled_px(12.))
                     .children(
                         counter.map(|(text, color)| div().text_color(rgb(color)).child(text)),
                     ),

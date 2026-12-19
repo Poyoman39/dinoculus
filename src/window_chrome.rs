@@ -6,6 +6,7 @@ use gpui::{
 };
 use gpui_component::{Icon, IconName, TitleBar, window_corner_radii, window_paddings};
 
+use crate::text_zoom::scaled_px;
 use crate::theme::Palette;
 
 const RESIZE_HIT_SIZE: i32 = 4;
@@ -70,7 +71,7 @@ pub fn render_title_bar(
 ) -> TitleBar {
     TitleBar::new()
         .window_controls(false)
-        .h(CUSTOM_TITLE_BAR_HEIGHT)
+        .h(scaled_px(f32::from(CUSTOM_TITLE_BAR_HEIGHT)))
         .children(render_window_controls(
             window,
             cx,

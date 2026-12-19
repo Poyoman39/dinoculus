@@ -32,13 +32,23 @@ actions!(
 
 pub(super) const KEY_CONTEXT: &str = "Review";
 const BINDING_CONTEXT: &str = "Review && !Input";
-const ZOOM_IN_KEY: &str = "secondary-+";
-const ZOOM_IN_SHIFTED_KEY: &str = "secondary-shift-+";
-const ZOOM_IN_EQUALS_KEY: &str = "secondary-=";
-const ZOOM_IN_SHIFTED_EQUALS_KEY: &str = "secondary-shift-=";
-const ZOOM_IN_NUMPAD_KEY: &str = "secondary-add";
-const ZOOM_OUT_KEY: &str = "secondary--";
-const ZOOM_OUT_NUMPAD_KEY: &str = "secondary-subtract";
+// KeyBinding::new requires static, platform-independent modifiers in GPUI 0.3.
+// Each pair contains the macOS binding followed by the binding for other platforms.
+const ZOOM_IN_KEY: (&str, &str) = ("cmd-+", "ctrl-+");
+const ZOOM_IN_SHIFTED_KEY: (&str, &str) = ("cmd-shift-+", "ctrl-shift-+");
+const ZOOM_IN_EQUALS_KEY: (&str, &str) = ("cmd-=", "ctrl-=");
+const ZOOM_IN_SHIFTED_EQUALS_KEY: (&str, &str) = ("cmd-shift-=", "ctrl-shift-=");
+const ZOOM_IN_NUMPAD_KEY: (&str, &str) = ("cmd-add", "ctrl-add");
+const ZOOM_OUT_KEY: (&str, &str) = ("cmd--", "ctrl--");
+const ZOOM_OUT_NUMPAD_KEY: (&str, &str) = ("cmd-subtract", "ctrl-subtract");
+
+fn zoom_key(keys: (&'static str, &'static str)) -> &'static str {
+    if cfg!(target_os = "macos") {
+        keys.0
+    } else {
+        keys.1
+    }
+}
 
 pub fn bind_review_keys(cx: &mut App) {
     cx.bind_keys([
@@ -59,13 +69,17 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("cmd-c", CopySelection, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-,", OpenSettings, Some(BINDING_CONTEXT)),
         KeyBinding::new("escape", CloseSettings, Some(BINDING_CONTEXT)),
-        KeyBinding::new(ZOOM_IN_KEY, ZoomIn, Some(KEY_CONTEXT)),
-        KeyBinding::new(ZOOM_IN_SHIFTED_KEY, ZoomIn, Some(KEY_CONTEXT)),
-        KeyBinding::new(ZOOM_IN_EQUALS_KEY, ZoomIn, Some(KEY_CONTEXT)),
-        KeyBinding::new(ZOOM_IN_SHIFTED_EQUALS_KEY, ZoomIn, Some(KEY_CONTEXT)),
-        KeyBinding::new(ZOOM_IN_NUMPAD_KEY, ZoomIn, Some(KEY_CONTEXT)),
-        KeyBinding::new(ZOOM_OUT_KEY, ZoomOut, Some(KEY_CONTEXT)),
-        KeyBinding::new(ZOOM_OUT_NUMPAD_KEY, ZoomOut, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_IN_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_IN_SHIFTED_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_IN_EQUALS_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(
+            zoom_key(ZOOM_IN_SHIFTED_EQUALS_KEY),
+            ZoomIn,
+            Some(KEY_CONTEXT),
+        ),
+        KeyBinding::new(zoom_key(ZOOM_IN_NUMPAD_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_OUT_KEY), ZoomOut, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_OUT_NUMPAD_KEY), ZoomOut, Some(KEY_CONTEXT)),
         KeyBinding::new("cmd-g", SuggestChange, Some("CommentEditor > Input")),
     ]);
 }
@@ -218,6 +232,20 @@ mod tests {
 
     use super::*;
 
+    fn secondary_key() -> Modifiers {
+        #[cfg(target_os = "macos")]
+        {
+            Modifiers::command()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Modifiers {
+                control: true,
+                ..Modifiers::none()
+            }
+        }
+    }
+
     fn matches(binding: &KeyBinding, typed: Keystroke) -> bool {
         binding.match_keystrokes(&[typed]) == Some(false)
     }
@@ -240,18 +268,18 @@ mod tests {
 
     #[test]
     fn zoom_keys_cover_main_keyboard_and_linux_numpad_codes() {
-        let secondary = Modifiers::secondary_key();
+        let secondary = secondary_key();
         let shifted = Modifiers {
             shift: true,
             ..secondary
         };
-        let plus = KeyBinding::new(ZOOM_IN_KEY, ZoomIn, None);
-        let shifted_plus = KeyBinding::new(ZOOM_IN_SHIFTED_KEY, ZoomIn, None);
-        let equals = KeyBinding::new(ZOOM_IN_EQUALS_KEY, ZoomIn, None);
-        let shifted_equals = KeyBinding::new(ZOOM_IN_SHIFTED_EQUALS_KEY, ZoomIn, None);
-        let numpad_plus = KeyBinding::new(ZOOM_IN_NUMPAD_KEY, ZoomIn, None);
-        let minus = KeyBinding::new(ZOOM_OUT_KEY, ZoomOut, None);
-        let numpad_minus = KeyBinding::new(ZOOM_OUT_NUMPAD_KEY, ZoomOut, None);
+        let plus = KeyBinding::new(zoom_key(ZOOM_IN_KEY), ZoomIn, None);
+        let shifted_plus = KeyBinding::new(zoom_key(ZOOM_IN_SHIFTED_KEY), ZoomIn, None);
+        let equals = KeyBinding::new(zoom_key(ZOOM_IN_EQUALS_KEY), ZoomIn, None);
+        let shifted_equals = KeyBinding::new(zoom_key(ZOOM_IN_SHIFTED_EQUALS_KEY), ZoomIn, None);
+        let numpad_plus = KeyBinding::new(zoom_key(ZOOM_IN_NUMPAD_KEY), ZoomIn, None);
+        let minus = KeyBinding::new(zoom_key(ZOOM_OUT_KEY), ZoomOut, None);
+        let numpad_minus = KeyBinding::new(zoom_key(ZOOM_OUT_NUMPAD_KEY), ZoomOut, None);
 
         assert!(matches(&plus, typed("+", "+", secondary)));
         assert!(matches(&shifted_plus, typed("+", "+", shifted)));
@@ -263,12 +291,15 @@ mod tests {
         assert!(!matches(&plus, typed("+", "+", Modifiers::none())));
         assert!(!matches(&minus, typed("-", "-", Modifiers::none())));
         assert!(!matches(&numpad_plus, named("add", Modifiers::none())));
-        assert!(!matches(&numpad_minus, named("subtract", Modifiers::none())));
+        assert!(!matches(
+            &numpad_minus,
+            named("subtract", Modifiers::none())
+        ));
     }
 
     #[test]
     fn secondary_key_is_cmd_on_macos_and_ctrl_elsewhere() {
-        let secondary = Modifiers::secondary_key();
+        let secondary = secondary_key();
         #[cfg(target_os = "macos")]
         assert!(secondary.platform && !secondary.control);
         #[cfg(not(target_os = "macos"))]

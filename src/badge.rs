@@ -1,6 +1,4 @@
-use gpui::{
-    Div, FontWeight, IntoElement, ParentElement, Stateful, Styled, div, prelude::*, rgb,
-};
+use gpui::{Div, FontWeight, IntoElement, ParentElement, Stateful, Styled, div, prelude::*, rgb};
 
 use crate::button::{ButtonSize, render_button};
 use crate::markdown::Markdown;
@@ -176,7 +174,7 @@ fn render_badge(badge: Badge) -> impl IntoElement {
 }
 
 fn render_badge_segment(tag: Tag) -> Div {
-    div().px_1p5().bg(rgb(tag.color)).child(tag.name)
+    div().px(scaled_px(6.)).bg(rgb(tag.color)).child(tag.name)
 }
 
 fn find_tag(tags: &[Tag], text: &str) -> Option<Tag> {

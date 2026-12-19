@@ -6,14 +6,16 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    Animation, AnimationExt, App, IntoElement, RenderImage, SharedString, div, img, prelude::*, px,
+    Animation, AnimationExt, App, IntoElement, RenderImage, SharedString, div, img, prelude::*,
     rgb, rgba,
 };
 
 use crate::spinner::rasterize_frame;
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 use scenes::SCENES;
 
+// Scene coordinates stay in base units; painters scale the shared coordinate system at render time.
 const SCENE_COUNT: usize = 20;
 const CYCLE: Duration = Duration::from_secs(10 * SCENE_COUNT as u64);
 const STEPS_PER_SCENE: f32 = 40.;
@@ -330,13 +332,13 @@ fn render_sprite(frames: &'static Frames, walk: &Walk, delta: f32) -> impl IntoE
     let top = STRIP_HEIGHT - SPRITE_SIDE - get_hop_height(walk.hops, delta);
     div()
         .absolute()
-        .left(px(left))
-        .top(px(top))
+        .left(scaled_px(left))
+        .top(scaled_px(top))
         .opacity(get_edge_opacity(left, SPRITE_SIDE))
         .children(
             pose.map_or(frames, |pose| pose.frames)
                 .get(mirrored as usize * 2 + step)
-                .map(|frame| img(frame.clone()).size(px(SPRITE_SIDE))),
+                .map(|frame| img(frame.clone()).size(scaled_px(SPRITE_SIDE))),
         )
 }
 
@@ -382,9 +384,9 @@ fn render_chip(
         );
     div()
         .absolute()
-        .left(px(left))
-        .top(px(top))
-        .w(px(CHIP_WIDTH))
+        .left(scaled_px(left))
+        .top(scaled_px(top))
+        .w(scaled_px(CHIP_WIDTH))
         .opacity(get_edge_opacity(left, CHIP_WIDTH))
         .flex()
         .justify_center()
@@ -392,7 +394,8 @@ fn render_chip(
         .bg(rgba(background))
         .text_color(rgb(text))
         .font_family(theme::MONO_FONT)
-        .text_xs()
+        .text_size(scaled_px(12.))
+        .line_height(scaled_px(16.))
         .child(content)
 }
 
@@ -400,15 +403,16 @@ fn render_label(label: &Label, scene: &Scene, palette: &Palette, delta: f32) -> 
     let center = get_path_position(scene.get_walk(label.by).path, delta) + SPRITE_SIDE / 2.;
     div()
         .absolute()
-        .left(px(
-            (center - LABEL_WIDTH / 2.).clamp(0., STRIP_WIDTH - LABEL_WIDTH)
+        .left(scaled_px(
+            (center - LABEL_WIDTH / 2.).clamp(0., STRIP_WIDTH - LABEL_WIDTH),
         ))
-        .top(px(label.top))
-        .w(px(LABEL_WIDTH))
+        .top(scaled_px(label.top))
+        .w(scaled_px(LABEL_WIDTH))
         .flex()
         .justify_center()
         .whitespace_nowrap()
-        .text_xs()
+        .text_size(scaled_px(12.))
+        .line_height(scaled_px(16.))
         .text_color(rgb(palette.text_muted))
         .child(label.text)
 }
@@ -418,8 +422,8 @@ pub fn render_stolen_line(line: StolenLine, cx: &App) -> impl IntoElement {
     div()
         .relative()
         .mt_4()
-        .w(px(STRIP_WIDTH))
-        .h(px(STRIP_HEIGHT))
+        .w(scaled_px(STRIP_WIDTH))
+        .h(scaled_px(STRIP_HEIGHT))
         .overflow_hidden()
         .with_animation(
             "stolen-line",

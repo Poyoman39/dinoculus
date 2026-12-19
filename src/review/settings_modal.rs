@@ -112,7 +112,8 @@ impl ReviewView {
                     div()
                         .id("settings-modal-card")
                         .occlude()
-                        .w(px(480.))
+                        .w(text_zoom::scaled_px(480.))
+                        .max_w_full()
                         .p_4()
                         .flex()
                         .flex_col()
@@ -192,7 +193,7 @@ fn render_section(title: &'static str, rows: Vec<AnyElement>, palette: &Palette)
         .gap_1p5()
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(text_zoom::scaled_px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(palette.text_muted))
                 .child(title),
@@ -229,8 +230,8 @@ fn render_input_row(
             .h_auto()
             .px_2()
             .py_1p5()
-            .text_size(px(13.))
-            .line_height(px(20.))
+            .text_size(text_zoom::scaled_px(13.))
+            .line_height(text_zoom::scaled_px(20.))
             .into_any_element(),
         true,
         palette,
@@ -261,7 +262,7 @@ fn render_font_size_row(palette: &Palette, cx: &mut Context<ReviewView>) -> AnyE
         )
         .child(
             div()
-                .min_w(px(52.))
+                .min_w(text_zoom::scaled_px(52.))
                 .text_center()
                 .child(format!("{} px", font_size.get())),
         )
@@ -281,9 +282,9 @@ fn render_font_size_row(palette: &Palette, cx: &mut Context<ReviewView>) -> AnyE
         )
         .into_any_element();
     render_row(
-        "Code font size",
+        "Font size",
         Some(format!(
-            "{MIN_FONT_SIZE}–{MAX_FONT_SIZE} px · comments scale too · Save to persist"
+            "{MIN_FONT_SIZE}–{MAX_FONT_SIZE} px · all interface text scales · Save to persist"
         )),
         control,
         false,
@@ -362,13 +363,13 @@ fn render_row(
         .gap_0p5()
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(text_zoom::scaled_px(13.))
                 .text_color(rgb(palette.text))
                 .child(title),
         )
         .children(description.map(|line| {
             div()
-                .text_size(px(11.))
+                .text_size(text_zoom::scaled_px(11.))
                 .text_color(rgb(palette.text_muted))
                 .child(line)
         }));

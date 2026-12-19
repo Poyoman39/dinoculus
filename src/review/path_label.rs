@@ -1,6 +1,6 @@
 use gpui::{
     AnyView, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, LayoutId,
-    Pixels, ShapedLine, SharedString, TextAlign, TextRun, Window, size,
+    Pixels, ShapedLine, SharedString, Styled, TextAlign, TextRun, Window, size,
 };
 use gpui_component::tooltip::Tooltip;
 
@@ -50,6 +50,8 @@ pub fn build_path_tooltip(
         Tooltip::element(move |_, _| {
             render_path_label(path.clone(), Ellipsis::Start).dir_color(dir_color)
         })
+        .text_size(crate::text_zoom::scaled_px(14.))
+        .line_height(crate::text_zoom::scaled_px(20.))
         .build(window, cx)
     }
 }

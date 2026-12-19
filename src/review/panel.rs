@@ -192,7 +192,7 @@ impl ReviewView {
                         .flex()
                         .items_center()
                         .gap_1()
-                        .text_size(px(12.))
+                        .text_size(scaled_px(12.))
                         .text_color(rgb(palette.accent))
                         .cursor_pointer()
                         .hover(Styled::underline)
@@ -232,10 +232,10 @@ impl ReviewView {
                     .when(placed.thread.resolved || marked, |row| {
                         row.child(
                             div()
-                                .px_1p5()
+                                .px(scaled_px(6.))
                                 .rounded_full()
                                 .bg(rgb(palette.button))
-                                .text_size(px(10.))
+                                .text_size(scaled_px(10.))
                                 .text_color(rgb(palette.text_muted))
                                 .child(if marked { "To resolve" } else { "Resolved" }),
                         )
@@ -427,7 +427,7 @@ impl ReviewView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .truncate()
                     .children(
                         self.error
@@ -446,11 +446,11 @@ impl ReviewView {
                     .child(label)
                     .child(
                         div()
-                            .px_1p5()
+                            .px(scaled_px(6.))
                             .rounded_full()
                             .bg(rgba(colors.tint))
                             .text_color(rgb(colors.accent))
-                            .text_size(px(11.))
+                            .text_size(scaled_px(11.))
                             .child(count.to_string()),
                     ),
             )
@@ -483,7 +483,7 @@ fn render_section_title(title: &'static str, count: usize, palette: &Palette) ->
         .px_1()
         .flex()
         .gap_1()
-        .text_size(px(12.))
+        .text_size(scaled_px(12.))
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)

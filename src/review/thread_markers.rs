@@ -8,6 +8,7 @@ use crate::review::panel::PanelItem;
 use crate::review::threads::PlacedThread;
 use crate::review::{ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 
 const UNPLACED_BAR_ALPHA: u32 = 0x8c;
@@ -103,7 +104,7 @@ impl ReviewView {
                             .flex()
                             .items_center()
                             .gap_1p5()
-                            .text_size(px(11.5))
+                            .text_size(scaled_px(11.5))
                             .text_color(rgb(palette.text_muted))
                             .opacity(theme::RESOLVED_OPACITY)
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -148,7 +149,7 @@ impl ReviewView {
                     .pl_2()
                     .border_l_2()
                     .border_color(rgba(palette.github_mark << 8 | UNPLACED_BAR_ALPHA))
-                    .text_size(px(11.))
+                    .text_size(scaled_px(11.))
                     .text_color(rgb(palette.text_faint))
                     .cursor_pointer()
                     .hover(|style| style.text_color(rgb(palette.text_muted)))

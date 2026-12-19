@@ -1,8 +1,9 @@
 use gpui::{
     App, ClickEvent, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
-    Stateful, Styled, Window, div, prelude::*, px, rgb,
+    Stateful, Styled, Window, div, prelude::*, rgb,
 };
 
+use crate::text_zoom::scaled_px;
 use crate::theme::Palette;
 
 #[derive(Clone, Copy)]
@@ -28,17 +29,17 @@ pub fn render_button(
         .flex_none()
         .flex()
         .items_center()
-        .gap(px(if matches!(size, ButtonSize::Compact) {
+        .gap(scaled_px(if matches!(size, ButtonSize::Compact) {
             4.
         } else {
             6.
         }))
-        .h(px(height))
-        .px(px(padding))
+        .h(scaled_px(height))
+        .px(scaled_px(padding))
         .rounded_full()
         .bg(rgb(palette.button))
         .font_weight(FontWeight::MEDIUM)
-        .text_size(px(text_size))
+        .text_size(scaled_px(text_size))
         .map(|button| {
             if enabled {
                 button
@@ -76,11 +77,11 @@ pub fn render_segmented(id: &'static str, segments: Vec<Segment>, palette: &Pale
         .flex_none()
         .flex()
         .items_center()
-        .h(px(28.))
-        .p(px(2.))
+        .h(scaled_px(28.))
+        .p(scaled_px(2.))
         .rounded_full()
         .bg(rgb(palette.button))
-        .text_size(px(12.))
+        .text_size(scaled_px(12.))
         .font_weight(FontWeight::MEDIUM)
         .children(
             segments
@@ -92,7 +93,7 @@ pub fn render_segmented(id: &'static str, segments: Vec<Segment>, palette: &Pale
                         .h_full()
                         .flex()
                         .items_center()
-                        .px(px(12.))
+                        .px(scaled_px(12.))
                         .rounded_full()
                         .cursor_pointer()
                         .map(|button| {
@@ -110,7 +111,7 @@ pub fn render_segmented(id: &'static str, segments: Vec<Segment>, palette: &Pale
                         .child(segment.label)
                         .into_any_element();
                     let separator = (index + 1 < count)
-                        .then(|| render_divider(palette).mx(px(2.)).into_any_element());
+                        .then(|| render_divider(palette).mx(scaled_px(2.)).into_any_element());
                     std::iter::once(button).chain(separator)
                 }),
         )
@@ -119,7 +120,7 @@ pub fn render_segmented(id: &'static str, segments: Vec<Segment>, palette: &Pale
 pub fn render_divider(palette: &Palette) -> Div {
     div()
         .flex_none()
-        .w(px(1.))
-        .h(px(14.))
+        .w(scaled_px(1.))
+        .h(scaled_px(14.))
         .bg(rgb(palette.button_divider))
 }

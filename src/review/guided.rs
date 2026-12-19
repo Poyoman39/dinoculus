@@ -14,6 +14,7 @@ use crate::diff::{FileDiff, find_file_index};
 use crate::review::rows::{render_collapse_chevron, render_viewed_button};
 use crate::review::{ResizedCard, ReviewView, Row, render_resize_handle};
 use crate::scrollbar::SCROLLBAR_GUTTER;
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 
 pub struct GuidedSection {
@@ -145,8 +146,13 @@ pub(crate) fn build_why_tooltip(
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     move |window, cx| {
         let why = why.clone();
-        Tooltip::element(move |_, _| div().w(px(TOOLTIP_WIDTH)).py_0p5().child(why.clone()))
-            .build(window, cx)
+        Tooltip::element(move |_, _| {
+            div()
+                .w(scaled_px(TOOLTIP_WIDTH))
+                .py(scaled_px(2.))
+                .child(why.clone())
+        })
+        .build(window, cx)
     }
 }
 
@@ -179,8 +185,8 @@ impl ReviewView {
             .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
                 view.hover_section_header(prefix, section, *hovered, cx)
             }))
-            .text_size(px(size))
-            .line_height(px(size + 4.))
+            .text_size(scaled_px(size))
+            .line_height(scaled_px(size + 4.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(if hovered {
                 palette.text
@@ -201,8 +207,8 @@ impl ReviewView {
                                 } else {
                                     palette.text_faint
                                 }))
-                                .size(px(GROUP_CHEVRON_BOX))
-                                .line_height(px(GROUP_CHEVRON_BOX)),
+                                .size(scaled_px(GROUP_CHEVRON_BOX))
+                                .line_height(scaled_px(GROUP_CHEVRON_BOX)),
                         )
                     })
                     .child(self.attention_scores.sections[section].label.clone()),
@@ -281,7 +287,7 @@ impl ReviewView {
             .why
             .as_ref()
             .map_or(0., |_| STEP_WHY_HEIGHT);
-        px(BUTTON_INSET + COMPACT_BUTTON_HEIGHT + why_height)
+        scaled_px(BUTTON_INSET + COMPACT_BUTTON_HEIGHT + why_height)
     }
 
     pub(super) fn find_pinned_step(&self) -> Option<PinnedStep> {
@@ -474,7 +480,7 @@ impl ReviewView {
         let dimmed = self.is_section_dimmed(section);
         let file_rows = collapsed.then(|| {
             div()
-                .pl(px(GROUP_CHEVRON_BOX))
+                .pl(scaled_px(GROUP_CHEVRON_BOX))
                 .pb_1()
                 .when(dimmed, |rows| rows.opacity(DIMMED_GROUP_OPACITY))
                 .children(files.iter().map(|file| {
@@ -488,7 +494,7 @@ impl ReviewView {
                 }))
         });
         div()
-            .pt(px(BUTTON_INSET))
+            .pt(scaled_px(BUTTON_INSET))
             .pl(px(GROUP_ROW_INSET))
             .pr(px(SCROLLBAR_GUTTER))
             .child(
@@ -507,10 +513,10 @@ impl ReviewView {
                     header.child(
                         div()
                             .flex_none()
-                            .h(px(COMPACT_BUTTON_HEIGHT))
+                            .h(scaled_px(COMPACT_BUTTON_HEIGHT))
                             .flex()
                             .items_center()
-                            .text_size(px(11.))
+                            .text_size(scaled_px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .child(match comment_count {
                                 1 => "1 comment".to_string(),
@@ -524,10 +530,10 @@ impl ReviewView {
                         return header.child(
                             div()
                                 .flex_none()
-                                .h(px(COMPACT_BUTTON_HEIGHT))
+                                .h(scaled_px(COMPACT_BUTTON_HEIGHT))
                                 .flex()
                                 .items_center()
-                                .text_size(px(11.))
+                                .text_size(scaled_px(11.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .when(all_viewed, |label| {
                                     label.text_color(rgb(palette.added_text))
@@ -558,12 +564,12 @@ impl ReviewView {
                 row.child(
                     div()
                         .id(("diff-section-why", section))
-                        .pl(px(GROUP_CHEVRON_BOX + 4.))
+                        .pl(scaled_px(GROUP_CHEVRON_BOX + 4.))
                         .cursor_pointer()
                         .when(dimmed, |why| why.opacity(DIMMED_GROUP_OPACITY))
                         .truncate()
-                        .text_size(px(11.))
-                        .line_height(px(STEP_WHY_HEIGHT))
+                        .text_size(scaled_px(11.))
+                        .line_height(scaled_px(STEP_WHY_HEIGHT))
                         .text_color(rgb(palette.text_faint))
                         .on_click(
                             cx.listener(move |view, _, _, cx| view.toggle_section(section, cx)),

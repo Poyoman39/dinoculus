@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::diff::{FileDiff, LineRef, Side, find_file_index, find_line};
 use crate::review::guided::{GuidedSection, build_guided_sections, build_why_tooltip};
 use crate::review::{ReviewView, Row, get_hunk_key};
+use crate::text_zoom::scaled_px;
 use crate::theme::Palette;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -275,15 +276,15 @@ pub fn render_flag_reason(
         .absolute()
         .top(px(2.))
         .right_2()
-        .h(px(16.))
-        .px_1p5()
+        .h(scaled_px(16.))
+        .px(scaled_px(6.))
         .rounded_full()
         .border_1()
         .border_color(rgb(palette.flag))
         .bg(rgb(palette.card))
         .text_color(rgb(palette.flag))
-        .text_size(px(11.))
-        .line_height(px(14.))
+        .text_size(scaled_px(11.))
+        .line_height(scaled_px(14.))
         .font_weight(FontWeight::SEMIBOLD)
         .invisible()
         .group_hover("line", Styled::visible)
@@ -312,7 +313,7 @@ fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoEl
                     .border_color(rgb(palette.border))
                     .bg(rgb(palette.card))
                     .shadow_md()
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .text_color(rgb(palette.text))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
                         "Attention: {} · {}%",
@@ -335,7 +336,7 @@ fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoEl
                     )
                     .child(
                         div()
-                            .w(px(240.))
+                            .w(scaled_px(240.))
                             .text_color(rgb(palette.text_muted))
                             .child(ATTENTION_HINT),
                     ),

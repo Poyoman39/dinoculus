@@ -208,7 +208,7 @@ impl ReviewView {
                             .child(
                                 render_button("close-editor", ButtonSize::Small, true, palette)
                                     .bg(transparent_black())
-                                    .w(px(24.))
+                                    .w(scaled_px(24.))
                                     .px_0()
                                     .justify_center()
                                     .on_click(cx.listener(|view, _, _, cx| view.close_editor(cx)))

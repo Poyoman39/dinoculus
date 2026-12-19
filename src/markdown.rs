@@ -303,7 +303,7 @@ fn render_change(text: &str, changes: &[Range<usize>], side: &ChangeSide) -> Div
                         .child(
                             div()
                                 .flex_none()
-                                .w(px(16.))
+                                .w(scaled_px(16.))
                                 .text_center()
                                 .text_color(rgb(side.text))
                                 .child(side.sign),

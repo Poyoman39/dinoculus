@@ -9,6 +9,7 @@ use gpui::{
 use crate::load::LoadStep;
 use crate::spinner::{SpinnerSize, render_spinner};
 use crate::stolen_line::{StolenLine, render_stolen_line};
+use crate::text_zoom::scaled_px;
 use crate::theme;
 use crate::window_chrome;
 use gpui_component::window_border;
@@ -102,7 +103,7 @@ impl Render for LoadingView {
                 .children(
                     self.progress
                         .describe()
-                        .map(|step| div().text_sm().child(step)),
+                        .map(|step| div().text_size(scaled_px(14.)).child(step)),
                 )
                 .child(render_stolen_line(self.stolen_line, cx)),
             Some(error) => div()
@@ -141,6 +142,7 @@ impl Render for LoadingView {
             .flex()
             .flex_col()
             .bg(rgb(palette.window))
+            .text_size(scaled_px(16.))
             .children(titlebar)
             .child(
                 div()

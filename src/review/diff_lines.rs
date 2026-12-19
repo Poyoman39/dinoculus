@@ -482,8 +482,8 @@ impl ReviewView {
             .when(!has_comment && thread.is_none(), |markers| {
                 markers.child(
                     div()
-                        .size(px(14.))
-                        .rounded(px(3.))
+                        .size(scaled_px(14.))
+                        .rounded(scaled_px(3.))
                         .flex()
                         .items_center()
                         .justify_center()

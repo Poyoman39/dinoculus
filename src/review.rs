@@ -960,10 +960,11 @@ fn render_zoom_scroll_capture(cx: &mut Context<ReviewView>) -> impl IntoElement 
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
-            window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture
                     && hitbox.should_handle_scroll(window)
-                    && let Some(delta_y) = text_zoom::scroll_delta(event)
+                    && let Some(delta_y) =
+                        text_zoom::scroll_delta(event, event.modifiers.secondary(cx))
                 {
                     cx.stop_propagation();
                     view.update(cx, |view, cx| {
@@ -1013,7 +1014,9 @@ impl ReviewView {
             return;
         }
         set_font_size(font_size);
+        self.refresh_tree_rows();
         self.row_tops = self.build_row_tops();
+        theme::apply_component_font_size(cx);
         cx.notify();
     }
 }
@@ -1050,8 +1053,8 @@ impl ReviewView {
                     .small()
                     .h_auto()
                     .py_1()
-                    .text_size(px(13.))
-                    .line_height(px(20.)),
+                    .text_size(text_zoom::scaled_px(13.))
+                    .line_height(text_zoom::scaled_px(20.)),
             )
             .child(
                 canvas(

@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use gpui::{Pixels, ScrollWheelEvent, px};
+use gpui::{Pixels, ScrollEvent, px};
 
 use crate::settings::{FontSize, get_font_size};
 
@@ -68,8 +68,8 @@ pub fn scroll_direction(delta_y: f32, secondary: bool) -> Option<ZoomDirection> 
     }
 }
 
-pub fn scroll_delta(event: &ScrollWheelEvent) -> Option<f32> {
-    if !event.modifiers.secondary() {
+pub fn scroll_delta(event: &ScrollEvent, secondary: bool) -> Option<f32> {
+    if !secondary {
         return None;
     }
     let delta = event.delta.pixel_delta(px(20.));
@@ -125,40 +125,36 @@ mod tests {
         assert_eq!(FontSize::new(DEFAULT_FONT_SIZE * 2).scale(52.), 104.);
     }
 
-    fn scroll_event(x: f32, y: f32, secondary: bool) -> ScrollWheelEvent {
-        ScrollWheelEvent {
+    fn scroll_event(x: f32, y: f32) -> ScrollEvent {
+        ScrollEvent {
             delta: ScrollDelta::Lines(point(x, y)),
-            modifiers: if secondary {
-                Modifiers::secondary_key()
-            } else {
-                Modifiers::none()
-            },
+            modifiers: Modifiers::none(),
             ..Default::default()
         }
     }
 
-    fn event_direction(event: &ScrollWheelEvent) -> Option<ZoomDirection> {
-        scroll_delta(event).and_then(|delta| scroll_direction(delta, true))
+    fn event_direction(event: &ScrollEvent, secondary: bool) -> Option<ZoomDirection> {
+        scroll_delta(event, secondary).and_then(|delta| scroll_direction(delta, true))
     }
 
     #[test]
     fn secondary_scroll_up_and_down_map_to_zoom_in_and_out() {
         assert_eq!(
-            event_direction(&scroll_event(0., 1., true)),
+            event_direction(&scroll_event(0., 1.), true),
             Some(ZoomDirection::In)
         );
         assert_eq!(
-            event_direction(&scroll_event(0., -1., true)),
+            event_direction(&scroll_event(0., -1.), true),
             Some(ZoomDirection::Out)
         );
     }
 
     #[test]
     fn scroll_ignores_unmodified_horizontal_zero_and_non_finite_deltas() {
-        assert_eq!(scroll_delta(&scroll_event(0., 1., false)), None);
-        assert_eq!(scroll_delta(&scroll_event(1., 0., true)), None);
-        assert_eq!(scroll_delta(&scroll_event(0., 0., true)), None);
-        assert_eq!(scroll_delta(&scroll_event(0., f32::NAN, true)), None);
+        assert_eq!(scroll_delta(&scroll_event(0., 1.), false), None);
+        assert_eq!(scroll_delta(&scroll_event(1., 0.), true), None);
+        assert_eq!(scroll_delta(&scroll_event(0., 0.), true), None);
+        assert_eq!(scroll_delta(&scroll_event(0., f32::NAN), true), None);
         assert_eq!(scroll_direction(f32::NAN, true), None);
     }
 

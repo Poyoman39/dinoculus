@@ -135,7 +135,7 @@ fn get_anchor_key(anchor: LineRef, rank: u8) -> RowKey {
 
 pub(super) fn estimate_row_height(row: Row) -> f32 {
     match row {
-        Row::File(file) => get_header_top_padding(file) + FILE_HEADER_BODY_HEIGHT,
+        Row::File(file) => text_zoom::scale(get_header_top_padding(file) + FILE_HEADER_BODY_HEIGHT),
         Row::Line(_) | Row::Expanded(..) | Row::Hunk(..) | Row::Tail(_) => {
             text_zoom::scale(LINE_HEIGHT)
         }

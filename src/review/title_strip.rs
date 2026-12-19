@@ -10,12 +10,13 @@ use gpui_component::{TITLE_BAR_HEIGHT, window_paddings};
 
 use crate::review::ReviewView;
 use crate::review::tree_card::render_tree_toggle;
+use crate::text_zoom::{self, scaled_px};
 use crate::theme::{self, Palette};
 use crate::window_chrome;
 
 const MODE_BRANCH_SEPARATOR: &str = " · ";
-const TITLE_FONT_SIZE: Pixels = px(12.);
-const MODE_FONT_SIZE: Pixels = px(11.);
+const TITLE_FONT_SIZE: f32 = 12.;
+const MODE_FONT_SIZE: f32 = 11.;
 const OUTER_GAP: f32 = 8.;
 const INNER_GAP: f32 = 8.;
 const OUTER_RIGHT_PADDING: f32 = theme::GAP + 6.;
@@ -77,7 +78,7 @@ impl ReviewView {
             .gap_2()
             .pl(px(layout.leading_inset))
             .pr(px(OUTER_RIGHT_PADDING))
-            .text_size(TITLE_FONT_SIZE)
+            .text_size(scaled_px(TITLE_FONT_SIZE))
             .text_color(rgb(palette.text_muted))
             .when(!cfg!(target_os = "linux"), |strip| {
                 strip.on_click(|event, window, _| {
@@ -123,13 +124,13 @@ impl ReviewView {
                                 .max_w(px(layout.mode_width))
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .px_2()
-                                .py_0p5()
+                                .px(scaled_px(8.))
+                                .py(scaled_px(2.))
                                 .rounded_full()
                                 .bg(rgba(colors.tint))
                                 .text_color(rgb(colors.accent))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(MODE_FONT_SIZE)
+                                .text_size(scaled_px(MODE_FONT_SIZE))
                                 .tooltip(build_text_tooltip(self.review.mode.label.clone()))
                                 .child(mode_label),
                         )
@@ -223,15 +224,15 @@ impl ReviewView {
                 .map(|name| {
                     text_width(
                         name.as_deref().unwrap_or_default(),
-                        TITLE_FONT_SIZE,
+                        scaled_px(TITLE_FONT_SIZE),
                         FontWeight::MEDIUM,
                         window,
-                    ) + SEGMENT_HORIZONTAL_PADDING
+                    ) + text_zoom::scale(SEGMENT_HORIZONTAL_PADDING)
                 })
                 .sum::<f32>();
-            SEGMENTED_PADDING
+            text_zoom::scale(SEGMENTED_PADDING)
                 + segments
-                + (self.diff_names.len() - 1) as f32 * SEGMENT_SEPARATOR_WIDTH
+                + (self.diff_names.len() - 1) as f32 * text_zoom::scale(SEGMENT_SEPARATOR_WIDTH)
         } else {
             0.
         };
@@ -241,18 +242,31 @@ impl ReviewView {
             diff_switch_width,
             start_full_width,
             start_min_width,
-            start_sort_min_width: start_left + theme::GAP + TREE_TOGGLE_WIDTH + SORT_BUTTON_RESERVE,
+            start_sort_min_width: start_left
+                + theme::GAP
+                + TREE_TOGGLE_WIDTH
+                + text_zoom::scale(SORT_BUTTON_RESERVE),
             hidden_start_inset: if client_decorated { 0. } else { start_left },
-            settings_width: pill_width("Settings", MODE_FONT_SIZE, FontWeight::NORMAL, window),
-            overflow_width: pill_width("⋯", MODE_FONT_SIZE, FontWeight::NORMAL, window),
+            settings_width: pill_width(
+                "Settings",
+                scaled_px(MODE_FONT_SIZE),
+                FontWeight::NORMAL,
+                window,
+            ),
+            overflow_width: pill_width("⋯", scaled_px(MODE_FONT_SIZE), FontWeight::NORMAL, window),
             icon_width: APP_ICON_WIDTH,
-            app_name_width: text_width("dinoculus", TITLE_FONT_SIZE, FontWeight::SEMIBOLD, window),
-            mode_full_width: text_width(
-                &self.review.mode.label,
-                MODE_FONT_SIZE,
+            app_name_width: text_width(
+                "dinoculus",
+                scaled_px(TITLE_FONT_SIZE),
                 FontWeight::SEMIBOLD,
                 window,
-            ) + MODE_PILL_PADDING,
+            ),
+            mode_full_width: text_width(
+                &self.review.mode.label,
+                scaled_px(MODE_FONT_SIZE),
+                FontWeight::SEMIBOLD,
+                window,
+            ) + text_zoom::scale(MODE_PILL_PADDING),
         }
     }
 
@@ -356,7 +370,7 @@ struct TitleStripPlan {
 impl TitleStripPlan {
     fn mode_text_width(&self) -> f32 {
         if self.show_mode {
-            (self.mode_width - MODE_PILL_PADDING).max(0.)
+            (self.mode_width - text_zoom::scale(MODE_PILL_PADDING)).max(0.)
         } else {
             0.
         }
@@ -454,11 +468,11 @@ fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStr
 
 pub(super) fn title_strip_height(window: &Window) -> Pixels {
     if window_chrome::is_client_decorated(window) {
-        window_chrome::CUSTOM_TITLE_BAR_HEIGHT
+        scaled_px(f32::from(window_chrome::CUSTOM_TITLE_BAR_HEIGHT))
     } else if cfg!(target_os = "linux") {
-        TITLE_BAR_HEIGHT
+        scaled_px(f32::from(TITLE_BAR_HEIGHT))
     } else {
-        px(theme::TITLEBAR_HEIGHT)
+        scaled_px(theme::TITLEBAR_HEIGHT)
     }
 }
 
@@ -478,7 +492,7 @@ fn title_target_width(metrics: &TitleStripMetrics, tree_visible: bool) -> f32 {
     } else {
         expanded
     };
-    (metrics.strip_width - reserved).max(MIN_TITLE_WIDTH)
+    (metrics.strip_width - reserved).max(text_zoom::scale(MIN_TITLE_WIDTH))
 }
 
 fn full_non_title_width(metrics: &TitleStripMetrics, collapsed: bool, tree_visible: bool) -> f32 {
@@ -538,7 +552,7 @@ fn middle_minimum_width(
         child_count += 1;
     }
     if show_mode {
-        width += MIN_MODE_WIDTH;
+        width += text_zoom::scale(MIN_MODE_WIDTH);
         child_count += 1;
     }
     if metrics.diff_count > 1 && !plan.switch_collapsed {
@@ -571,14 +585,20 @@ fn text_width(text: &str, font_size: Pixels, font_weight: FontWeight, window: &W
 }
 
 fn pill_width(text: &str, font_size: Pixels, font_weight: FontWeight, window: &Window) -> f32 {
-    text_width(text, font_size, font_weight, window) + PILL_PADDING_AND_BORDER
+    text_width(text, font_size, font_weight, window) + text_zoom::scale(PILL_PADDING_AND_BORDER)
 }
 
 fn truncate_mode_label_to_width(label: &str, max_width: f32, window: &Window) -> String {
     if max_width <= 0. {
         return String::new();
     }
-    if text_width(label, MODE_FONT_SIZE, FontWeight::SEMIBOLD, window) <= max_width {
+    if text_width(
+        label,
+        scaled_px(MODE_FONT_SIZE),
+        FontWeight::SEMIBOLD,
+        window,
+    ) <= max_width
+    {
         return label.to_string();
     }
     let max_budget = label.rsplit_once(MODE_BRANCH_SEPARATOR).map_or_else(
@@ -591,7 +611,13 @@ fn truncate_mode_label_to_width(label: &str, max_width: f32, window: &Window) ->
     while low <= high {
         let budget = (low + high) / 2;
         let candidate = truncate_mode_label(label, budget);
-        if text_width(&candidate, MODE_FONT_SIZE, FontWeight::SEMIBOLD, window) <= max_width {
+        if text_width(
+            &candidate,
+            scaled_px(MODE_FONT_SIZE),
+            FontWeight::SEMIBOLD,
+            window,
+        ) <= max_width
+        {
             best = candidate;
             low = budget + 1;
         } else {
@@ -631,7 +657,12 @@ fn build_text_tooltip(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| {
+        Tooltip::new(text.clone())
+            .text_size(scaled_px(14.))
+            .line_height(scaled_px(20.))
+            .build(window, cx)
+    }
 }
 
 pub(super) fn format_window_title(title: &str) -> String {
@@ -641,14 +672,14 @@ pub(super) fn format_window_title(title: &str) -> String {
 pub fn render_pill(palette: &Palette) -> gpui::Div {
     div()
         .flex_none()
-        .px_2()
-        .py_0p5()
+        .px(scaled_px(8.))
+        .py(scaled_px(2.))
         .rounded_full()
         .bg(rgb(palette.surface))
         .border_1()
         .border_color(rgb(palette.border))
         .text_color(rgb(palette.text))
-        .text_size(px(11.))
+        .text_size(scaled_px(11.))
 }
 
 #[cfg(test)]
