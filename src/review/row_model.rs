@@ -10,6 +10,7 @@ use crate::highlight::spawn_file_highlighting;
 use crate::review::diff_lines::LINE_HEIGHT;
 use crate::review::rows::get_header_top_padding;
 use crate::review::{LIST_OVERDRAW, ReviewView, Row, get_line_anchor};
+use crate::text_zoom;
 
 const FILE_HEADER_BODY_HEIGHT: f32 = 34.;
 const NOTE_ROW_HEIGHT: f32 = 80.;
@@ -135,8 +136,10 @@ fn get_anchor_key(anchor: LineRef, rank: u8) -> RowKey {
 pub(super) fn estimate_row_height(row: Row) -> f32 {
     match row {
         Row::File(file) => get_header_top_padding(file) + FILE_HEADER_BODY_HEIGHT,
-        Row::Line(_) | Row::Expanded(..) | Row::Hunk(..) | Row::Tail(_) => LINE_HEIGHT,
-        _ => NOTE_ROW_HEIGHT,
+        Row::Line(_) | Row::Expanded(..) | Row::Hunk(..) | Row::Tail(_) => {
+            text_zoom::scale(LINE_HEIGHT)
+        }
+        _ => text_zoom::scale(NOTE_ROW_HEIGHT),
     }
 }
 

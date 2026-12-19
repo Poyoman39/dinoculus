@@ -1,9 +1,10 @@
 use gpui::{
-    Div, FontWeight, IntoElement, ParentElement, Stateful, Styled, div, prelude::*, px, rgb,
+    Div, FontWeight, IntoElement, ParentElement, Stateful, Styled, div, prelude::*, rgb,
 };
 
 use crate::button::{ButtonSize, render_button};
 use crate::markdown::Markdown;
+use crate::text_zoom::scaled_px;
 use crate::theme::Palette;
 
 pub const BADGE_TEXT: u32 = 0xffffff;
@@ -156,8 +157,8 @@ fn render_badge(badge: Badge) -> impl IntoElement {
     div()
         .flex_none()
         .flex()
-        .text_size(px(10.))
-        .line_height(px(16.))
+        .text_size(scaled_px(10.))
+        .line_height(scaled_px(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(BADGE_TEXT))
         .child(render_badge_segment(badge.label).map(|segment| {

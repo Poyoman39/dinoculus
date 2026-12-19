@@ -13,6 +13,7 @@ use crate::review::threads::PlacedThread;
 use crate::review::{ReviewView, render_corner_mask, slice_lines};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::spinner::{SpinnerSize, render_spinner};
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,7 +156,7 @@ impl ReviewView {
                         .rounded_md()
                         .bg(rgb(palette.inset))
                         .font_family(theme::MONO_FONT)
-                        .text_size(px(11.))
+                        .text_size(scaled_px(11.))
                         .text_color(rgb(palette.text_muted))
                         .truncate()
                         .child(SharedString::from(quote.to_string())),
@@ -499,7 +500,7 @@ fn render_section_title(title: &'static str, count: usize, palette: &Palette) ->
 fn render_location(location: String, palette: &Palette) -> impl IntoElement {
     div()
         .font_family(theme::MONO_FONT)
-        .text_size(px(11.))
+        .text_size(scaled_px(11.))
         .text_color(rgb(palette.text_muted))
         .truncate()
         .child(location)
@@ -531,7 +532,7 @@ fn render_message_header(author: SharedString, detail: SharedString, palette: &P
     div()
         .flex()
         .gap_2()
-        .text_size(px(11.))
+        .text_size(scaled_px(11.))
         .child(div().font_weight(FontWeight::SEMIBOLD).child(author))
         .child(div().text_color(rgb(palette.text_faint)).child(detail))
 }
@@ -567,7 +568,7 @@ pub(super) fn render_comment_actions(
 fn render_note(note: SharedString, palette: &Palette) -> AnyElement {
     div()
         .px_1()
-        .text_size(px(12.))
+        .text_size(scaled_px(12.))
         .text_color(rgb(palette.text_muted))
         .child(note)
         .into_any_element()

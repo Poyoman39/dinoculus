@@ -10,7 +10,7 @@ use gpui_component::input::{Enter, Escape, Input, InputState};
 #[cfg(not(target_os = "macos"))]
 use gpui_component::menu::DropdownMenu;
 
-use crate::button::render_small_button;
+use crate::button::{ButtonSize, render_button, render_small_button};
 use crate::review::ReviewView;
 #[cfg(not(target_os = "macos"))]
 use crate::review::attention_sort::build_choice_menu;
@@ -18,15 +18,17 @@ use crate::review::attention_sort::build_choice_menu;
 use crate::review::attention_sort::open_choice_menu;
 use crate::review::attention_sort::{SORT_MODES, get_sort_label, list_default_sort_choices};
 use crate::settings::{
-    DEFAULT_EDITOR, DEFAULT_SORT_ENV, EDITOR_ENV, SortMode, get_settings, load_settings, read_env,
-    write_user_settings,
+    DEFAULT_EDITOR, DEFAULT_SORT_ENV, EDITOR_ENV, FontSize, MAX_FONT_SIZE, MIN_FONT_SIZE, SortMode,
+    get_settings, load_settings, read_env, write_user_settings,
 };
+use crate::text_zoom::{self, ZoomDirection};
 use crate::theme::{self, Palette};
 use crate::window_chrome;
 
 pub(super) struct SettingsModal {
     editor: Entity<InputState>,
     default_sort: SortMode,
+    font_size_on_open: FontSize,
     error: Option<SharedString>,
 }
 
@@ -38,13 +40,21 @@ impl ReviewView {
         self.settings_modal = Some(SettingsModal {
             editor,
             default_sort: settings.default_sort,
+            font_size_on_open: settings.font_size,
             error: None,
         });
         cx.notify();
     }
 
     pub(super) fn close_settings_modal(&mut self, cx: &mut Context<Self>) {
+        let font_size = self
+            .settings_modal
+            .as_ref()
+            .map(|modal| modal.font_size_on_open);
         self.settings_modal = None;
+        if let Some(font_size) = font_size {
+            self.apply_font_size(font_size, cx);
+        }
         cx.notify();
     }
 
@@ -63,8 +73,12 @@ impl ReviewView {
         let Some(modal) = self.settings_modal.as_ref() else {
             return;
         };
-        let result = write_user_settings(&modal.editor.read(cx).value(), modal.default_sort)
-            .and_then(|()| load_settings());
+        let result = write_user_settings(
+            &modal.editor.read(cx).value(),
+            modal.default_sort,
+            text_zoom::current(),
+        )
+        .and_then(|()| load_settings());
         self.settings_modal = result.err().and_then(|error| {
             self.settings_modal.take().map(|modal| SettingsModal {
                 error: Some(error.into()),
@@ -82,6 +96,7 @@ impl ReviewView {
     ) -> Option<impl IntoElement + use<>> {
         let modal = self.settings_modal.as_ref()?;
         let default_sort_row = render_default_sort_row(modal.default_sort, palette, cx);
+        let font_size_row = render_font_size_row(palette, cx);
         Some(
             window_chrome::apply_radii(div(), radii)
                 .id("settings-modal")
@@ -126,7 +141,11 @@ impl ReviewView {
                             )],
                             palette,
                         ))
-                        .child(render_section("Review", vec![default_sort_row], palette))
+                        .child(render_section(
+                            "Review",
+                            vec![default_sort_row, font_size_row],
+                            palette,
+                        ))
                         .when_some(modal.error.clone(), |card, error| {
                             card.child(div().text_color(rgb(palette.removed_text)).child(error))
                         })
@@ -214,6 +233,60 @@ fn render_input_row(
             .line_height(px(20.))
             .into_any_element(),
         true,
+        palette,
+    )
+}
+
+fn render_font_size_row(palette: &Palette, cx: &mut Context<ReviewView>) -> AnyElement {
+    let font_size = text_zoom::current();
+    let can_decrease = i64::from(font_size.get()) > MIN_FONT_SIZE;
+    let can_increase = i64::from(font_size.get()) < MAX_FONT_SIZE;
+    let control = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(
+            render_button(
+                "settings-font-size-decrease",
+                ButtonSize::Small,
+                can_decrease,
+                palette,
+            )
+            .when(can_decrease, |button| {
+                button.on_click(cx.listener(|view, _, _, cx| {
+                    view.zoom_text(ZoomDirection::Out, cx);
+                }))
+            })
+            .child("−"),
+        )
+        .child(
+            div()
+                .min_w(px(52.))
+                .text_center()
+                .child(format!("{} px", font_size.get())),
+        )
+        .child(
+            render_button(
+                "settings-font-size-increase",
+                ButtonSize::Small,
+                can_increase,
+                palette,
+            )
+            .when(can_increase, |button| {
+                button.on_click(cx.listener(|view, _, _, cx| {
+                    view.zoom_text(ZoomDirection::In, cx);
+                }))
+            })
+            .child("+"),
+        )
+        .into_any_element();
+    render_row(
+        "Code font size",
+        Some(format!(
+            "{MIN_FONT_SIZE}–{MAX_FONT_SIZE} px · comments scale too · Save to persist"
+        )),
+        control,
+        false,
         palette,
     )
 }

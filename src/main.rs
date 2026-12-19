@@ -21,6 +21,7 @@ mod settings;
 mod spinner;
 mod stolen_line;
 mod submit;
+mod text_zoom;
 mod theme;
 mod trace;
 mod tree;

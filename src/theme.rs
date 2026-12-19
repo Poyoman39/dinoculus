@@ -3,6 +3,7 @@ use gpui_component::{Theme, ThemeColor, ThemeMode};
 
 use crate::highlight::Token;
 use crate::load::Mode;
+use crate::settings::DEFAULT_FONT_SIZE;
 
 pub struct Palette {
     pub window: u32,
@@ -165,7 +166,7 @@ pub const TITLEBAR_HEIGHT: f32 = 38.;
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 79.;
 
 pub const MONO_FONT: &str = "Menlo";
-pub const CODE_SIZE: f32 = 12.;
+pub const CODE_SIZE: f32 = DEFAULT_FONT_SIZE as f32;
 pub const CHEVRON_SIZE: f32 = 15.;
 pub const VIEWED_OPACITY: f32 = 0.5;
 

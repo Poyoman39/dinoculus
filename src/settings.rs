@@ -32,6 +32,8 @@ struct EditorLayer {
 #[serde(default)]
 struct ReviewLayer {
     default_sort: Option<SortMode>,
+    #[serde(rename = "font-size")]
+    font_size: Option<i64>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -43,15 +45,44 @@ pub enum SortMode {
     Guided,
 }
 
+pub const MIN_FONT_SIZE: i64 = 8;
+pub const MAX_FONT_SIZE: i64 = 32;
+pub const DEFAULT_FONT_SIZE: i64 = 12;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FontSize(u8);
+
+impl FontSize {
+    pub fn new(value: i64) -> Self {
+        Self(value.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE) as u8)
+    }
+
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    pub fn scale(self, base: f32) -> f32 {
+        base * f32::from(self.0) / DEFAULT_FONT_SIZE as f32
+    }
+}
+
+impl Default for FontSize {
+    fn default() -> Self {
+        Self::new(DEFAULT_FONT_SIZE)
+    }
+}
+
 pub struct Settings {
     pub editor: String,
     pub default_sort: SortMode,
+    pub font_size: FontSize,
 }
 
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(|| {
     RwLock::new(Arc::new(Settings {
         editor: DEFAULT_EDITOR.to_string(),
         default_sort: SortMode::Guided,
+        font_size: FontSize::default(),
     }))
 });
 
@@ -62,13 +93,61 @@ pub fn get_settings() -> Arc<Settings> {
         .clone()
 }
 
+pub fn get_font_size() -> FontSize {
+    SETTINGS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .font_size
+}
+
 pub fn load_settings() -> Result<(), String> {
     let settings = Arc::new(read_settings()?);
     *SETTINGS.write().unwrap_or_else(PoisonError::into_inner) = settings;
     Ok(())
 }
 
-pub fn write_user_settings(editor: &str, default_sort: SortMode) -> Result<(), String> {
+pub fn write_user_settings(
+    editor: &str,
+    default_sort: SortMode,
+    font_size: FontSize,
+) -> Result<(), String> {
+    update_user_config(|table| {
+        let editor_section =
+            build_section(&table, "editor", [("command", build_text_value(editor))]);
+        let review_section = build_section(
+            &table,
+            "review",
+            [
+                ("default_sort", Value::try_from(default_sort).ok()),
+                (
+                    "font-size",
+                    Some(Value::Integer(i64::from(font_size.get()))),
+                ),
+            ],
+        );
+        replace_entry(
+            replace_entry(table, "editor", Some(editor_section)),
+            "review",
+            Some(review_section),
+        )
+    })
+}
+
+/// Updates the runtime value without writing the config. Saving is handled by the Settings modal.
+pub fn set_font_size(font_size: FontSize) {
+    let mut settings = SETTINGS.write().unwrap_or_else(PoisonError::into_inner);
+    *settings = Arc::new(with_font_size(&settings, font_size));
+}
+
+fn with_font_size(settings: &Settings, font_size: FontSize) -> Settings {
+    Settings {
+        editor: settings.editor.clone(),
+        default_sort: settings.default_sort,
+        font_size,
+    }
+}
+
+fn update_user_config(update: impl FnOnce(Table) -> Table) -> Result<(), String> {
     let path = get_user_config_path().ok_or("no config directory: set HOME or XDG_CONFIG_HOME")?;
     let table = read_config(&path)?.map_or_else(
         || Ok(Table::new()),
@@ -77,18 +156,7 @@ pub fn write_user_settings(editor: &str, default_sort: SortMode) -> Result<(), S
                 .map_err(|error| format!("{}: {error}", path.display()))
         },
     )?;
-    let editor_section = build_section(&table, "editor", [("command", build_text_value(editor))]);
-    let review_section = build_section(
-        &table,
-        "review",
-        [("default_sort", Value::try_from(default_sort).ok())],
-    );
-    let updated = replace_entry(
-        replace_entry(table, "editor", Some(editor_section)),
-        "review",
-        Some(review_section),
-    );
-    let content = toml::to_string(&updated).map_err(|error| error.to_string())?;
+    let content = toml::to_string(&update(table)).map_err(|error| error.to_string())?;
     path.parent()
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(&path, content))
@@ -140,6 +208,12 @@ fn read_settings() -> Result<Settings, String> {
             .or(user.review.default_sort)
             .or(repo.review.default_sort)
             .unwrap_or(SortMode::Guided),
+        font_size: user
+            .review
+            .font_size
+            .or(repo.review.font_size)
+            .map(FontSize::new)
+            .unwrap_or_default(),
     })
 }
 
@@ -269,4 +343,74 @@ fn is_trusted(toplevel: &Path, content: &str) -> bool {
     get_trusted_dir()
         .and_then(|dir| fs::read_to_string(dir.join(build_trust_key(toplevel))).ok())
         .is_some_and(|trusted| trusted == content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_review(content: &str) -> ReviewLayer {
+        match parse_layer(Path::new("test-config.toml"), content) {
+            Ok(layer) => layer.review,
+            Err(error) => panic!("invalid test config: {error}"),
+        }
+    }
+
+    #[test]
+    fn font_size_config_uses_the_review_key_and_shared_default() {
+        let configured = parse_review("[review]\nfont-size = 18");
+        assert_eq!(configured.font_size, Some(18));
+        assert_eq!(
+            configured.font_size.map(FontSize::new).unwrap_or_default(),
+            FontSize::new(18)
+        );
+
+        let missing = parse_review("[review]\ndefault_sort = \"guided\"");
+        assert_eq!(
+            missing.font_size.map(FontSize::new).unwrap_or_default(),
+            FontSize::default()
+        );
+    }
+
+    #[test]
+    fn font_size_config_is_clamped_and_invalid_values_are_rejected() {
+        for (configured, expected) in [
+            (-4, MIN_FONT_SIZE),
+            (0, MIN_FONT_SIZE),
+            (99, MAX_FONT_SIZE),
+        ] {
+            let content = format!("[review]\nfont-size = {configured}");
+            let review = parse_review(&content);
+            assert_eq!(
+                review.font_size.map(FontSize::new).unwrap_or_default(),
+                FontSize::new(expected)
+            );
+        }
+        assert!(
+            parse_layer(
+                Path::new("test-config.toml"),
+                "[review]\nfont-size = \"large\""
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn runtime_font_size_preserves_other_settings_and_restores_its_snapshot() {
+        let original = Settings {
+            editor: DEFAULT_EDITOR.to_string(),
+            default_sort: SortMode::Guided,
+            font_size: FontSize::default(),
+        };
+        let changed = with_font_size(&original, FontSize::new(18));
+        assert_eq!(changed.font_size, FontSize::new(18));
+        assert_eq!(changed.editor, original.editor);
+        assert!(matches!(changed.default_sort, SortMode::Guided));
+        assert_eq!(original.font_size, FontSize::default());
+
+        let restored = with_font_size(&changed, original.font_size);
+        assert_eq!(restored.font_size, original.font_size);
+        assert_eq!(restored.editor, original.editor);
+        assert!(matches!(restored.default_sort, SortMode::Guided));
+    }
 }
