@@ -204,10 +204,10 @@ impl ReviewView {
             - window_chrome::window_controls_width(window, cx)
             - stock_padding)
             .max(0.);
-        let (start_left, hidden_start_inset) = if cfg!(target_os = "linux") {
-            (theme::GAP, 0.)
+        let start_left = if cfg!(target_os = "linux") {
+            theme::GAP
         } else {
-            (theme::TRAFFIC_LIGHTS_WIDTH, theme::TRAFFIC_LIGHTS_WIDTH)
+            theme::TRAFFIC_LIGHTS_WIDTH
         };
         let start_min_width = start_left + TREE_TOGGLE_WIDTH;
         let start_full_width = if self.tree_visible {
@@ -241,7 +241,7 @@ impl ReviewView {
             start_full_width,
             start_min_width,
             start_sort_min_width: start_left + theme::GAP + TREE_TOGGLE_WIDTH + SORT_BUTTON_RESERVE,
-            hidden_start_inset,
+            hidden_start_inset: if client_decorated { 0. } else { start_left },
             settings_width: pill_width("Settings", MODE_FONT_SIZE, FontWeight::NORMAL, window),
             overflow_width: pill_width("⋯", MODE_FONT_SIZE, FontWeight::NORMAL, window),
             icon_width: APP_ICON_WIDTH,
@@ -451,7 +451,7 @@ fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStr
     plan
 }
 
-fn title_strip_height(window: &Window) -> Pixels {
+pub(super) fn title_strip_height(window: &Window) -> Pixels {
     if window_chrome::is_client_decorated(window) {
         window_chrome::CUSTOM_TITLE_BAR_HEIGHT
     } else if cfg!(target_os = "linux") {

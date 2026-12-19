@@ -5,21 +5,20 @@ use gpui::{
     App, Context, Div, Entity, Focusable, HighlightStyle, IntoElement, KeyBinding, ParentElement,
     ScrollHandle, Styled, StyledText, Subscription, Window, actions, div, prelude::*, px, rgb,
 };
+use gpui_component::Icon;
 use gpui_component::input::{Escape, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::{Icon, TITLE_BAR_HEIGHT};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 use crate::diff::FileDiff;
 use crate::file_icons::get_file_icon;
+use crate::review::title_strip::title_strip_height;
 use crate::review::{ReviewView, render_input};
 use crate::theme::{self, Palette};
-use crate::window_chrome;
 
 actions!(file_finder, [ToggleFileFinder]);
 
 const CARD_WIDTH: f32 = 560.;
-const CARD_TOP: f32 = theme::TITLEBAR_HEIGHT + 4.;
 const LIST_MAX_HEIGHT: f32 = 360.;
 
 pub fn bind_file_finder_keys(cx: &mut App) {
@@ -139,13 +138,7 @@ impl ReviewView {
         if !self.file_finder.visible {
             return None;
         }
-        let card_top = if window_chrome::is_client_decorated(window) {
-            f32::from(window_chrome::CUSTOM_TITLE_BAR_HEIGHT) + 4.
-        } else if cfg!(target_os = "linux") {
-            f32::from(TITLE_BAR_HEIGHT) + 4.
-        } else {
-            CARD_TOP
-        };
+        let card_top = title_strip_height(window) + px(4.);
         let no_matches = self.file_finder.matches.is_empty();
         let rows: Vec<_> = self
             .file_finder
@@ -202,7 +195,7 @@ impl ReviewView {
                 .flex()
                 .flex_col()
                 .items_center()
-                .pt(px(card_top))
+                .pt(card_top)
                 .on_click(cx.listener(|view, _, window, cx| view.close_file_finder(window, cx)))
                 .child(
                     div()
