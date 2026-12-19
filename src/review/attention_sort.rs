@@ -1,15 +1,20 @@
 use std::cmp::Ordering;
 
-use cpui::Ui;
+use cpui::{Font, Response, Ui};
 
 use crate::attention::AttentionScores;
+use crate::file_icons::{SORT_ICON, get_own_bitmap};
 use crate::review::ReviewView;
+use crate::review::path_label::{Ellipsis, show_path_label};
 use crate::settings::{SortMode, get_settings};
+use crate::theme::{self, rgb};
 use crate::tree::{TreeEntry, TreeRow};
 
 pub(super) type Choice = (&'static str, bool, bool);
 
-pub(super) type PickChoice = fn(&mut ReviewView, usize);
+const SORT_ICON_SIZE: f32 = 14.;
+const FOLDER_TEXT_SIZE: f32 = 12.;
+const LABEL_GAP: f32 = 6.;
 
 pub(super) const SORT_MODES: [SortMode; 3] =
     [SortMode::Default, SortMode::Attention, SortMode::Guided];
@@ -151,17 +156,74 @@ pub(super) fn pick_sort_choice(view: &mut ReviewView, choice: usize) {
 }
 
 pub(super) fn show_sort_button(view: &mut ReviewView, ui: &mut Ui<'_>) {
-    if ui.button("Sort").ghost().small().clicked() {
-        view.toggle_attention_sort();
+    let palette = theme::get_palette(ui);
+    let icon = get_own_bitmap(ui, SORT_ICON, SORT_ICON_SIZE, palette.text_muted);
+    let button = ui
+        .button("Sort files")
+        .ghost()
+        .small()
+        .when_some(icon.as_ref(), |button, icon| button.icon(icon).icon_only())
+        .tooltip("Sort files")
+        .response();
+    if let Some(choice) = show_choice_menu(ui, &button, view.list_sort_choices()) {
+        pick_sort_choice(view, choice);
     }
 }
 
+pub(super) fn show_choice_menu<const N: usize>(
+    ui: &mut Ui<'_>,
+    trigger: &Response,
+    choices: [Choice; N],
+) -> Option<usize> {
+    ui.dropdown_menu(trigger)
+        .children(|ui| {
+            choices.into_iter().enumerate().fold(
+                None,
+                |picked, (index, (label, checked, enabled))| {
+                    let clicked = ui
+                        .menu_item(label)
+                        .checked(checked)
+                        .disabled(!enabled)
+                        .clicked();
+                    clicked.then_some(index).or(picked)
+                },
+            )
+        })
+        .flatten()
+}
+
 pub(super) fn show_file_label(view: &mut ReviewView, ui: &mut Ui<'_>, name: &str, file: usize) {
-    ui.text(name).truncate();
-    if view.is_attention_sorted() {
-        ui.text(get_folder_path(&view.review.files[file].path))
-            .truncate();
+    let name_font = Font::ui(theme::BODY_SIZE);
+    if !view.is_attention_sorted() {
+        show_path_label(ui, name, Ellipsis::End, name_font, None);
+        return;
     }
+    let palette = theme::get_palette(ui);
+    let folder = get_folder_path(&view.review.files[file].path);
+    ui.row()
+        .w_fill()
+        .overflow_hidden()
+        .gap(LABEL_GAP)
+        .children(|ui| {
+            let measured = Font::ui(ui.theme().text_size(theme::BODY_SIZE));
+            let name_width = ui.font_system().measure(measured, name).ceil();
+            let available = ui.available_width();
+            ui.row()
+                .w(name_width.min(available))
+                .children(|ui| show_path_label(ui, name, Ellipsis::End, name_font, None));
+            ui.row()
+                .w_fill()
+                .text_color(rgb(palette.text_muted))
+                .children(|ui| {
+                    show_path_label(
+                        ui,
+                        &folder,
+                        Ellipsis::Start,
+                        Font::ui(FOLDER_TEXT_SIZE),
+                        None,
+                    )
+                });
+        });
 }
 
 fn get_file_name(path: &str) -> &str {
