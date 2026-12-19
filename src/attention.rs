@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use gpui::{
-    Context, Corner, Div, FontWeight, IntoElement, SharedString, Stateful, anchored, deferred, div,
+    Anchor, Context, Div, FontWeight, IntoElement, SharedString, Stateful, anchored, deferred, div,
     pattern_slash, point, prelude::*, px, rgb, rgba,
 };
 use serde::Deserialize;
@@ -261,11 +261,7 @@ pub fn render_flag_band(palette: &Palette) -> Div {
         .top_0()
         .h_full()
         .w(px(FLAG_BAND_WIDTH))
-        .bg(pattern_slash(
-            rgb(palette.flag).into(),
-            FLAG_STRIPE,
-            FLAG_STRIPE,
-        ))
+        .bg(pattern_slash(rgb(palette.flag), FLAG_STRIPE, FLAG_STRIPE))
 }
 
 pub fn render_flag_reason(
@@ -301,7 +297,7 @@ fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoEl
     let filled = scored.level.count_filled_segments();
     deferred(
         anchored()
-            .anchor(Corner::TopLeft)
+            .anchor(Anchor::TopLeft)
             .offset(point(px(ATTENTION_BAR_WIDTH + 8.), px(0.)))
             .snap_to_window_with_margin(px(8.))
             .child(

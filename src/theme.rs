@@ -1,5 +1,5 @@
-use gpui::{App, Global, WindowAppearance, rgb, rgba};
-use gpui_component::Theme;
+use gpui::{App, Global, WindowAppearance, px, rgb, rgba};
+use gpui_component::{Theme, ThemeColor, ThemeMode};
 
 use crate::highlight::Token;
 use crate::load::Mode;
@@ -193,22 +193,56 @@ pub fn apply_appearance(appearance: WindowAppearance, cx: &mut App) {
         WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
     };
     cx.set_global(ActivePalette(palette));
+    // Theme::change reloads the stock colors, so the palette is applied after it.
+    Theme::change(ThemeMode::from(appearance), None, cx);
     apply_component_theme(palette, cx);
 }
 
 fn apply_component_theme(palette: &Palette, cx: &mut App) {
-    let theme = Theme::global_mut(cx);
-    theme.shadow = false;
-    theme.background = rgb(palette.inset).into();
-    theme.input = rgb(palette.border).into();
-    theme.ring = rgb(palette.accent).into();
-    theme.primary = rgb(palette.accent).into();
-    theme.switch = rgb(palette.button_divider).into();
-    theme.switch_thumb = rgb(0xffffff).into();
-    theme.foreground = rgb(palette.text).into();
-    theme.muted_foreground = rgb(palette.text_muted).into();
-    theme.caret = rgb(palette.accent).into();
-    theme.selection = rgba(palette.accent_subtle).into();
+    let mode = Theme::global(cx).mode;
+    Theme::update(cx, |theme| {
+        theme.colors = component_theme_colors(palette, mode);
+        theme.shadow = false;
+        theme.window_radius = px(10.);
+    });
+}
+
+fn component_theme_colors(palette: &Palette, mode: ThemeMode) -> ThemeColor {
+    let mut colors = match mode {
+        ThemeMode::Dark => *ThemeColor::dark(),
+        ThemeMode::Light => *ThemeColor::light(),
+    };
+    colors.background = rgb(palette.inset).into();
+    colors.foreground = rgb(palette.text).into();
+    colors.border = rgb(palette.border).into();
+    colors.input = rgb(palette.border).into();
+    colors.ring = rgb(palette.accent).into();
+    colors.accent = rgb(palette.hover).into();
+    colors.accent_foreground = rgb(palette.text).into();
+    colors.primary = rgb(palette.accent).into();
+    colors.muted = rgb(palette.surface).into();
+    colors.muted_foreground = rgb(palette.text_muted).into();
+    colors.secondary = rgb(palette.surface).into();
+    colors.secondary_foreground = rgb(palette.text).into();
+    colors.secondary_hover = rgb(palette.button_hover).into();
+    colors.secondary_active = rgb(palette.pill_selected).into();
+    colors.danger = rgb(palette.removed_text).into();
+    colors.danger_hover = rgb(palette.removed_text).into();
+    colors.danger_active = rgb(palette.removed_text).into();
+    colors.danger_foreground = rgb(0xffffff).into();
+    colors.button = rgb(palette.button).into();
+    colors.button_hover = rgb(palette.button_hover).into();
+    colors.button_active = rgb(palette.pill_selected).into();
+    colors.button_foreground = rgb(palette.button_text).into();
+    colors.title_bar = rgb(palette.window).into();
+    colors.title_bar_border = rgb(palette.border_muted).into();
+    colors.window_border = rgb(palette.border_muted).into();
+    colors.overlay = rgba(0x00000066).into();
+    colors.switch = rgb(palette.button_divider).into();
+    colors.switch_thumb = rgb(0xffffff).into();
+    colors.caret = rgb(palette.accent).into();
+    colors.selection = rgba(palette.accent_subtle).into();
+    colors
 }
 
 pub fn get_palette(cx: &App) -> &'static Palette {

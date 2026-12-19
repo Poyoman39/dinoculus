@@ -1,7 +1,6 @@
 use std::ops::Range;
 
 use gpui::{App, Context, Div, KeyBinding, Window, actions, prelude::*};
-use gpui_component::input::Enter;
 
 use crate::diff::LineRef;
 use crate::review::{ReviewView, Row, get_line_anchor};
@@ -51,11 +50,6 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("cmd-,", OpenSettings, Some(BINDING_CONTEXT)),
         KeyBinding::new("escape", CloseSettings, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-g", SuggestChange, Some("CommentEditor > Input")),
-        KeyBinding::new(
-            "shift-enter",
-            Enter { secondary: false },
-            Some("CommentInput > Input"),
-        ),
     ]);
 }
 

@@ -9,10 +9,13 @@ use std::time::{Duration, Instant};
 use gpui::{
     Context, DispatchPhase, Div, Entity, FocusHandle, HitboxBehavior, IntoElement, ListAlignment,
     ListOffset, ListState, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement, Pixels, Point, Render, ScrollHandle, ScrollWheelEvent, SharedString, Styled,
+    ParentElement, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, Styled,
     Subscription, Task, TouchPhase, Window, canvas, div, list, prelude::*, px, rgb,
 };
-use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState};
+use gpui_component::Sizable;
+use gpui_component::input::{
+    Enter, Escape, Input, InputEvent, InputState, Textarea, TextareaState,
+};
 
 use crate::attention::AttentionScores;
 use crate::diff::{DiffLine, FileDiff, Hunk, LineRef, find_gap, get_line_position};
@@ -42,6 +45,7 @@ use crate::settings::get_settings;
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
+use crate::window_chrome;
 
 mod attention_sort;
 mod collapse_slide;
@@ -156,7 +160,7 @@ struct CommentWheel {
 }
 
 impl CommentWheel {
-    fn track(&mut self, event: &ScrollWheelEvent, cx: &mut Context<ReviewView>) {
+    fn track(&mut self, event: &ScrollEvent, cx: &mut Context<ReviewView>) {
         let now = Instant::now();
         if matches!(event.touch_phase, TouchPhase::Started)
             || self
@@ -173,7 +177,7 @@ impl CommentWheel {
         }
     }
 
-    fn chain(&mut self, event: &ScrollWheelEvent, cx: &mut Context<ReviewView>) {
+    fn chain(&mut self, event: &ScrollEvent, cx: &mut Context<ReviewView>) {
         if self.deciding && is_moving(event) {
             self.chained = true;
             self.arm_release(cx);
@@ -193,7 +197,7 @@ impl CommentWheel {
     }
 }
 
-fn is_moving(event: &ScrollWheelEvent) -> bool {
+fn is_moving(event: &ScrollEvent) -> bool {
     event.delta.pixel_delta(px(1.)) != Point::default()
 }
 
@@ -209,7 +213,7 @@ pub struct ReviewView {
     text_selection: Option<TextSelection>,
     command_held: bool,
     hovered_word: Option<(LineRef, Range<usize>)>,
-    pub submit_modal: Option<Entity<InputState>>,
+    pub submit_modal: Option<Entity<TextareaState>>,
     settings_modal: Option<SettingsModal>,
     flash: Option<LineRef>,
     flash_count: usize,
@@ -316,9 +320,10 @@ impl ReviewView {
             cx.notify();
         });
         let focus_handle = cx.focus_handle();
-        window.focus(&focus_handle);
-        let focus_lost =
-            cx.on_focus_lost(window, |view, window, _| window.focus(&view.focus_handle));
+        window.focus(&focus_handle, cx);
+        let focus_lost = cx.on_focus_lost(window, |view, window, cx| {
+            window.focus(&view.focus_handle, cx)
+        });
         let trace = FrameTrace::from_env();
         if let Some(trace) = &trace {
             install_trace(trace.clone(), cx);
@@ -977,7 +982,7 @@ pub fn slice_lines(files: &[FileDiff], start: LineRef, anchor: LineRef) -> &[Dif
 impl ReviewView {
     pub fn render_comment_input(
         &self,
-        input: &Entity<InputState>,
+        input: &Entity<TextareaState>,
         save: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cancel: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
@@ -987,9 +992,9 @@ impl ReviewView {
             .key_context("CommentInput")
             .relative()
             .when(!self.comment_wheel.chained, |wrapper| wrapper.occlude())
-            .on_scroll_wheel(cx.listener(|view, event: &ScrollWheelEvent, _, cx| {
-                view.comment_wheel.chain(event, cx)
-            }))
+            .on_scroll(
+                cx.listener(|view, event: &ScrollEvent, _, cx| view.comment_wheel.chain(event, cx)),
+            )
             .capture_action(cx.listener(move |view, action: &Enter, window, cx| {
                 if action.secondary {
                     cx.stop_propagation();
@@ -997,12 +1002,19 @@ impl ReviewView {
                 }
             }))
             .on_action(cx.listener(move |view, _: &Escape, window, cx| cancel(view, window, cx)))
-            .child(render_input(input))
+            .child(
+                Textarea::new(input)
+                    .small()
+                    .h_auto()
+                    .py_1()
+                    .text_size(px(13.))
+                    .line_height(px(20.)),
+            )
             .child(
                 canvas(
                     |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                     move |_, hitbox, window, _| {
-                        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                        window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                             if phase == DispatchPhase::Capture
                                 && hitbox.should_handle_scroll(window)
                             {
@@ -1022,9 +1034,9 @@ pub fn create_comment_input(
     content: &str,
     window: &mut Window,
     cx: &mut Context<ReviewView>,
-) -> Entity<InputState> {
+) -> Entity<TextareaState> {
     let input = cx.new(|cx| {
-        let mut input = InputState::new(window, cx)
+        let mut input = TextareaState::new(window, cx)
             .auto_grow(1, COMMENT_MAX_ROWS)
             .placeholder(placeholder);
         input.insert(content.to_string(), window, cx);
@@ -1074,6 +1086,7 @@ impl Render for ReviewView {
         }
         self.highlight_visible_files(window, cx);
         let palette = theme::get_palette(cx);
+        let radii = window_chrome::update_window(window, cx);
         let diff = if self.rows.is_empty() {
             div()
                 .size_full()
@@ -1107,7 +1120,7 @@ impl Render for ReviewView {
         let cursor_marks = render_scrollbar_marks(self.build_cursor_marks(palette), viewport);
         let comment_marks = render_scrollbar_marks(self.build_comment_marks(palette), viewport);
         let modals_closed = self.submit_modal.is_none() && self.settings_modal.is_none();
-        div()
+        window_chrome::apply_radii(div(), radii)
             .relative()
             .size_full()
             .flex()
@@ -1232,8 +1245,8 @@ impl Render for ReviewView {
             )
             .children(self.trace.clone().map(render_trace_probe))
             .children(self.render_overflow_menu(palette, window, cx))
-            .children(self.render_submit_modal(palette, cx))
-            .children(self.render_file_finder(palette, cx))
-            .children(self.render_settings_modal(palette, cx))
+            .children(self.render_submit_modal(palette, radii, cx))
+            .children(self.render_file_finder(window, palette, cx))
+            .children(self.render_settings_modal(palette, radii, cx))
     }
 }

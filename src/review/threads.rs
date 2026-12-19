@@ -1,22 +1,22 @@
 use std::collections::HashMap;
 
 use gpui::{Entity, Focusable, Window, prelude::*};
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::{InputEvent, TextareaState};
 
 use crate::diff::{FileDiff, LineRef, Side, find_file_index, find_line};
 use crate::load::Thread;
 use crate::review::comments::{SUGGESTION_FENCE, get_original_text};
 use crate::review::{ReviewView, create_comment_input};
 
-pub(super) type ReplyInputs = HashMap<String, (Entity<InputState>, Entity<InputState>)>;
+pub(super) type ReplyInputs = HashMap<String, (Entity<TextareaState>, Entity<TextareaState>)>;
 
 pub struct PlacedThread {
     pub thread: Thread,
     pub(super) file: Option<usize>,
     pub(super) anchor: Option<LineRef>,
     original: Option<String>,
-    pub reply: Entity<InputState>,
-    pub inline_reply: Entity<InputState>,
+    pub reply: Entity<TextareaState>,
+    pub inline_reply: Entity<TextareaState>,
 }
 
 impl PlacedThread {
@@ -26,7 +26,7 @@ impl PlacedThread {
             .flatten()
     }
 
-    pub(super) fn get_reply(&self, inline: bool) -> &Entity<InputState> {
+    pub(super) fn get_reply(&self, inline: bool) -> &Entity<TextareaState> {
         if inline {
             &self.inline_reply
         } else {
@@ -49,7 +49,7 @@ impl ReviewView {
         let id = placed.thread.id.clone();
         let body = self.replies.remove(&id).unwrap_or_default();
         let input = create_reply_input(&body, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx));
+        window.focus(&input.read(cx).focus_handle(cx), cx);
         self.replace_reply_input(&id, inline, &input);
         self.save_drafts(cx);
         cx.notify();
@@ -113,7 +113,7 @@ pub(super) fn create_reply_input(
     content: &str,
     window: &mut Window,
     cx: &mut Context<ReviewView>,
-) -> Entity<InputState> {
+) -> Entity<TextareaState> {
     let input = create_comment_input("Reply", content, window, cx);
     cx.subscribe(&input, |_, _, event, cx| {
         if matches!(event, InputEvent::Change) {

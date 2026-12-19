@@ -1,4 +1,4 @@
-FROM rust:1.99.1-bookworm
+FROM rust:1.100.0-bookworm
 RUN apt-get update \
   && apt-get install -y --no-install-recommends libfontconfig-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev \
   && rm -rf /var/lib/apt/lists/*

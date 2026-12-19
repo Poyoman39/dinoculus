@@ -1,6 +1,6 @@
 use gpui::{
-    AnyView, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
-    IntoElement, LayoutId, Pixels, ShapedLine, SharedString, TextRun, Window, size,
+    AnyView, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, LayoutId,
+    Pixels, ShapedLine, SharedString, TextAlign, TextRun, Window, size,
 };
 use gpui_component::tooltip::Tooltip;
 
@@ -136,14 +136,6 @@ fn shape_text(
         .shape_line(text, layout.font_size, &runs, None)
 }
 
-impl IntoElement for PathLabel {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for PathLabel {
     type RequestLayoutState = PathLabelLayout;
     type PrepaintState = ShapedLine;
@@ -226,7 +218,14 @@ impl Element for PathLabel {
         window: &mut Window,
         cx: &mut App,
     ) {
-        line.paint(bounds.origin, layout.line_height, window, cx)
-            .ok();
+        line.paint(
+            bounds.origin,
+            layout.line_height,
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        )
+        .ok();
     }
 }
