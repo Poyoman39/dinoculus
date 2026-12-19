@@ -7,8 +7,9 @@ pub fn show_title_bar(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
     ui.row()
         .w_fill()
         .h(theme::TITLEBAR_HEIGHT)
-        .pl(insets.left)
-        .pr(insets.right)
+        .gap(theme::GAP)
+        .pl(insets.left.max(theme::GAP))
+        .pr(insets.right.max(theme::GAP))
         .drag_window()
         .children(content);
 }

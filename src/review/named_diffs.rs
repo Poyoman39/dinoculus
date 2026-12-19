@@ -4,6 +4,7 @@ use std::sync::Arc;
 use cpui::Ui;
 
 use crate::attention::{AttentionScores, build_attention_scores};
+use crate::button;
 use crate::diff::{FileDiff, LineRef};
 use crate::drafts::{
     Drafts, drop_changed_viewed, find_viewed_files, locate_comment, remap_comments,
@@ -183,7 +184,14 @@ impl ReviewView {
 }
 
 pub(super) fn show_diff_switch(view: &mut ReviewView, ui: &mut Ui<'_>) {
-    ui.text(view.get_active_name().unwrap_or_default());
+    let labels: Vec<&str> = view
+        .diff_names
+        .iter()
+        .map(|name| name.as_deref().unwrap_or_default())
+        .collect();
+    if let Some(index) = button::show_segmented(ui, &labels, view.active_diff) {
+        view.switch_diff(index);
+    }
 }
 
 pub(super) fn build_parked_diffs(

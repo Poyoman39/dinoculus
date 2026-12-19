@@ -1,14 +1,21 @@
 use std::iter::once;
 use std::sync::LazyLock;
 
-use cpui::{Bitmap, Ui};
+use cpui::{Align, Bitmap, Container, CursorIcon, Font, FontSystem, FontWeight, Response, Ui};
 
-use crate::review::ReviewView;
+use crate::review::{ReviewView, attention_sort, named_diffs, tree_card};
 use crate::theme;
 
+const APP_NAME: &str = "dinoculus";
+const SETTINGS_LABEL: &str = "Settings";
+const OVERFLOW_LABEL: &str = "⋯";
 const MODE_BRANCH_SEPARATOR: &str = " · ";
 const TITLE_FONT_SIZE: f32 = 12.;
 const MODE_FONT_SIZE: f32 = 11.;
+const APP_NAME_FONT: Font = Font::ui(TITLE_FONT_SIZE).weight(FontWeight::SEMIBOLD);
+const MODE_FONT: Font = Font::ui(MODE_FONT_SIZE).weight(FontWeight::SEMIBOLD);
+const PILL_FONT: Font = Font::ui(MODE_FONT_SIZE);
+const SEGMENT_FONT: Font = Font::ui(TITLE_FONT_SIZE).weight(FontWeight::MEDIUM);
 const OUTER_GAP: f32 = 8.;
 const INNER_GAP: f32 = 8.;
 const OUTER_RIGHT_PADDING: f32 = theme::GAP + 6.;
@@ -19,8 +26,8 @@ const PILL_PADDING_AND_BORDER: f32 = 18.;
 const TREE_TOGGLE_WIDTH: f32 = 28.;
 const SORT_BUTTON_RESERVE: f32 = 32.;
 const APP_ICON_WIDTH: f32 = 14.;
-const STOCK_TITLE_BAR_LEFT_PADDING: f32 = 12.;
-const FULLSCREEN_TITLE_BAR_INSET: f32 = 12.;
+const PILL_PADDING_X: f32 = 8.;
+const PILL_PADDING_Y: f32 = 2.;
 const SEGMENT_HORIZONTAL_PADDING: f32 = 24.;
 const SEGMENTED_PADDING: f32 = 4.;
 const SEGMENT_SEPARATOR_WIDTH: f32 = 5.;
@@ -31,44 +38,226 @@ static APP_ICON: LazyLock<Option<Bitmap>> =
 
 #[derive(Default)]
 pub(super) struct ChromeUi {
+    overflow_pill: Option<Response>,
     overflow_menu_open: bool,
-}
-
-impl ReviewView {
-    fn toggle_overflow_menu(&mut self) {
-        self.chrome_ui.overflow_menu_open = !self.chrome_ui.overflow_menu_open;
-    }
-
-    fn close_overflow_menu(&mut self) {
-        self.chrome_ui.overflow_menu_open = false;
-    }
+    diff_switch_width: Option<f32>,
 }
 
 pub(super) fn show(view: &mut ReviewView, ui: &mut Ui<'_>) {
-    ui.row()
+    let palette = theme::get_palette(ui);
+    let inset = ui.title_bar_insets().left;
+    let start_left = if inset > 0. { inset } else { theme::GAP };
+    let plan = plan_title_strip(
+        &measure_title_strip(view, ui, start_left),
+        view.tree_visible,
+    );
+    let mode_label = truncate_mode_label_to_width(
+        &view.review.mode.label,
+        plan.mode_text_width(),
+        |text| measure_text(ui.font_system(), MODE_FONT, text),
+    );
+    view.chrome_ui.overflow_pill = ui
+        .row()
         .w_fill()
         .h(get_title_strip_height())
+        .gap(OUTER_GAP)
+        .pl(plan.leading_inset)
+        .pr(OUTER_RIGHT_PADDING)
+        .text_size(TITLE_FONT_SIZE)
+        .text_color(theme::rgb(palette.text_muted))
         .drag_window()
         .children(|ui| {
-            ui.text(view.review.title.as_str()).truncate();
+            if plan.start_visible {
+                show_strip_start(view, ui, &plan, start_left);
+            }
+            ui.row()
+                .w_fill()
+                .h_fill()
+                .gap(INNER_GAP)
+                .overflow_hidden()
+                .children(|ui| show_strip_middle(view, ui, &plan, &mode_label));
+            let overflow_pill = plan
+                .switch_collapsed
+                .then(|| show_pill_button(ui, OVERFLOW_LABEL, view.chrome_ui.overflow_menu_open));
+            if show_pill_button(ui, SETTINGS_LABEL, false).clicked() {
+                view.open_settings_modal();
+            }
+            overflow_pill
         });
 }
 
-pub(super) fn show_overflow_menu(view: &mut ReviewView, ui: &mut Ui<'_>) {
-    if view.chrome_ui.overflow_menu_open {
-        ui.text("⋯");
+fn show_strip_start(
+    view: &mut ReviewView,
+    ui: &mut Ui<'_>,
+    plan: &TitleStripPlan,
+    start_left: f32,
+) {
+    ui.row()
+        .w(plan.start_width)
+        .h_fill()
+        .pl(start_left)
+        .when(plan.show_sort, |start| start.pr(theme::GAP).justify_between())
+        .children(|ui| {
+            tree_card::show_tree_toggle(view, ui);
+            if plan.show_sort {
+                attention_sort::show_sort_button(view, ui);
+            }
+        });
+}
+
+fn show_strip_middle(
+    view: &mut ReviewView,
+    ui: &mut Ui<'_>,
+    plan: &TitleStripPlan,
+    mode_label: &str,
+) {
+    let palette = theme::get_palette(ui);
+    if plan.show_icon
+        && let Some(icon) = APP_ICON.as_ref()
+    {
+        ui.image(icon).size(APP_ICON_WIDTH, APP_ICON_WIDTH);
+    }
+    if plan.show_app_name {
+        ui.text(APP_NAME)
+            .font_semibold()
+            .text_color(theme::rgb(palette.text));
+    }
+    if plan.show_mode {
+        show_mode_pill(view, ui, plan.mode_width, mode_label);
+    }
+    ui.row().max_w(plan.title_width).children(|ui| {
+        ui.text(view.review.title.as_str())
+            .truncate()
+            .text_color(theme::rgb(palette.text));
+    });
+    if view.diff_names.len() > 1 && !plan.switch_collapsed {
+        show_measured_diff_switch(view, ui);
     }
 }
 
-pub(super) fn show_pill(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) -> cpui::Response {
-    let (_, response) = ui
+fn show_mode_pill(view: &ReviewView, ui: &mut Ui<'_>, width: f32, label: &str) {
+    let colors = view.review.mode.get_mode_colors(theme::get_palette(ui));
+    let (_, pill) = ui
         .row()
-        .px(8)
-        .py(2)
+        .max_w(width)
+        .overflow_hidden()
+        .px(PILL_PADDING_X)
+        .py(PILL_PADDING_Y)
         .rounded_full()
-        .bordered()
-        .children_with_response(content);
+        .bg(theme::rgba(colors.tint))
+        .text_color(theme::rgb(colors.accent))
+        .font_semibold()
+        .text_size(MODE_FONT_SIZE)
+        .children_with_response(|ui| {
+            ui.text(label).truncate();
+        });
+    ui.tooltip_with(&pill, &view.review.mode.label);
+}
+
+fn show_measured_diff_switch(view: &mut ReviewView, ui: &mut Ui<'_>) {
+    let (_, switch) = ui
+        .row()
+        .children_with_response(|ui| named_diffs::show_diff_switch(view, ui));
+    let width = switch.rect().w;
+    if width > 0. {
+        view.chrome_ui.diff_switch_width = Some(width);
+    }
+}
+
+pub(super) fn show_overflow_menu(view: &mut ReviewView, ui: &mut Ui<'_>) {
+    let Some(pill) = view.chrome_ui.overflow_pill else {
+        view.chrome_ui.overflow_menu_open = false;
+        return;
+    };
+    let width = (ui.window_size().0 - 2. * OUTER_RIGHT_PADDING).clamp(0., OVERFLOW_MENU_MAX_WIDTH);
+    view.chrome_ui.overflow_menu_open = ui
+        .popover(&pill)
+        .align(Align::End)
+        .w(width)
+        .children(|ui| {
+            ui.scroll()
+                .flex_row()
+                .w_fill()
+                .children(|ui| show_measured_diff_switch(view, ui));
+        })
+        .is_some();
+}
+
+pub(super) fn show_pill(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) -> Response {
+    let (_, response) = build_pill(ui).children_with_response(content);
     response
+}
+
+fn show_pill_button(ui: &mut Ui<'_>, label: &str, active: bool) -> Response {
+    let accent = theme::rgb(theme::get_palette(ui).accent);
+    let (_, response) = build_pill(ui)
+        .when(active, |pill| pill.border(1, accent))
+        .hover(|style| style.border(1, accent))
+        .children_with_response(|ui| {
+            ui.text(label);
+        });
+    if response.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
+    }
+    response
+}
+
+fn build_pill<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
+    let palette = theme::get_palette(ui);
+    ui.row()
+        .px(PILL_PADDING_X)
+        .py(PILL_PADDING_Y)
+        .rounded_full()
+        .bg(theme::rgb(palette.surface))
+        .border(1, theme::rgb(palette.border))
+        .text_color(theme::rgb(palette.text))
+        .text_size(MODE_FONT_SIZE)
+}
+
+fn measure_title_strip(view: &ReviewView, ui: &Ui<'_>, start_left: f32) -> TitleStripMetrics {
+    let fonts = ui.font_system();
+    let start_min_width = start_left + TREE_TOGGLE_WIDTH;
+    let diff_count = view.diff_names.len();
+    TitleStripMetrics {
+        strip_width: ui.window_size().0,
+        diff_count,
+        diff_switch_width: if diff_count > 1 {
+            view.chrome_ui
+                .diff_switch_width
+                .unwrap_or_else(|| estimate_diff_switch_width(&view.diff_names, fonts))
+        } else {
+            0.
+        },
+        start_full_width: if view.tree_visible {
+            theme::GAP + view.tree_width
+        } else {
+            start_min_width
+        },
+        start_min_width,
+        start_sort_min_width: start_left + theme::GAP + TREE_TOGGLE_WIDTH + SORT_BUTTON_RESERVE,
+        hidden_start_inset: start_left,
+        settings_width: measure_text(fonts, PILL_FONT, SETTINGS_LABEL) + PILL_PADDING_AND_BORDER,
+        overflow_width: measure_text(fonts, PILL_FONT, OVERFLOW_LABEL) + PILL_PADDING_AND_BORDER,
+        icon_width: APP_ICON_WIDTH,
+        app_name_width: measure_text(fonts, APP_NAME_FONT, APP_NAME),
+        mode_full_width: measure_text(fonts, MODE_FONT, &view.review.mode.label)
+            + MODE_PILL_PADDING,
+    }
+}
+
+fn estimate_diff_switch_width(names: &[Option<String>], fonts: &FontSystem) -> f32 {
+    let segments = names
+        .iter()
+        .map(|name| {
+            measure_text(fonts, SEGMENT_FONT, name.as_deref().unwrap_or_default())
+                + SEGMENT_HORIZONTAL_PADDING
+        })
+        .sum::<f32>();
+    SEGMENTED_PADDING + segments + names.len().saturating_sub(1) as f32 * SEGMENT_SEPARATOR_WIDTH
+}
+
+fn measure_text(fonts: &FontSystem, font: Font, text: &str) -> f32 {
+    fonts.measure(font, text).ceil()
 }
 
 pub(super) fn get_title_strip_height() -> f32 {
