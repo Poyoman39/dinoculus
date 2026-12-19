@@ -1,10 +1,11 @@
 use std::iter::{self, Peekable};
 use std::ops::Range;
 
-use cpui::Ui;
+use cpui::{Align, RichTextUi, Ui};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd, TextMergeStream};
 
-use crate::diff::expand_offset;
+use crate::diff::{Side, expand_offset, expand_tabs, find_word_changes};
+use crate::theme::{self, Palette};
 
 type Events<'a> = Peekable<TextMergeStream<'a, Parser<'a>>>;
 
@@ -41,12 +42,179 @@ struct ChangeSide {
 }
 
 pub fn show_markdown(ui: &mut Ui<'_>, text: &str, original: Option<&str>) {
-    let blocks = parse_markdown(text);
-    ui.text(format_args!(
-        "{} blocks{}",
-        blocks.len(),
-        original.map_or("", |_| " ±")
-    ));
+    let palette = theme::get_palette(ui);
+    show_blocks(ui, &parse_markdown(text), palette, original);
+}
+
+fn show_blocks(ui: &mut Ui<'_>, blocks: &[Block], palette: &Palette, original: Option<&str>) {
+    ui.column().w_fill().gap(4).children(|ui| {
+        for block in blocks {
+            show_block(ui, block, palette, original);
+        }
+    });
+}
+
+fn show_block(ui: &mut Ui<'_>, block: &Block, palette: &Palette, original: Option<&str>) {
+    match block {
+        Block::Paragraph(spans) => show_paragraph(ui, spans, palette),
+        Block::Code(code) => ui
+            .column()
+            .w_fill()
+            .px(8)
+            .py(4)
+            .rounded(6)
+            .bg(theme::rgb(palette.inset))
+            .mono()
+            .text_size(theme::CODE_SIZE)
+            .children(|ui| {
+                ui.text(code);
+            }),
+        Block::Suggestion(code) => show_suggestion(ui, code, original, palette),
+        Block::List { start, items } => show_list(ui, *start, items, palette, original),
+    }
+}
+
+fn show_paragraph(ui: &mut Ui<'_>, spans: &[Span], palette: &Palette) {
+    ui.rich_text::<()>(|runs| {
+        for span in spans {
+            add_run(runs, span, palette);
+        }
+    })
+    .w_fill();
+}
+
+fn add_run(runs: &mut RichTextUi<'_, '_, ()>, span: &Span, palette: &Palette) {
+    let run = if span.style.code {
+        runs.code(&span.text)
+    } else {
+        runs.text(&span.text)
+    };
+    let run = if span.style.strong {
+        run.font_bold()
+    } else {
+        run
+    };
+    let run = if span.style.emphasis {
+        run.italic()
+    } else {
+        run
+    };
+    if span.style.link {
+        run.text_color(theme::rgb(palette.accent)).underline();
+    }
+}
+
+fn show_list(
+    ui: &mut Ui<'_>,
+    start: Option<u64>,
+    items: &[Vec<Block>],
+    palette: &Palette,
+    original: Option<&str>,
+) {
+    ui.column().w_fill().gap(2).children(|ui| {
+        for (blocks, index) in items.iter().zip(0u64..) {
+            ui.row().w_fill().items_start().gap(6).children(|ui| {
+                match start {
+                    Some(first) => ui.text(format_args!("{}.", first + index)),
+                    None => ui.text("•"),
+                };
+                show_blocks(ui, blocks, palette, original);
+            });
+        }
+    });
+}
+
+fn show_suggestion(ui: &mut Ui<'_>, code: &str, original: Option<&str>, palette: &Palette) {
+    let added = ChangeSide {
+        sign: "+",
+        line: palette.added_line,
+        word: palette.added_word,
+        text: palette.added_text,
+    };
+    let removed = ChangeSide {
+        sign: "−",
+        line: palette.removed_line,
+        word: palette.removed_word,
+        text: palette.removed_text,
+    };
+    ui.column()
+        .w_fill()
+        .px(4)
+        .pb(4)
+        .rounded(6)
+        .border(1, theme::rgb(palette.border))
+        .bg(theme::rgb(palette.inset))
+        .children(|ui| {
+            ui.row().px(4).py(2).children(|ui| {
+                ui.text("Suggested change")
+                    .text_size(11)
+                    .text_color(theme::rgb(palette.text_muted));
+            });
+            if let Some(original) = original {
+                show_change(
+                    ui,
+                    original,
+                    &find_word_changes(original, code, Side::Left),
+                    &removed,
+                );
+            }
+            let changes = original.map_or_else(Vec::new, |original| {
+                find_word_changes(original, code, Side::Right)
+            });
+            show_change(ui, code, &changes, &added);
+        });
+}
+
+fn show_change(ui: &mut Ui<'_>, text: &str, changes: &[Range<usize>], side: &ChangeSide) {
+    let lines = text.split_terminator('\n').scan(0, |start, line| {
+        let range = *start..*start + line.len();
+        *start = range.end + 1;
+        Some((line, range))
+    });
+    ui.column()
+        .w_fill()
+        .mono()
+        .text_size(theme::CODE_SIZE)
+        .children(|ui| {
+            for (line, range) in lines {
+                let expanded = expand_tabs(line);
+                let highlights = clip_changes(changes, range, line);
+                ui.row()
+                    .w_fill()
+                    .items_start()
+                    .pr(8)
+                    .rounded(2)
+                    .bg(theme::rgba(side.line))
+                    .children(|ui| {
+                        ui.text(side.sign)
+                            .w(16)
+                            .text_align(Align::Center)
+                            .text_color(theme::rgb(side.text));
+                        ui.rich_text::<()>(|runs| {
+                            for (segment, changed) in split_highlights(&expanded, &highlights) {
+                                let run = runs.text(segment);
+                                if changed {
+                                    run.bg(theme::rgba(side.word));
+                                }
+                            }
+                        })
+                        .w_fill();
+                    });
+            }
+        });
+}
+
+fn split_highlights<'t>(text: &'t str, highlights: &[Range<usize>]) -> Vec<(&'t str, bool)> {
+    let edges: Vec<usize> = iter::once(0)
+        .chain(highlights.iter().flat_map(|range| [range.start, range.end]))
+        .chain(iter::once(text.len()))
+        .collect();
+    edges
+        .windows(2)
+        .zip([false, true].into_iter().cycle())
+        .filter(|(edge, _)| edge[0] < edge[1])
+        .map(|(edge, changed)| (&text[edge[0]..edge[1]], changed))
+        .collect()
 }
 
 fn parse_markdown(text: &str) -> Vec<Block> {

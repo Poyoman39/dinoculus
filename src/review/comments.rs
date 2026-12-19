@@ -1,7 +1,8 @@
-use cpui::Ui;
+use cpui::{Id, Key, Response, Shortcut, Ui};
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::diff::{DiffLine, FileDiff, LineKind, LineRef, get_raw_text};
+use crate::review::review_keys::ReviewCommand;
 use crate::review::{COMMENT_MAX_ROWS, FocusTarget, ReviewView, Row, slice_lines};
 
 pub(super) const SUGGESTION_FENCE: &str = "```suggestion";
@@ -20,7 +21,9 @@ pub struct CommentEditor {
 }
 
 #[derive(Default)]
-pub(super) struct NotesUi {}
+pub(super) struct NotesUi {
+    focused_input: Option<Id>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CommentInputEvent {
@@ -28,6 +31,12 @@ pub(super) enum CommentInputEvent {
     Changed,
     Saved,
     Cancelled,
+}
+
+pub(super) struct NoteInput {
+    pub event: CommentInputEvent,
+    pub response: Response,
+    pub suggested: bool,
 }
 
 impl ReviewView {
@@ -122,8 +131,20 @@ impl ReviewView {
 
     pub(super) fn close_editor(&mut self) {
         self.editor = None;
+        self.notes_ui.focused_input = None;
+        self.comment_focused = false;
         self.sync_rows();
         self.save_drafts();
+    }
+
+    pub(super) fn track_note_focus(&mut self, input: &Response) {
+        let id = input.id();
+        self.notes_ui.focused_input = match self.notes_ui.focused_input {
+            _ if input.focused() => Some(id),
+            Some(focused) if focused == id => None,
+            focused => focused,
+        };
+        self.comment_focused = self.notes_ui.focused_input.is_some();
     }
 
     pub(super) fn save_editor(&mut self) {
@@ -152,20 +173,49 @@ pub(super) fn show_comment_input(
     placeholder: &str,
     focus: bool,
 ) -> CommentInputEvent {
-    let input = ui
-        .text_input(text)
-        .placeholder(placeholder)
-        .multiline(1)
-        .max_rows(COMMENT_MAX_ROWS)
-        .response();
-    if focus {
-        ui.focus(&input);
-    }
-    if input.changed() {
-        CommentInputEvent::Changed
-    } else {
-        CommentInputEvent::Idle
-    }
+    show_note_input(ui, text, placeholder, focus, false).event
+}
+
+pub(super) fn show_note_input(
+    ui: &mut Ui<'_>,
+    text: &mut String,
+    placeholder: &str,
+    focus: bool,
+    editor: bool,
+) -> NoteInput {
+    ui.column().w_fill().children(|ui| {
+        let was_focused = ui.local("focused", || false);
+        let saved = was_focused && ui.input().command && ui.take_key(Key::Enter);
+        let cancelled = was_focused && ui.take_key(Key::Escape);
+        let suggested = was_focused && editor && ui.shortcut_pressed(Shortcut::command('g'));
+        if editor {
+            ui.set_action_enabled(ReviewCommand::SelectNextMatch, !was_focused);
+        }
+        let response = ui
+            .text_input(text)
+            .placeholder(placeholder)
+            .multiline(1)
+            .max_rows(COMMENT_MAX_ROWS)
+            .response();
+        if focus {
+            ui.focus(&response);
+        }
+        ui.local_mut("focused", || false, |focused| *focused = response.focused());
+        let event = if saved {
+            CommentInputEvent::Saved
+        } else if cancelled {
+            CommentInputEvent::Cancelled
+        } else if response.changed() {
+            CommentInputEvent::Changed
+        } else {
+            CommentInputEvent::Idle
+        };
+        NoteInput {
+            event,
+            response,
+            suggested,
+        }
+    })
 }
 
 pub(super) fn get_original_text(

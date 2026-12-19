@@ -1,6 +1,6 @@
-use cpui::{CursorIcon, Response, Ui};
+use cpui::{Color, CursorIcon, Response, Ui};
 
-use crate::theme;
+use crate::theme::{self, Palette};
 
 #[derive(Clone, Copy)]
 pub enum ButtonSize {
@@ -9,10 +9,36 @@ pub enum ButtonSize {
     Compact,
 }
 
+#[derive(Clone, Copy)]
+pub struct ButtonColors {
+    pub background: Color,
+    pub hover: Color,
+    pub text: Color,
+}
+
+pub fn get_button_colors(palette: &Palette) -> ButtonColors {
+    ButtonColors {
+        background: theme::rgb(palette.button),
+        hover: theme::rgb(palette.button_hover),
+        text: theme::rgb(palette.button_text),
+    }
+}
+
 pub fn show_button(
     ui: &mut Ui<'_>,
     size: ButtonSize,
     enabled: bool,
+    content: impl FnOnce(&mut Ui<'_>),
+) -> Response {
+    let colors = get_button_colors(theme::get_palette(ui));
+    show_colored_button(ui, size, enabled, colors, content)
+}
+
+pub fn show_colored_button(
+    ui: &mut Ui<'_>,
+    size: ButtonSize,
+    enabled: bool,
+    colors: ButtonColors,
     content: impl FnOnce(&mut Ui<'_>),
 ) -> Response {
     let palette = theme::get_palette(ui);
@@ -27,9 +53,9 @@ pub fn show_button(
         6
     };
     let text_color = if enabled {
-        palette.button_text
+        colors.text
     } else {
-        palette.text_faint
+        theme::rgb(palette.text_faint)
     };
     let (_, response) = ui
         .row()
@@ -37,13 +63,13 @@ pub fn show_button(
         .px(padding)
         .gap(gap)
         .rounded_full()
-        .bg(theme::rgb(palette.button))
+        .bg(colors.background)
         .font_medium()
         .text_size(text_size)
-        .text_color(theme::rgb(text_color))
+        .text_color(text_color)
         .disabled(!enabled)
         .when(enabled, |button| {
-            button.hover(|style| style.bg(theme::rgb(palette.button_hover)))
+            button.hover(|style| style.bg(colors.hover))
         })
         .children_with_response(content);
     if response.hovered() {

@@ -1,6 +1,8 @@
 use cpui::{Response, Ui};
 
+use crate::button::{ButtonColors, ButtonSize, get_button_colors, show_colored_button};
 use crate::markdown::show_markdown;
+use crate::theme;
 
 pub const BADGE_TEXT: u32 = 0xffffff;
 
@@ -157,20 +159,56 @@ fn escape_shields_text(text: &str) -> String {
 
 pub fn show_comment_body(ui: &mut Ui<'_>, body: &str, original: Option<&str>) {
     match parse_badge(body) {
-        Some((badge, rest)) => {
-            ui.text(badge.label.name);
+        Some((badge, rest)) => ui.column().w_fill().gap(4).children(|ui| {
+            show_badge(ui, badge);
             show_markdown(ui, rest, original);
-        }
+        }),
         None => show_markdown(ui, body, original),
     }
 }
 
+fn show_badge(ui: &mut Ui<'_>, badge: Badge) {
+    ui.row()
+        .text_size(10)
+        .line_height(16)
+        .font_semibold()
+        .text_color(theme::rgb(BADGE_TEXT))
+        .children(|ui| {
+            ui.row()
+                .px(6)
+                .bg(theme::rgb(badge.label.color))
+                .rounded_l_full()
+                .when(badge.decoration.is_none(), |segment| {
+                    segment.rounded_r_full()
+                })
+                .children(|ui| {
+                    ui.text(badge.label.name);
+                });
+            if let Some(decoration) = badge.decoration {
+                ui.row()
+                    .px(6)
+                    .bg(theme::rgb(decoration.color))
+                    .rounded_r_full()
+                    .children(|ui| {
+                        ui.text(decoration.name);
+                    });
+            }
+        });
+}
+
 pub fn show_badge_chip(ui: &mut Ui<'_>, tag: Tag, selected: bool, enabled: bool) -> Response {
-    ui.button(tag.name)
-        .small()
-        .when(!selected, |chip| chip.ghost())
-        .disabled(!enabled)
-        .response()
+    let colors = if selected {
+        ButtonColors {
+            background: theme::rgb(tag.color),
+            hover: theme::rgb(tag.color),
+            text: theme::rgb(BADGE_TEXT),
+        }
+    } else {
+        get_button_colors(theme::get_palette(ui))
+    };
+    show_colored_button(ui, ButtonSize::Small, enabled, colors, |ui| {
+        ui.text(tag.name);
+    })
 }
 
 #[cfg(test)]
