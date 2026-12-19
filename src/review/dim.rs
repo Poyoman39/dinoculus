@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use crate::review::{ReviewView, Row};
+use crate::text_zoom::scaled_px;
 use crate::theme::Palette;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -159,7 +160,7 @@ impl ReviewView {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .text_color(rgb(palette.text_muted))
                     .child(format!("Dim code: {name}")),
             )

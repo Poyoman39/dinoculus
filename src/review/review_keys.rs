@@ -4,6 +4,7 @@ use gpui::{App, Context, Div, KeyBinding, Window, actions, prelude::*};
 
 use crate::diff::LineRef;
 use crate::review::{ReviewView, Row, get_line_anchor};
+use crate::text_zoom::ZoomDirection;
 use crate::theme::Palette;
 
 actions!(
@@ -24,11 +25,30 @@ actions!(
         OpenSettings,
         CloseSettings,
         SuggestChange,
+        ZoomIn,
+        ZoomOut,
     ]
 );
 
 pub(super) const KEY_CONTEXT: &str = "Review";
 const BINDING_CONTEXT: &str = "Review && !Input";
+// KeyBinding::new requires static, platform-independent modifiers in GPUI 0.3.
+// Each pair contains the macOS binding followed by the binding for other platforms.
+const ZOOM_IN_KEY: (&str, &str) = ("cmd-+", "ctrl-+");
+const ZOOM_IN_SHIFTED_KEY: (&str, &str) = ("cmd-shift-+", "ctrl-shift-+");
+const ZOOM_IN_EQUALS_KEY: (&str, &str) = ("cmd-=", "ctrl-=");
+const ZOOM_IN_SHIFTED_EQUALS_KEY: (&str, &str) = ("cmd-shift-=", "ctrl-shift-=");
+const ZOOM_IN_NUMPAD_KEY: (&str, &str) = ("cmd-add", "ctrl-add");
+const ZOOM_OUT_KEY: (&str, &str) = ("cmd--", "ctrl--");
+const ZOOM_OUT_NUMPAD_KEY: (&str, &str) = ("cmd-subtract", "ctrl-subtract");
+
+fn zoom_key(keys: (&'static str, &'static str)) -> &'static str {
+    if cfg!(target_os = "macos") {
+        keys.0
+    } else {
+        keys.1
+    }
+}
 
 pub fn bind_review_keys(cx: &mut App) {
     cx.bind_keys([
@@ -49,6 +69,17 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("cmd-c", CopySelection, Some(BINDING_CONTEXT)),
         KeyBinding::new("cmd-,", OpenSettings, Some(BINDING_CONTEXT)),
         KeyBinding::new("escape", CloseSettings, Some(BINDING_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_IN_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_IN_SHIFTED_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_IN_EQUALS_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(
+            zoom_key(ZOOM_IN_SHIFTED_EQUALS_KEY),
+            ZoomIn,
+            Some(KEY_CONTEXT),
+        ),
+        KeyBinding::new(zoom_key(ZOOM_IN_NUMPAD_KEY), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_OUT_KEY), ZoomOut, Some(KEY_CONTEXT)),
+        KeyBinding::new(zoom_key(ZOOM_OUT_NUMPAD_KEY), ZoomOut, Some(KEY_CONTEXT)),
         KeyBinding::new("cmd-g", SuggestChange, Some("CommentEditor > Input")),
     ]);
 }
@@ -153,6 +184,15 @@ impl ReviewView {
         }
     }
 
+    pub(super) fn bind_zoom_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|view, _: &ZoomIn, _, cx| {
+            view.zoom_text(ZoomDirection::In, cx);
+        }))
+        .on_action(cx.listener(|view, _: &ZoomOut, _, cx| {
+            view.zoom_text(ZoomDirection::Out, cx);
+        }))
+    }
+
     pub(super) fn bind_review_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(
             cx.listener(|view, _: &SelectNextLine, _, cx| view.select_next(Step::Line, cx)),
@@ -183,5 +223,86 @@ impl ReviewView {
         .on_action(
             cx.listener(|view, _: &OpenSettings, window, cx| view.open_settings_modal(window, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Keystroke, Modifiers};
+
+    use super::*;
+
+    fn secondary_key() -> Modifiers {
+        #[cfg(target_os = "macos")]
+        {
+            Modifiers::command()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Modifiers {
+                control: true,
+                ..Modifiers::none()
+            }
+        }
+    }
+
+    fn matches(binding: &KeyBinding, typed: Keystroke) -> bool {
+        binding.match_keystrokes(&[typed]) == Some(false)
+    }
+
+    fn typed(key: &str, key_char: &str, modifiers: Modifiers) -> Keystroke {
+        Keystroke {
+            modifiers,
+            key: key.to_string(),
+            key_char: Some(key_char.to_string()),
+        }
+    }
+
+    fn named(key: &str, modifiers: Modifiers) -> Keystroke {
+        Keystroke {
+            modifiers,
+            key: key.to_string(),
+            key_char: None,
+        }
+    }
+
+    #[test]
+    fn zoom_keys_cover_main_keyboard_and_linux_numpad_codes() {
+        let secondary = secondary_key();
+        let shifted = Modifiers {
+            shift: true,
+            ..secondary
+        };
+        let plus = KeyBinding::new(zoom_key(ZOOM_IN_KEY), ZoomIn, None);
+        let shifted_plus = KeyBinding::new(zoom_key(ZOOM_IN_SHIFTED_KEY), ZoomIn, None);
+        let equals = KeyBinding::new(zoom_key(ZOOM_IN_EQUALS_KEY), ZoomIn, None);
+        let shifted_equals = KeyBinding::new(zoom_key(ZOOM_IN_SHIFTED_EQUALS_KEY), ZoomIn, None);
+        let numpad_plus = KeyBinding::new(zoom_key(ZOOM_IN_NUMPAD_KEY), ZoomIn, None);
+        let minus = KeyBinding::new(zoom_key(ZOOM_OUT_KEY), ZoomOut, None);
+        let numpad_minus = KeyBinding::new(zoom_key(ZOOM_OUT_NUMPAD_KEY), ZoomOut, None);
+
+        assert!(matches(&plus, typed("+", "+", secondary)));
+        assert!(matches(&shifted_plus, typed("+", "+", shifted)));
+        assert!(matches(&equals, typed("=", "=", secondary)));
+        assert!(matches(&shifted_equals, typed("=", "+", shifted)));
+        assert!(matches(&numpad_plus, named("add", secondary)));
+        assert!(matches(&minus, typed("-", "-", secondary)));
+        assert!(matches(&numpad_minus, named("subtract", secondary)));
+        assert!(!matches(&plus, typed("+", "+", Modifiers::none())));
+        assert!(!matches(&minus, typed("-", "-", Modifiers::none())));
+        assert!(!matches(&numpad_plus, named("add", Modifiers::none())));
+        assert!(!matches(
+            &numpad_minus,
+            named("subtract", Modifiers::none())
+        ));
+    }
+
+    #[test]
+    fn secondary_key_is_cmd_on_macos_and_ctrl_elsewhere() {
+        let secondary = secondary_key();
+        #[cfg(target_os = "macos")]
+        assert!(secondary.platform && !secondary.control);
+        #[cfg(not(target_os = "macos"))]
+        assert!(secondary.control && !secondary.platform);
     }
 }

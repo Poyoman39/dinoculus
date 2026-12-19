@@ -2,9 +2,9 @@ use std::cmp::Ordering;
 
 #[cfg(not(target_os = "macos"))]
 use gpui::Entity;
-use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, rgb};
 #[cfg(target_os = "macos")]
-use gpui::{Window, prelude::*};
+use gpui::{Window, prelude::*, px};
 use gpui_component::Icon;
 #[cfg(not(target_os = "macos"))]
 use gpui_component::Sizable;
@@ -20,6 +20,7 @@ use crate::review::ReviewView;
 use crate::review::line_menu::build_menu_item;
 use crate::review::path_label::{Ellipsis, render_path_label};
 use crate::settings::{SortMode, get_settings};
+use crate::text_zoom::scaled_px;
 use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow};
 #[cfg(target_os = "macos")]
@@ -174,7 +175,7 @@ impl ReviewView {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .text_color(rgb(palette.text_muted))
                     .child(render_path_label(
                         get_folder_path(&self.review.files[file].path).into(),

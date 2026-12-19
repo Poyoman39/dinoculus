@@ -10,6 +10,7 @@ use crate::review::panel::{PanelItem, render_comment_actions};
 use crate::review::review_keys::SuggestChange;
 use crate::review::threads::PlacedThread;
 use crate::review::{PULSE_DURATION, ReviewView};
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 
 const NOTE_WIDTH: f32 = 720.;
@@ -44,7 +45,7 @@ impl ReviewView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.5))
+                            .text_size(scaled_px(12.5))
                             .text_color(rgb(palette.text)),
                     ))
                     .child(
@@ -93,7 +94,7 @@ impl ReviewView {
                 div()
                     .flex()
                     .gap_2()
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .child(
                         div()
                             .flex_none()
@@ -207,7 +208,7 @@ impl ReviewView {
                             .child(
                                 render_button("close-editor", ButtonSize::Small, true, palette)
                                     .bg(transparent_black())
-                                    .w(px(24.))
+                                    .w(scaled_px(24.))
                                     .px_0()
                                     .justify_center()
                                     .on_click(cx.listener(|view, _, _, cx| view.close_editor(cx)))
@@ -222,7 +223,7 @@ impl ReviewView {
                     ))
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(scaled_px(11.))
                             .text_color(rgb(palette.text_faint))
                             .child(if suggestable {
                                 "⌘Enter to save · ⌘G to suggest · Esc to cancel"

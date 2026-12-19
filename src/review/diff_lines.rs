@@ -16,6 +16,7 @@ use crate::review::selection::find_word_range;
 use crate::review::title_strip::render_pill;
 use crate::review::{Direction, EXPAND_STEP, ReviewView};
 use crate::search::find_line_matches;
+use crate::text_zoom::{self, scaled_px};
 use crate::theme::{self, Palette};
 
 const MARKER_WIDTH: f32 = 20.;
@@ -27,11 +28,11 @@ pub(super) const LINE_HEIGHT: f32 = 20.;
 
 impl ReviewView {
     pub(super) fn get_gutter_width(&self) -> f32 {
-        if self.review.folder {
+        text_zoom::scale(if self.review.folder {
             FOLDER_GUTTER_WIDTH
         } else {
             GUTTER_WIDTH
-        }
+        })
     }
 
     pub(super) fn render_hunk_header(
@@ -90,17 +91,17 @@ impl ReviewView {
             .bg(rgba(palette.hunk_line))
             .text_color(rgb(palette.text_faint))
             .font_family(theme::MONO_FONT)
-            .text_size(px(11.))
-            .line_height(px(LINE_HEIGHT))
+            .text_size(scaled_px(11.))
+            .line_height(scaled_px(LINE_HEIGHT))
             .mt_1()
             .py_0p5()
             .child(
                 div()
                     .flex_none()
-                    .w(px(GUTTER_WIDTH))
+                    .w(px(text_zoom::scale(GUTTER_WIDTH)))
                     .flex()
                     .gap_1()
-                    .pl(px(MARKER_WIDTH))
+                    .pl(scaled_px(MARKER_WIDTH))
                     .children(buttons.iter().map(|&(glyph, direction)| {
                         render_button((glyph, row), ButtonSize::Small, true, palette)
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -142,16 +143,16 @@ impl ReviewView {
             .flex()
             .w_full()
             .font_family(theme::MONO_FONT)
-            .text_size(px(theme::CODE_SIZE))
-            .line_height(px(LINE_HEIGHT))
-            .child(div().flex_none().w(px(MARKER_WIDTH)))
+            .text_size(scaled_px(theme::CODE_SIZE))
+            .line_height(scaled_px(LINE_HEIGHT))
+            .child(div().flex_none().w(scaled_px(MARKER_WIDTH)))
             .child(render_number(
                 find_old_line(&self.review.files[file].hunks, gap, line),
                 theme::TRANSPARENT,
                 palette,
             ))
             .child(render_number(Some(line), theme::TRANSPARENT, palette))
-            .child(div().flex_none().w(px(SIGN_WIDTH)))
+            .child(div().flex_none().w(scaled_px(SIGN_WIDTH)))
             .child(
                 div()
                     .flex_1()
@@ -221,8 +222,8 @@ impl ReviewView {
                 background
             }))
             .font_family(theme::MONO_FONT)
-            .text_size(px(theme::CODE_SIZE))
-            .line_height(px(LINE_HEIGHT))
+            .text_size(scaled_px(theme::CODE_SIZE))
+            .line_height(scaled_px(LINE_HEIGHT))
             .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button == Some(MouseButton::Left) {
                     view.drag_over_line(anchor, find_text_index(&layout, event.position), cx)
@@ -276,7 +277,7 @@ impl ReviewView {
                         gutter.child(
                             div()
                                 .flex_none()
-                                .w(px(SIGN_WIDTH))
+                                .w(scaled_px(SIGN_WIDTH))
                                 .text_center()
                                 .text_color(rgb(palette.text_faint))
                                 .child(sign),
@@ -458,7 +459,7 @@ impl ReviewView {
         let accent = self.review.mode.get_mode_colors(palette).accent;
         div()
             .flex_none()
-            .w(px(MARKER_WIDTH))
+            .w(scaled_px(MARKER_WIDTH))
             .flex()
             .items_center()
             .justify_center()
@@ -481,14 +482,14 @@ impl ReviewView {
             .when(!has_comment && thread.is_none(), |markers| {
                 markers.child(
                     div()
-                        .size(px(14.))
-                        .rounded(px(3.))
+                        .size(scaled_px(14.))
+                        .rounded(scaled_px(3.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .bg(rgb(palette.button))
-                        .text_size(px(11.))
-                        .line_height(px(14.))
+                        .text_size(scaled_px(11.))
+                        .line_height(scaled_px(14.))
                         .text_color(rgb(palette.text_muted))
                         .invisible()
                         .group_hover("line", Styled::visible)
@@ -508,7 +509,7 @@ impl ReviewView {
 fn render_number(number: Option<u32>, background: u32, palette: &Palette) -> impl IntoElement {
     div()
         .flex_none()
-        .w(px(NUMBER_WIDTH))
+        .w(scaled_px(NUMBER_WIDTH))
         .pr_2()
         .text_right()
         .when(number.is_some(), |cell| cell.bg(rgba(background)))

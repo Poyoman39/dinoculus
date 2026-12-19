@@ -1,8 +1,10 @@
-use gpui::{App, Global, WindowAppearance, px, rgb, rgba};
+use gpui::{App, Global, Window, WindowAppearance, px, rgb, rgba};
 use gpui_component::{Theme, ThemeColor, ThemeMode};
 
 use crate::highlight::Token;
 use crate::load::Mode;
+use crate::settings::DEFAULT_FONT_SIZE;
+use crate::text_zoom::scaled_px;
 
 pub struct Palette {
     pub window: u32,
@@ -164,8 +166,11 @@ pub const GAP: f32 = 8.;
 pub const TITLEBAR_HEIGHT: f32 = 38.;
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 79.;
 
+const COMPONENT_FONT_SIZE: f32 = 16.;
+const COMPONENT_MONO_FONT_SIZE: f32 = 13.;
+
 pub const MONO_FONT: &str = "Menlo";
-pub const CODE_SIZE: f32 = 12.;
+pub const CODE_SIZE: f32 = DEFAULT_FONT_SIZE as f32;
 pub const CHEVRON_SIZE: f32 = 15.;
 pub const VIEWED_OPACITY: f32 = 0.5;
 
@@ -204,7 +209,21 @@ fn apply_component_theme(palette: &Palette, cx: &mut App) {
         theme.colors = component_theme_colors(palette, mode);
         theme.shadow = false;
         theme.window_radius = px(10.);
+        scale_component_fonts(theme);
     });
+}
+
+fn scale_component_fonts(theme: &mut Theme) {
+    theme.font_size = scaled_px(COMPONENT_FONT_SIZE);
+    theme.mono_font_size = scaled_px(COMPONENT_MONO_FONT_SIZE);
+}
+
+pub fn apply_component_font_size(cx: &mut App) {
+    Theme::update(cx, scale_component_fonts);
+}
+
+pub fn sync_component_rem_size(window: &mut Window, cx: &App) {
+    window.set_rem_size(Theme::global(cx).font_size);
 }
 
 fn component_theme_colors(palette: &Palette, mode: ThemeMode) -> ThemeColor {

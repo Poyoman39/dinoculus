@@ -41,7 +41,8 @@ use crate::review::tree_card::{FlatTree, build_file_tree};
 use crate::scrollbar::{
     SCROLLBAR_GUTTER, ScrollDrag, ScrollSource, render_scrollbar_for, render_scrollbar_marks,
 };
-use crate::settings::get_settings;
+use crate::settings::{FontSize, get_settings, set_font_size};
+use crate::text_zoom::{self, ZoomDirection};
 use crate::theme::{self, Palette};
 use crate::trace::{FrameTrace, Section, install_trace, render_trace_probe, time_section};
 use crate::tree::TreeNode;
@@ -219,6 +220,7 @@ pub struct ReviewView {
     flash_count: usize,
     flash_task: Option<Task<()>>,
     comment_wheel: CommentWheel,
+    scroll_zoom: text_zoom::ScrollZoom,
     cursor: Option<LineRef>,
     pending_reveal: Option<usize>,
     panel_scroll: ScrollHandle,
@@ -368,6 +370,7 @@ impl ReviewView {
             flash_count: 0,
             flash_task: None,
             comment_wheel: CommentWheel::default(),
+            scroll_zoom: text_zoom::ScrollZoom::default(),
             cursor: None,
             pending_reveal: None,
             panel_scroll: ScrollHandle::new(),
@@ -952,6 +955,31 @@ pub(super) fn render_corner_mask(palette: &Palette) -> Div {
         .border_color(rgb(palette.window))
 }
 
+fn render_zoom_scroll_capture(cx: &mut Context<ReviewView>) -> impl IntoElement {
+    let view = cx.entity();
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture
+                    && hitbox.should_handle_scroll(window)
+                    && let Some(delta_y) =
+                        text_zoom::scroll_delta(event, event.modifiers.secondary(cx))
+                {
+                    cx.stop_propagation();
+                    view.update(cx, |view, cx| {
+                        if let Some(direction) = view.scroll_zoom.direction(delta_y) {
+                            view.zoom_text(direction, cx);
+                        }
+                    });
+                }
+            })
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 fn render_resize_handle(card: ResizedCard, cx: &mut Context<ReviewView>) -> Div {
     div()
         .flex_none()
@@ -971,8 +999,26 @@ fn render_input(input: &Entity<InputState>) -> Input {
         .h_auto()
         .px_2()
         .py_1p5()
-        .text_size(px(13.))
-        .line_height(px(20.))
+        .text_size(text_zoom::scaled_px(13.))
+        .line_height(text_zoom::scaled_px(20.))
+}
+
+impl ReviewView {
+    fn zoom_text(&mut self, direction: ZoomDirection, cx: &mut Context<Self>) {
+        let next = text_zoom::zoom(text_zoom::current(), direction);
+        self.apply_font_size(next, cx);
+    }
+
+    fn apply_font_size(&mut self, font_size: FontSize, cx: &mut Context<Self>) {
+        if text_zoom::current() == font_size {
+            return;
+        }
+        set_font_size(font_size);
+        self.refresh_tree_rows();
+        self.row_tops = self.build_row_tops();
+        theme::apply_component_font_size(cx);
+        cx.notify();
+    }
 }
 
 pub fn slice_lines(files: &[FileDiff], start: LineRef, anchor: LineRef) -> &[DiffLine] {
@@ -1007,8 +1053,8 @@ impl ReviewView {
                     .small()
                     .h_auto()
                     .py_1()
-                    .text_size(px(13.))
-                    .line_height(px(20.)),
+                    .text_size(text_zoom::scaled_px(13.))
+                    .line_height(text_zoom::scaled_px(20.)),
             )
             .child(
                 canvas(
@@ -1127,17 +1173,19 @@ impl Render for ReviewView {
             .flex_col()
             .bg(rgb(palette.window))
             .text_color(rgb(palette.text))
-            .text_size(px(13.))
+            .text_size(text_zoom::scaled_px(13.))
             .on_mouse_move(cx.listener(|view, event, window, cx| {
                 view.drag_scrollbar(event, cx);
                 view.resize_card(event, window, cx)
             }))
             .on_modifiers_changed(cx.listener(|view, event: &ModifiersChangedEvent, _, cx| {
+                view.scroll_zoom.reset();
                 view.track_command(event.modifiers.platform, cx)
             }))
             .key_context(review_keys::KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .map(|root| Self::bind_zoom_actions(root, cx))
             .when(modals_closed, |root| {
                 Self::bind_review_actions(
                     Self::bind_search_actions(Self::bind_file_finder_actions(root, cx), cx),
@@ -1248,5 +1296,6 @@ impl Render for ReviewView {
             .children(self.render_submit_modal(palette, radii, cx))
             .children(self.render_file_finder(window, palette, cx))
             .children(self.render_settings_modal(palette, radii, cx))
+            .child(render_zoom_scroll_capture(cx))
     }
 }

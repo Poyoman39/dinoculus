@@ -9,6 +9,7 @@ use gpui::{
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd, TextMergeStream};
 
 use crate::diff::{Side, expand_offset, expand_tabs, find_word_changes};
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, MONO_FONT, Palette};
 
 type Events<'a> = Peekable<TextMergeStream<'a, Parser<'a>>>;
@@ -225,7 +226,7 @@ fn render_block(
             .rounded_md()
             .bg(rgb(palette.inset))
             .font_family(MONO_FONT)
-            .text_size(px(theme::CODE_SIZE))
+            .text_size(scaled_px(theme::CODE_SIZE))
             .child(code)
             .into_any_element(),
         Block::Suggestion(code) => render_suggestion(code, original, palette).into_any_element(),
@@ -261,7 +262,7 @@ fn render_suggestion(code: String, original: Option<&str>, palette: &Palette) ->
             div()
                 .px_1()
                 .py_0p5()
-                .text_size(px(11.))
+                .text_size(scaled_px(11.))
                 .text_color(rgb(palette.text_muted))
                 .child("Suggested change"),
         )
@@ -286,7 +287,7 @@ fn render_change(text: &str, changes: &[Range<usize>], side: &ChangeSide) -> Div
         .flex()
         .flex_col()
         .font_family(MONO_FONT)
-        .text_size(px(theme::CODE_SIZE))
+        .text_size(scaled_px(theme::CODE_SIZE))
         .children(
             text.split_terminator('\n')
                 .scan(0, |start, line| {
@@ -302,7 +303,7 @@ fn render_change(text: &str, changes: &[Range<usize>], side: &ChangeSide) -> Div
                         .child(
                             div()
                                 .flex_none()
-                                .w(px(16.))
+                                .w(scaled_px(16.))
                                 .text_center()
                                 .text_color(rgb(side.text))
                                 .child(side.sign),

@@ -13,6 +13,7 @@ use crate::review::threads::PlacedThread;
 use crate::review::{ReviewView, render_corner_mask, slice_lines};
 use crate::scrollbar::{SCROLLBAR_GUTTER, ScrollSource, render_scrollbar_for};
 use crate::spinner::{SpinnerSize, render_spinner};
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,7 +156,7 @@ impl ReviewView {
                         .rounded_md()
                         .bg(rgb(palette.inset))
                         .font_family(theme::MONO_FONT)
-                        .text_size(px(11.))
+                        .text_size(scaled_px(11.))
                         .text_color(rgb(palette.text_muted))
                         .truncate()
                         .child(SharedString::from(quote.to_string())),
@@ -191,7 +192,7 @@ impl ReviewView {
                         .flex()
                         .items_center()
                         .gap_1()
-                        .text_size(px(12.))
+                        .text_size(scaled_px(12.))
                         .text_color(rgb(palette.accent))
                         .cursor_pointer()
                         .hover(Styled::underline)
@@ -231,10 +232,10 @@ impl ReviewView {
                     .when(placed.thread.resolved || marked, |row| {
                         row.child(
                             div()
-                                .px_1p5()
+                                .px(scaled_px(6.))
                                 .rounded_full()
                                 .bg(rgb(palette.button))
-                                .text_size(px(10.))
+                                .text_size(scaled_px(10.))
                                 .text_color(rgb(palette.text_muted))
                                 .child(if marked { "To resolve" } else { "Resolved" }),
                         )
@@ -426,7 +427,7 @@ impl ReviewView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .truncate()
                     .children(
                         self.error
@@ -445,11 +446,11 @@ impl ReviewView {
                     .child(label)
                     .child(
                         div()
-                            .px_1p5()
+                            .px(scaled_px(6.))
                             .rounded_full()
                             .bg(rgba(colors.tint))
                             .text_color(rgb(colors.accent))
-                            .text_size(px(11.))
+                            .text_size(scaled_px(11.))
                             .child(count.to_string()),
                     ),
             )
@@ -482,7 +483,7 @@ fn render_section_title(title: &'static str, count: usize, palette: &Palette) ->
         .px_1()
         .flex()
         .gap_1()
-        .text_size(px(12.))
+        .text_size(scaled_px(12.))
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -499,7 +500,7 @@ fn render_section_title(title: &'static str, count: usize, palette: &Palette) ->
 fn render_location(location: String, palette: &Palette) -> impl IntoElement {
     div()
         .font_family(theme::MONO_FONT)
-        .text_size(px(11.))
+        .text_size(scaled_px(11.))
         .text_color(rgb(palette.text_muted))
         .truncate()
         .child(location)
@@ -531,7 +532,7 @@ fn render_message_header(author: SharedString, detail: SharedString, palette: &P
     div()
         .flex()
         .gap_2()
-        .text_size(px(11.))
+        .text_size(scaled_px(11.))
         .child(div().font_weight(FontWeight::SEMIBOLD).child(author))
         .child(div().text_color(rgb(palette.text_faint)).child(detail))
 }
@@ -567,7 +568,7 @@ pub(super) fn render_comment_actions(
 fn render_note(note: SharedString, palette: &Palette) -> AnyElement {
     div()
         .px_1()
-        .text_size(px(12.))
+        .text_size(scaled_px(12.))
         .text_color(rgb(palette.text_muted))
         .child(note)
         .into_any_element()

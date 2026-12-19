@@ -15,6 +15,7 @@ use crate::drafts::{Drafts, write_drafts};
 use crate::review::comments::Comment;
 use crate::review::{ReviewView, create_comment_input, slice_lines};
 use crate::spinner::{SpinnerSize, render_spinner};
+use crate::text_zoom::scaled_px;
 use crate::theme::{self, Palette};
 use crate::window_chrome;
 
@@ -338,7 +339,8 @@ impl ReviewView {
                     div()
                         .id("submit-modal-card")
                         .occlude()
-                        .w(px(420.))
+                        .w(scaled_px(420.))
+                        .max_w_full()
                         .p_4()
                         .flex()
                         .flex_col()
@@ -373,7 +375,7 @@ impl ReviewView {
                         })
                         .children(self.error.clone().map(|text| {
                             div()
-                                .text_size(px(12.))
+                                .text_size(scaled_px(12.))
                                 .text_color(rgb(palette.removed_text))
                                 .child(text)
                         }))

@@ -21,6 +21,7 @@ mod settings;
 mod spinner;
 mod stolen_line;
 mod submit;
+mod text_zoom;
 mod theme;
 mod trace;
 mod tree;
@@ -39,9 +40,8 @@ use std::sync::Arc;
 
 use clap::{ArgGroup, CommandFactory, Parser, Subcommand, error::ErrorKind};
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
-    actions, point, px, size,
+    App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
+    WindowHandle, WindowOptions, actions, point, px, size,
 };
 use gpui_component::Root;
 use gpui_platform::application;
@@ -391,12 +391,6 @@ fn open_review_window(
             appears_transparent: true,
             traffic_light_position: Some(point(px(14.), px(12.))),
         }),
-        window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
-        window_background: if cfg!(target_os = "linux") {
-            WindowBackgroundAppearance::Transparent
-        } else {
-            WindowBackgroundAppearance::Opaque
-        },
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
             size(px(1440.), px(920.)),

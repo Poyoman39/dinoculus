@@ -16,6 +16,7 @@ use crate::review::path_label::{Ellipsis, build_path_tooltip, render_path_label}
 use crate::review::tree_card::render_diff_stat;
 use crate::review::{ReviewView, Row};
 use crate::scrollbar::SCROLLBAR_GUTTER;
+use crate::text_zoom::{self, scaled_px};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
 
 const PREVIEW_HEIGHT: f32 = 360.;
@@ -90,7 +91,8 @@ impl ReviewView {
             *header < top.item_ix
                 || get_row_top(*header).is_some_and(|row_top| {
                     row_top
-                        + px(self.get_file_row_padding(*header, *file) - STICKY_HEADER_TOP_PADDING)
+                        + px(self.get_file_row_padding(*header, *file)
+                            - text_zoom::scale(STICKY_HEADER_TOP_PADDING))
                         <= step_height
                 })
         });
@@ -107,7 +109,9 @@ impl ReviewView {
                 .find_next_header(header)
                 .filter(|next| self.is_row_in_reach(*next))
                 .and_then(get_row_top)
-                .map(|next_top| (next_top + px(FILE_HEADER_TOP_PADDING) - step_height).max(px(0.)));
+                .map(|next_top| {
+                    (next_top + scaled_px(FILE_HEADER_TOP_PADDING) - step_height).max(px(0.))
+                });
             div()
                 .flex_none()
                 .flex()
@@ -115,7 +119,12 @@ impl ReviewView {
                 .justify_end()
                 .overflow_hidden()
                 .when_some(file_limit, |part, limit| part.max_h(limit))
-                .child(self.render_file_header(file, STICKY_HEADER_TOP_PADDING, palette, cx))
+                .child(self.render_file_header(
+                    file,
+                    text_zoom::scale(STICKY_HEADER_TOP_PADDING),
+                    palette,
+                    cx,
+                ))
         });
         Some(
             div()
@@ -138,9 +147,9 @@ impl ReviewView {
 
     fn get_file_row_padding(&self, row: usize, file: usize) -> f32 {
         if row > 0 && matches!(self.rows.get(row - 1), Some(Row::Step(_))) {
-            BUTTON_INSET
+            text_zoom::scale(BUTTON_INSET)
         } else {
-            get_header_top_padding(file)
+            text_zoom::scale(get_header_top_padding(file))
         }
     }
 
@@ -158,7 +167,7 @@ impl ReviewView {
         div()
             .px(px(SCROLLBAR_GUTTER))
             .pt(px(top_padding))
-            .pb_1()
+            .pb(scaled_px(4.))
             .child(
                 div()
                     .id(("collapse-file", file))
@@ -167,12 +176,12 @@ impl ReviewView {
                     .gap_2()
                     .pl_1p5()
                     .pr_1()
-                    .py_1()
+                    .py(scaled_px(4.))
                     .rounded_lg()
                     .bg(rgb(palette.surface))
                     .border_1()
                     .border_color(rgb(palette.border_muted))
-                    .text_size(px(12.))
+                    .text_size(scaled_px(12.))
                     .cursor_pointer()
                     .on_click(
                         cx.listener(move |view, _, _, cx| view.toggle_file_collapsed(file, cx)),
@@ -268,19 +277,19 @@ impl ReviewView {
 pub(super) fn render_collapse_chevron(collapsed: bool, palette: &Palette) -> Div {
     div()
         .flex_none()
-        .w(px(20.))
-        .h(px(20.))
+        .w(scaled_px(20.))
+        .h(scaled_px(20.))
         .flex()
         .items_center()
         .justify_center()
         .rounded_md()
         .text_color(rgb(palette.text_faint))
-        .text_size(px(theme::CHEVRON_SIZE))
+        .text_size(scaled_px(theme::CHEVRON_SIZE))
         .hover(|style| style.bg(rgb(palette.hover)))
         .child(
             div()
                 .relative()
-                .top(px(-CHEVRON_GLYPH_RAISE))
+                .top(scaled_px(-CHEVRON_GLYPH_RAISE))
                 .child(if collapsed { "▸" } else { "▾" }),
         )
 }
@@ -328,18 +337,18 @@ pub(super) fn render_viewed_button(
     render_button(id, size, true, palette)
         .child(
             div()
-                .size(px(if compact { 10. } else { 12. }))
+                .size(scaled_px(if compact { 10. } else { 12. }))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(3.))
+                .rounded(scaled_px(3.))
                 .border_1()
                 .border_color(rgb(box_color))
                 .when(viewed, |check| {
                     check
                         .bg(rgb(palette.accent))
                         .text_color(rgb(palette.card))
-                        .text_size(px(if compact { 8. } else { 9. }))
+                        .text_size(scaled_px(if compact { 8. } else { 9. }))
                         .child("✓")
                 }),
         )
@@ -369,7 +378,7 @@ fn render_image_pane(
         .gap_1()
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(scaled_px(11.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(palette.text_muted))
                 .child(label),
@@ -393,7 +402,7 @@ fn render_image_pane(
         )
         .children(dimensions.map(|dimensions| {
             div()
-                .text_size(px(11.))
+                .text_size(scaled_px(11.))
                 .text_color(rgb(palette.text_faint))
                 .child(dimensions)
         }))

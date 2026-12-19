@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use gpui::{Context, Div, Stateful, Window, prelude::*};
 #[cfg(not(target_os = "macos"))]
-use gpui::{Entity, SharedString, div, px, rgb};
+use gpui::{Entity, SharedString, div, rgb};
 #[cfg(not(target_os = "macos"))]
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 #[cfg(not(target_os = "macos"))]
@@ -12,6 +12,8 @@ use gpui_component::{ActiveTheme, Icon, IconName};
 use crate::diff::LineRef;
 use crate::review::ReviewView;
 use crate::settings::get_settings;
+#[cfg(not(target_os = "macos"))]
+use crate::text_zoom::scaled_px;
 use crate::theme::Palette;
 
 #[cfg(target_os = "macos")]
@@ -111,7 +113,7 @@ pub(super) fn build_menu_item(
     PopupMenuItem::element(move |_, cx| {
         div()
             .font_family(cx.theme().font_family.clone())
-            .text_size(px(13.))
+            .text_size(scaled_px(13.))
             .child(label.clone())
     })
     .on_click(move |_, window, cx| {
