@@ -8,6 +8,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use cpui::{Bitmap, Ui};
 
 use crate::spinner::rasterize_frame;
+use crate::theme::{self, Palette};
+use scenes::SCENES;
 
 const SCENE_COUNT: usize = 20;
 const CYCLE: Duration = Duration::from_secs(10 * SCENE_COUNT as u64);
@@ -19,6 +21,9 @@ const SPRITE_CELLS: usize = 17;
 const CHIP_WIDTH: f32 = 144.;
 const CHIP_REST_LEFT: f32 = (STRIP_WIDTH - CHIP_WIDTH) / 2.;
 const LABEL_WIDTH: f32 = 160.;
+const STRIP_MARGIN_TOP: f32 = 16.;
+const STRIP_TEXT_SIZE: f32 = 12.;
+const STRIP_LINE_HEIGHT: f32 = 19.;
 const EDGE_FADE: f32 = 48.;
 const RASTER_SCALE: f32 = 2.;
 const PISTACHE_COLOR: &str = "#6fcfae";
@@ -333,6 +338,111 @@ fn get_chip_origin(chip: &Chip, scene: &Scene, delta: f32) -> (f32, f32) {
         })
 }
 
+fn show_sprite(ui: &mut Ui<'_>, frames: &'static Frames, walk: &Walk, delta: f32) {
+    let left = get_path_position(walk.path, delta);
+    let walking =
+        (get_path_position(walk.path, (delta + 0.001).min(1.)) - left).abs() > f32::EPSILON;
+    let pose = walk.poses.iter().find(|pose| pose.during.contains(&delta));
+    let animated = walking || pose.is_some();
+    let step = usize::from(animated) * ((delta * STEPS_PER_SCENE) as usize % 2);
+    let mirrored = walk.faces_left.contains(&delta);
+    let top = STRIP_HEIGHT - SPRITE_SIDE - get_hop_height(walk.hops, delta);
+    let frame = pose
+        .map_or(frames, |pose| pose.frames)
+        .get(usize::from(mirrored) * 2 + step);
+    ui.row()
+        .absolute()
+        .left(left)
+        .top(top)
+        .opacity(get_edge_opacity(left, SPRITE_SIDE))
+        .children(|ui| {
+            if let Some(frame) = frame {
+                ui.image(frame).size(SPRITE_SIDE, SPRITE_SIDE);
+            }
+        });
+}
+
+fn show_chip(
+    ui: &mut Ui<'_>,
+    chip: &Chip,
+    scene: &Scene,
+    resting_code: &str,
+    palette: &Palette,
+    delta: f32,
+) {
+    let (left, top) = get_chip_origin(chip, scene, delta);
+    let (background, text, sign) = if chip.stolen.contains(&delta) {
+        (palette.removed_line, palette.removed_text, "\u{2212}")
+    } else {
+        (palette.added_line, palette.added_text, "+")
+    };
+    let rewrite = chip
+        .rewrites
+        .iter()
+        .find(|rewrite| rewrite.during.contains(&delta));
+    ui.row()
+        .absolute()
+        .left(left)
+        .top(top)
+        .w(CHIP_WIDTH)
+        .opacity(get_edge_opacity(left, CHIP_WIDTH))
+        .justify_center()
+        .rounded_sm()
+        .bg(theme::rgba(background))
+        .text_color(theme::rgb(text))
+        .mono()
+        .children(|ui| match rewrite {
+            Some(rewrite) => {
+                ui.text(rewrite.text);
+            }
+            None => {
+                ui.text(format_args!("{sign} {}", chip.code.unwrap_or(resting_code)));
+            }
+        });
+}
+
+fn show_label(ui: &mut Ui<'_>, label: &Label, scene: &Scene, delta: f32) {
+    let center = get_path_position(scene.get_walk(label.by).path, delta) + SPRITE_SIDE / 2.;
+    ui.row()
+        .absolute()
+        .left((center - LABEL_WIDTH / 2.).clamp(0., STRIP_WIDTH - LABEL_WIDTH))
+        .top(label.top)
+        .w(LABEL_WIDTH)
+        .justify_center()
+        .muted()
+        .children(|ui| {
+            ui.text(label.text);
+        });
+}
+
 pub fn show_stolen_line(ui: &mut Ui<'_>, line: StolenLine) {
-    ui.text(line.resting_code).mono();
+    let palette = theme::get_palette(ui);
+    let position = (ui.elapsed().as_secs_f32() / CYCLE.as_secs_f32()).fract() * SCENE_COUNT as f32;
+    let scene = &SCENES[line.order[position as usize % SCENE_COUNT]];
+    let delta = position.fract();
+    ui.stack()
+        .size(STRIP_WIDTH, STRIP_HEIGHT)
+        .mt(STRIP_MARGIN_TOP)
+        .overflow_hidden()
+        .text_size(STRIP_TEXT_SIZE)
+        .line_height(STRIP_LINE_HEIGHT)
+        .children(|ui| {
+            for chip in scene
+                .chips
+                .iter()
+                .filter(|chip| chip.shown.contains(&delta))
+            {
+                show_chip(ui, chip, scene, line.resting_code, palette, delta);
+            }
+            show_sprite(ui, &ECLIPS_FRAMES, &scene.eclips, delta);
+            show_sprite(ui, &PISTACHE_FRAMES, &scene.pistache, delta);
+            for label in scene
+                .labels
+                .iter()
+                .filter(|label| label.shown.contains(&delta))
+            {
+                show_label(ui, label, scene, delta);
+            }
+        });
+    ui.request_repaint();
 }
