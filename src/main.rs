@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 mod attention;
 mod badge;
 mod button;

@@ -31,9 +31,6 @@ pub(super) struct FlatTree {
     rows: Vec<TreeRow>,
 }
 
-#[derive(Default)]
-pub(super) struct TreeUi {}
-
 #[derive(Hash)]
 enum RowKey<'r> {
     Folder(&'r str),

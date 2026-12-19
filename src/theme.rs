@@ -161,7 +161,6 @@ pub const RESOLVED_OPACITY: f32 = 0.55;
 pub const CARD_RADIUS: f32 = 10.;
 pub const GAP: f32 = 8.;
 pub const TITLEBAR_HEIGHT: f32 = 38.;
-pub const TRAFFIC_LIGHTS_WIDTH: f32 = 79.;
 
 pub const BODY_SIZE: f32 = 13.;
 pub const CODE_SIZE: f32 = 12.;

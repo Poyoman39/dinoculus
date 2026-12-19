@@ -33,7 +33,7 @@ use crate::review::selection::{Selection, TextSelection};
 use crate::review::settings_modal::SettingsModal;
 use crate::review::threads::PlacedThread;
 use crate::review::title_strip::{ChromeUi, format_window_title};
-use crate::review::tree_card::{FlatTree, TreeUi, build_file_tree};
+use crate::review::tree_card::{FlatTree, build_file_tree};
 use crate::settings::get_settings;
 use crate::submit::SubmitOutcome;
 use crate::theme::{self, rgb};
@@ -238,7 +238,6 @@ pub struct ReviewView {
     pub submit_modal: Option<String>,
     settings_modal: Option<SettingsModal>,
     flash: Option<LineRef>,
-    flash_count: usize,
     flash_until: Option<Instant>,
     cursor: Option<LineRef>,
     pending_reveal: Option<usize>,
@@ -263,7 +262,6 @@ pub struct ReviewView {
     tree_width: f32,
     guided_open_sections: BTreeSet<usize>,
     guided_closed_sections: BTreeSet<usize>,
-    guided_hovered_header: Option<(&'static str, usize)>,
     guided_followed_file: Option<usize>,
     panel_width: f32,
     pub highlights: Vec<Option<FileSpans>>,
@@ -286,7 +284,6 @@ pub struct ReviewView {
     pub tasks: Tasks,
     pub quit_requested: bool,
     chrome_ui: ChromeUi,
-    tree_ui: TreeUi,
     diff_ui: DiffUi,
     notes_ui: NotesUi,
     guided_ui: GuidedUi,
@@ -352,7 +349,6 @@ impl ReviewView {
             submit_modal: None,
             settings_modal: None,
             flash: None,
-            flash_count: 0,
             flash_until: None,
             cursor: None,
             pending_reveal: None,
@@ -383,7 +379,6 @@ impl ReviewView {
             tree_width: TREE_WIDTH,
             guided_open_sections: BTreeSet::new(),
             guided_closed_sections: BTreeSet::new(),
-            guided_hovered_header: None,
             guided_followed_file: None,
             panel_width: PANEL_WIDTH,
             search: SearchBar::default(),
@@ -401,7 +396,6 @@ impl ReviewView {
             tasks: Tasks::new(waker),
             quit_requested: false,
             chrome_ui: ChromeUi::default(),
-            tree_ui: TreeUi::default(),
             diff_ui: DiffUi::default(),
             notes_ui: NotesUi::default(),
             guided_ui: GuidedUi::default(),
@@ -683,7 +677,6 @@ impl ReviewView {
         };
         self.request_scroll(RowScroll::Top(row.saturating_sub(REVEAL_CONTEXT_ROWS), 0.));
         self.flash = Some(anchor);
-        self.flash_count = self.flash_count.wrapping_add(1);
         self.flash_until = Some(Instant::now() + PULSE_DURATION);
     }
 

@@ -209,13 +209,6 @@ fn show_row(view: &mut ReviewView, ui: &mut Ui<'_>, row: usize) {
                 .when(slide.covers, |wrapper| wrapper.bg(theme::rgb(palette.card)))
         })
         .children_with_response(|ui| show_row_content(view, ui, row, kind));
-    if row == 5 {
-        eprintln!(
-            "row5 wrapper hovered {} rect {:?}",
-            response.hovered(),
-            response.rect()
-        );
-    }
     view.diff_ui.laying.push((row, response.rect()));
     let before = view.dimming;
     view.set_hovered_row(row, response.hovered());
@@ -227,11 +220,9 @@ fn show_row(view: &mut ReviewView, ui: &mut Ui<'_>, row: usize) {
 fn show_row_content(view: &mut ReviewView, ui: &mut Ui<'_>, row: usize, kind: Option<Row>) {
     match kind {
         Some(Row::Step(file)) => guided::show_step_row(view, ui, file),
-        Some(Row::Thread(thread)) => inline_notes::show_inline_thread(view, ui, row, thread),
-        Some(Row::ResolvedThread(thread)) => {
-            inline_notes::show_resolved_thread(view, ui, row, thread)
-        }
-        Some(Row::Comment(anchor)) => inline_notes::show_inline_comment(view, ui, row, anchor),
+        Some(Row::Thread(thread)) => inline_notes::show_inline_thread(view, ui, thread),
+        Some(Row::ResolvedThread(thread)) => inline_notes::show_resolved_thread(view, ui, thread),
+        Some(Row::Comment(anchor)) => inline_notes::show_inline_comment(view, ui, anchor),
         Some(Row::Editor) => inline_notes::show_editor(view, ui),
         Some(Row::UnplacedThreads(file)) => {
             thread_markers::show_unplaced_threads(view, ui, row, file)
@@ -522,10 +513,17 @@ fn fit_image((width, height): (f32, f32), max_width: f32) -> (f32, f32) {
 
 fn decode_image(path: &Path, scale: f32) -> Option<PreviewImage> {
     let bytes = std::fs::read(path).ok()?;
-    if path.extension().is_some_and(|extension| extension == "svg") {
-        return rasterize_svg(&bytes, scale);
-    }
-    let bitmap = Bitmap::from_png(&bytes).ok()?;
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    let decode = match extension.as_deref() {
+        Some("svg") => return rasterize_svg(&bytes, scale),
+        Some("jpg" | "jpeg") => Bitmap::from_jpeg,
+        Some("webp") => Bitmap::from_webp,
+        _ => Bitmap::from_png,
+    };
+    let bitmap = decode(&bytes).ok()?;
     let (width, height) = bitmap.size();
     Some(PreviewImage {
         size: (width as f32, height as f32),

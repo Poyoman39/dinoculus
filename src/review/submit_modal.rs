@@ -83,10 +83,13 @@ fn show_submit_body(
     let picked_event = (!events.is_empty())
         .then(|| button::show_segmented(ui, &events, view.selected_event))
         .flatten();
-    let picked_output = output_labels
-        .and_then(|labels| {
-            button::show_segmented(ui, &labels.each_ref().map(String::as_str), view.selected_output)
-        });
+    let picked_output = output_labels.and_then(|labels| {
+        button::show_segmented(
+            ui,
+            &labels.each_ref().map(String::as_str),
+            view.selected_output,
+        )
+    });
     if let Some(error) = view.error.as_deref() {
         ui.text(error)
             .text_size(ERROR_FONT_SIZE)

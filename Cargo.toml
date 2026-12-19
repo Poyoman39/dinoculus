@@ -12,7 +12,7 @@ repository = "https://github.com/Poyoman39/dinoculus"
 [dependencies]
 axoupdater = { version = "0.10.3", default-features = false, features = ["github_releases"] }
 clap = { version = "4.6.10", features = ["derive"] }
-cpui = "0.4.0"
+cpui = { version = "0.4.0", features = ["jpeg", "webp"] }
 libc = "0.2.189"
 nucleo-matcher = "0.3"
 pulldown-cmark = { version = "0.13.6", default-features = false }
@@ -30,7 +30,7 @@ two-face = { version = "0.5.3", default-features = false, features = ["syntect-f
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSImage", "NSMenu", "NSMenuItem", "NSResponder", "NSView"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSResponder"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSGeometry", "NSString", "objc2-core-foundation"] }
 
 [lints.clippy]

@@ -51,11 +51,10 @@ pub(super) fn show(view: &mut ReviewView, ui: &mut Ui<'_>) {
         &measure_title_strip(view, ui, start_left),
         view.tree_visible,
     );
-    let mode_label = truncate_mode_label_to_width(
-        &view.review.mode.label,
-        plan.mode_text_width(),
-        |text| measure_text(ui.font_system(), MODE_FONT, text),
-    );
+    let mode_label =
+        truncate_mode_label_to_width(&view.review.mode.label, plan.mode_text_width(), |text| {
+            measure_text(ui.font_system(), MODE_FONT, text)
+        });
     view.chrome_ui.overflow_pill = ui
         .row()
         .w_fill()
@@ -96,7 +95,9 @@ fn show_strip_start(
         .w(plan.start_width)
         .h_fill()
         .pl(start_left)
-        .when(plan.show_sort, |start| start.pr(theme::GAP).justify_between())
+        .when(plan.show_sort, |start| {
+            start.pr(theme::GAP).justify_between()
+        })
         .children(|ui| {
             tree_card::show_tree_toggle(view, ui);
             if plan.show_sort {

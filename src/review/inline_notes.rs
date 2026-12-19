@@ -24,12 +24,7 @@ enum EditorAction {
     Close,
 }
 
-pub(super) fn show_inline_comment(
-    view: &mut ReviewView,
-    ui: &mut Ui<'_>,
-    _row: usize,
-    anchor: LineRef,
-) {
+pub(super) fn show_inline_comment(view: &mut ReviewView, ui: &mut Ui<'_>, anchor: LineRef) {
     let palette = theme::get_palette(ui);
     let accent = view.review.mode.get_mode_colors(palette).accent;
     let pulse = get_pulse(view, ui, Some(anchor));
@@ -66,12 +61,7 @@ pub(super) fn show_inline_comment(
     }
 }
 
-pub(super) fn show_inline_thread(
-    view: &mut ReviewView,
-    ui: &mut Ui<'_>,
-    _row: usize,
-    thread: usize,
-) {
+pub(super) fn show_inline_thread(view: &mut ReviewView, ui: &mut Ui<'_>, thread: usize) {
     let palette = theme::get_palette(ui);
     let pulse = get_pulse(view, ui, view.threads[thread].anchor);
     let gutter = view.get_gutter_width();
@@ -88,12 +78,7 @@ pub(super) fn show_inline_thread(
     }
 }
 
-pub(super) fn show_resolved_thread(
-    view: &mut ReviewView,
-    ui: &mut Ui<'_>,
-    _row: usize,
-    thread: usize,
-) {
+pub(super) fn show_resolved_thread(view: &mut ReviewView, ui: &mut Ui<'_>, thread: usize) {
     let palette = theme::get_palette(ui);
     let pulse = get_pulse(view, ui, view.threads[thread].anchor);
     let gutter = view.get_gutter_width();

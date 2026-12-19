@@ -113,15 +113,21 @@ fn show_settings_body(
     };
     let mod_enter_pressed = take_mod_enter(ui);
     show_section(ui, "Editor", |ui| {
-        show_setting_row(ui, "Editor command", describe_override(EDITOR_ENV), true, |ui| {
-            let input = ui
-                .text_input(&mut modal.editor)
-                .placeholder(DEFAULT_EDITOR)
-                .response();
-            if focus {
-                ui.focus(&input);
-            }
-        });
+        show_setting_row(
+            ui,
+            "Editor command",
+            describe_override(EDITOR_ENV),
+            true,
+            |ui| {
+                let input = ui
+                    .text_input(&mut modal.editor)
+                    .placeholder(DEFAULT_EDITOR)
+                    .response();
+                if focus {
+                    ui.focus(&input);
+                }
+            },
+        );
     });
     let default_sort = modal.default_sort;
     let picked_sort = show_section(ui, "Review", |ui| {
@@ -187,7 +193,9 @@ fn show_setting_row<R>(
                         .text_color(theme::rgb(palette.text_muted));
                 }
             });
-        ui.row().when(fills, |control_box| control_box.w_fill()).children(control)
+        ui.row()
+            .when(fills, |control_box| control_box.w_fill())
+            .children(control)
     })
 }
 
