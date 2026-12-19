@@ -1,33 +1,15 @@
 use std::cmp::Ordering;
 
-#[cfg(not(target_os = "macos"))]
-use gpui::Entity;
-use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
-#[cfg(target_os = "macos")]
-use gpui::{Window, prelude::*};
-use gpui_component::Icon;
-#[cfg(not(target_os = "macos"))]
-use gpui_component::Sizable;
-#[cfg(not(target_os = "macos"))]
-use gpui_component::button::{Button, ButtonVariants};
-#[cfg(not(target_os = "macos"))]
-use gpui_component::menu::{DropdownMenu, PopupMenu};
+use cpui::Ui;
 
 use crate::attention::AttentionScores;
-use crate::file_icons::SORT_ICON;
 use crate::review::ReviewView;
-#[cfg(not(target_os = "macos"))]
-use crate::review::line_menu::build_menu_item;
-use crate::review::path_label::{Ellipsis, render_path_label};
 use crate::settings::{SortMode, get_settings};
-use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow};
-#[cfg(target_os = "macos")]
-use crate::window_chrome;
 
 pub(super) type Choice = (&'static str, bool, bool);
 
-pub(super) type PickChoice = fn(&mut ReviewView, usize, &mut Context<ReviewView>);
+pub(super) type PickChoice = fn(&mut ReviewView, usize);
 
 pub(super) const SORT_MODES: [SortMode; 3] =
     [SortMode::Default, SortMode::Attention, SortMode::Guided];
@@ -71,16 +53,16 @@ fn is_sort_available(mode: SortMode, scores: &AttentionScores) -> bool {
 }
 
 impl ReviewView {
-    pub(super) fn toggle_attention_sort(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_attention_sort(&mut self) {
         let mode = if self.is_attention_sorted() {
             SortMode::Default
         } else {
             SortMode::Attention
         };
-        self.set_sort_mode(mode, cx);
+        self.set_sort_mode(mode);
     }
 
-    fn set_sort_mode(&mut self, mode: SortMode, cx: &mut Context<Self>) {
+    fn set_sort_mode(&mut self, mode: SortMode) {
         if !is_sort_available(mode, &self.attention_scores) {
             return;
         }
@@ -88,7 +70,6 @@ impl ReviewView {
         self.guided_open_sections.clear();
         self.guided_closed_sections.clear();
         self.apply_file_order();
-        cx.notify();
     }
 
     pub(crate) fn apply_file_order(&mut self) {
@@ -145,46 +126,7 @@ impl ReviewView {
             .collect()
     }
 
-    pub(super) fn render_file_label(
-        &self,
-        name: &SharedString,
-        file: usize,
-        palette: &Palette,
-    ) -> AnyElement {
-        let label = div().flex_1().min_w_0().pl_1p5();
-        if !self.is_attention_sorted() {
-            return label
-                .overflow_hidden()
-                .child(render_path_label(name.clone(), Ellipsis::End))
-                .into_any_element();
-        }
-        label
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .overflow_hidden()
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .child(render_path_label(name.clone(), Ellipsis::End)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.text_muted))
-                    .child(render_path_label(
-                        get_folder_path(&self.review.files[file].path).into(),
-                        Ellipsis::Start,
-                    )),
-            )
-            .into_any_element()
-    }
-
-    fn list_sort_choices(&self) -> [Choice; 3] {
+    pub(super) fn list_sort_choices(&self) -> [Choice; 3] {
         let shown = if self.is_guided() {
             SortMode::Guided
         } else if self.is_attention_sorted() {
@@ -202,91 +144,23 @@ impl ReviewView {
     }
 }
 
-#[cfg(target_os = "macos")]
-impl ReviewView {
-    pub(super) fn render_sort_button(
-        &self,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        window_chrome::prevent_titlebar_drag(
-            div()
-                .id("sort-button")
-                .flex_none()
-                .mr(px(3.))
-                .p_1()
-                .rounded_md()
-                .cursor_pointer()
-                .text_color(rgb(palette.text_muted))
-                .hover(|style| style.bg(rgb(palette.hover)))
-                .on_click(cx.listener(|view, _, window, cx| {
-                    open_choice_menu(view.list_sort_choices(), pick_sort_choice, window, cx)
-                }))
-                .child(Icon::empty().path(SORT_ICON).size(px(14.))),
-        )
-        .into_any_element()
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-impl ReviewView {
-    pub(super) fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.entity();
-        Button::new("sort-button")
-            .ghost()
-            .small()
-            .icon(Icon::empty().path(SORT_ICON))
-            .dropdown_menu(move |menu, _, cx| {
-                let choices = view.read(cx).list_sort_choices();
-                build_choice_menu(menu, &view, choices, pick_sort_choice)
-            })
-            .into_any_element()
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub(super) fn open_choice_menu<const N: usize>(
-    choices: [Choice; N],
-    pick: PickChoice,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
-) {
-    cx.spawn_in(window, async move |view, cx| {
-        if let Some(choice) = crate::native_menu::show_choice_menu(
-            choices
-                .into_iter()
-                .map(|(label, checked, enabled)| (label.to_string(), checked, enabled)),
-        ) {
-            view.update(cx, |view, cx| pick(view, choice, cx)).ok();
-        }
-    })
-    .detach();
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(super) fn build_choice_menu<const N: usize>(
-    menu: PopupMenu,
-    view: &Entity<ReviewView>,
-    choices: [Choice; N],
-    pick: PickChoice,
-) -> PopupMenu {
-    choices
-        .into_iter()
-        .enumerate()
-        .fold(menu, |menu, (index, (label, checked, enabled))| {
-            menu.item(
-                build_menu_item(label, view.clone(), move |view, _, cx| {
-                    pick(view, index, cx)
-                })
-                .checked(checked)
-                .disabled(!enabled),
-            )
-        })
-}
-
-fn pick_sort_choice(view: &mut ReviewView, choice: usize, cx: &mut Context<ReviewView>) {
+pub(super) fn pick_sort_choice(view: &mut ReviewView, choice: usize) {
     if let Some(mode) = SORT_MODES.get(choice) {
-        view.set_sort_mode(*mode, cx)
+        view.set_sort_mode(*mode)
+    }
+}
+
+pub(super) fn show_sort_button(view: &mut ReviewView, ui: &mut Ui<'_>) {
+    if ui.button("Sort").ghost().small().clicked() {
+        view.toggle_attention_sort();
+    }
+}
+
+pub(super) fn show_file_label(view: &mut ReviewView, ui: &mut Ui<'_>, name: &str, file: usize) {
+    ui.text(name).truncate();
+    if view.is_attention_sorted() {
+        ui.text(get_folder_path(&view.review.files[file].path))
+            .truncate();
     }
 }
 
@@ -294,7 +168,7 @@ fn get_file_name(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
-fn get_folder_path(path: &str) -> String {
+pub(super) fn get_folder_path(path: &str) -> String {
     path.rsplit_once('/')
         .map_or_else(String::new, |(folder, _)| folder.to_string())
 }

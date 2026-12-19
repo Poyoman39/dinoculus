@@ -1,17 +1,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpui::{
-    Context, FontWeight, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
-    Task, Window, div, rgb,
-};
+use cpui::Ui;
 
 use crate::load::LoadStep;
-use crate::spinner::{SpinnerSize, render_spinner};
-use crate::stolen_line::{StolenLine, render_stolen_line};
-use crate::theme;
-use crate::window_chrome;
-use gpui_component::window_border;
+use crate::spinner::{SpinnerSize, show_spinner};
+use crate::stolen_line::{StolenLine, show_stolen_line};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -50,107 +44,44 @@ fn describe_step(step: &LoadStep) -> String {
     }
 }
 
-pub struct LoadingView {
+pub struct LoadingScreen {
     progress: Arc<LoadProgress>,
-    error: Option<SharedString>,
-    ticker: Option<Task<()>>,
+    error: Option<String>,
     stolen_line: StolenLine,
-    _appearance: Subscription,
 }
 
-impl LoadingView {
-    pub fn new(progress: Arc<LoadProgress>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            theme::apply_appearance(window.appearance(), cx);
-            cx.notify();
-        });
-        let ticker = cx.spawn(async move |view, cx| {
-            while view.update(cx, |_, cx| cx.notify()).is_ok() {
-                cx.background_executor().timer(TICK_INTERVAL).await;
-            }
-        });
+impl LoadingScreen {
+    pub fn new(progress: Arc<LoadProgress>) -> Self {
         Self {
             progress,
             error: None,
-            ticker: Some(ticker),
             stolen_line: StolenLine::pick(),
-            _appearance: appearance,
         }
     }
 
-    pub fn show_error(&mut self, error: SharedString, cx: &mut Context<Self>) {
+    pub fn show_error(&mut self, error: String) {
         self.error = Some(error);
-        self.ticker = None;
-        cx.notify();
     }
-}
 
-impl Render for LoadingView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = theme::get_palette(cx);
-        let radii = window_chrome::update_window(window, cx);
-        let client_decorated = window_chrome::is_client_decorated(window);
-        let content = match &self.error {
-            None => div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_1()
-                .text_color(rgb(palette.text_muted))
-                .child(render_spinner("loading-spinner", SpinnerSize::Large))
-                .child("Loading review…")
-                .children(
-                    self.progress
-                        .describe()
-                        .map(|step| div().text_sm().child(step)),
-                )
-                .child(render_stolen_line(self.stolen_line, cx)),
-            Some(error) => div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(palette.text))
-                        .child("Cannot load the review"),
-                )
-                .child(
-                    div()
-                        .text_color(rgb(palette.removed_text))
-                        .child(error.clone()),
-                ),
-        };
-        let titlebar = client_decorated.then(|| {
-            window_chrome::render_title_bar(
-                window,
-                cx,
-                palette,
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .child("dinoculus"),
-            )
-        });
-        let body = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(rgb(palette.window))
-            .children(titlebar)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(content),
-            );
-        window_border().child(window_chrome::apply_radii(body, radii))
+    pub fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.column()
+            .fill()
+            .center()
+            .gap(4)
+            .children(|ui| match &self.error {
+                None => {
+                    ui.request_repaint_after(TICK_INTERVAL);
+                    show_spinner(ui, SpinnerSize::Large);
+                    ui.text("Loading review…");
+                    if let Some(step) = self.progress.describe() {
+                        ui.text(step).text_sm();
+                    }
+                    show_stolen_line(ui, self.stolen_line);
+                }
+                Some(error) => {
+                    ui.text("Cannot load the review");
+                    ui.text(error.as_str());
+                }
+            });
     }
 }

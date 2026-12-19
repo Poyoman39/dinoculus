@@ -1,10 +1,7 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Duration;
 
-use gpui::{
-    Animation, AnimationExt, ElementId, IntoElement, RenderImage, div, img, prelude::*, px,
-};
-use image::{Frame, ImageBuffer};
+use cpui::{Bitmap, Ui};
 use resvg::{tiny_skia, usvg};
 
 const CYCLE: Duration = Duration::from_millis(2600);
@@ -19,10 +16,8 @@ const PUPIL_KEYFRAMES: [(f32, f32); 6] = [
     (1., -12.),
 ];
 
-static SMALL_FRAMES: LazyLock<Vec<Arc<RenderImage>>> =
-    LazyLock::new(|| build_frames(SpinnerSize::Small));
-static LARGE_FRAMES: LazyLock<Vec<Arc<RenderImage>>> =
-    LazyLock::new(|| build_frames(SpinnerSize::Large));
+static SMALL_FRAMES: LazyLock<Vec<Bitmap>> = LazyLock::new(|| build_frames(SpinnerSize::Small));
+static LARGE_FRAMES: LazyLock<Vec<Bitmap>> = LazyLock::new(|| build_frames(SpinnerSize::Large));
 
 #[derive(Clone, Copy)]
 pub enum SpinnerSize {
@@ -38,7 +33,7 @@ impl SpinnerSize {
         }
     }
 
-    fn get_frames(self) -> &'static [Arc<RenderImage>] {
+    fn get_frames(self) -> &'static [Bitmap] {
         match self {
             Self::Small => &SMALL_FRAMES,
             Self::Large => &LARGE_FRAMES,
@@ -46,7 +41,7 @@ impl SpinnerSize {
     }
 }
 
-fn build_frames(size: SpinnerSize) -> Vec<Arc<RenderImage>> {
+fn build_frames(size: SpinnerSize) -> Vec<Bitmap> {
     let raster = (size.get_display_pixels() * RASTER_SCALE) as u32;
     (0..FRAME_COUNT)
         .map(|index| get_pupil_offset(index as f32 / FRAME_COUNT as f32))
@@ -68,18 +63,17 @@ fn get_pupil_offset(progress: f32) -> f32 {
         })
 }
 
-pub(crate) fn rasterize_frame(svg: &str, raster: u32) -> Option<Arc<RenderImage>> {
+pub(crate) fn rasterize_frame(svg: &str, raster: u32) -> Option<Bitmap> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
     let mut pixmap = tiny_skia::Pixmap::new(raster, raster)?;
     resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
-    let bgra = pixmap
+    let rgba: Vec<u8> = pixmap
         .pixels()
         .iter()
         .map(|pixel| pixel.demultiply())
-        .flat_map(|color| [color.blue(), color.green(), color.red(), color.alpha()])
+        .flat_map(|color| [color.red(), color.green(), color.blue(), color.alpha()])
         .collect();
-    let buffer = ImageBuffer::from_raw(raster, raster, bgra)?;
-    Some(Arc::new(RenderImage::new(vec![Frame::new(buffer)])))
+    Bitmap::from_rgba(raster, raster, rgba)
 }
 
 fn build_frame_svg(offset: f32, raster: u32) -> String {
@@ -88,15 +82,6 @@ fn build_frame_svg(offset: f32, raster: u32) -> String {
     )
 }
 
-pub fn render_spinner(id: impl Into<ElementId>, size: SpinnerSize) -> impl IntoElement {
-    let side = px(size.get_display_pixels());
-    let frames = size.get_frames();
-    div().flex_none().size(side).with_animation(
-        id,
-        Animation::new(CYCLE).repeat(),
-        move |spinner, delta| {
-            let frame = frames.get((delta * FRAME_COUNT as f32) as usize % FRAME_COUNT);
-            spinner.children(frame.map(|frame| img(frame.clone()).size(side)))
-        },
-    )
+pub fn show_spinner(ui: &mut Ui<'_>, size: SpinnerSize) {
+    ui.spinner().size(size.get_display_pixels());
 }

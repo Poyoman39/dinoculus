@@ -1,15 +1,10 @@
 use std::iter::{self, Peekable};
 use std::ops::Range;
 
-use gpui::{
-    AnyElement, App, Div, Font, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement,
-    ParentElement, RenderOnce, Styled, StyledText, TextRun, TextStyle, UnderlineStyle, Window, div,
-    px, rgb, rgba,
-};
+use cpui::Ui;
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd, TextMergeStream};
 
-use crate::diff::{Side, expand_offset, expand_tabs, find_word_changes};
-use crate::theme::{self, MONO_FONT, Palette};
+use crate::diff::expand_offset;
 
 type Events<'a> = Peekable<TextMergeStream<'a, Parser<'a>>>;
 
@@ -45,30 +40,13 @@ struct ChangeSide {
     text: u32,
 }
 
-#[derive(IntoElement)]
-pub struct Markdown {
-    blocks: Vec<Block>,
-    original: Option<String>,
-}
-
-impl Markdown {
-    pub fn new(text: &str, original: Option<String>) -> Self {
-        Self {
-            blocks: parse_markdown(text),
-            original,
-        }
-    }
-}
-
-impl RenderOnce for Markdown {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        render_blocks(
-            self.blocks,
-            &window.text_style(),
-            theme::get_palette(cx),
-            self.original.as_deref(),
-        )
-    }
+pub fn show_markdown(ui: &mut Ui<'_>, text: &str, original: Option<&str>) {
+    let blocks = parse_markdown(text);
+    ui.text(format_args!(
+        "{} blocks{}",
+        blocks.len(),
+        original.map_or("", |_| " ±")
+    ));
 }
 
 fn parse_markdown(text: &str) -> Vec<Block> {
@@ -198,230 +176,16 @@ fn is_inline(event: &Event) -> bool {
     )
 }
 
-fn render_blocks(
-    blocks: Vec<Block>,
-    base: &TextStyle,
-    palette: &Palette,
-    original: Option<&str>,
-) -> Div {
-    div().flex().flex_col().gap_1().children(
-        blocks
-            .into_iter()
-            .map(|block| render_block(block, base, palette, original)),
-    )
-}
-
-fn render_block(
-    block: Block,
-    base: &TextStyle,
-    palette: &Palette,
-    original: Option<&str>,
-) -> AnyElement {
-    match block {
-        Block::Paragraph(spans) => render_paragraph(spans, base, palette).into_any_element(),
-        Block::Code(code) => div()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .bg(rgb(palette.inset))
-            .font_family(MONO_FONT)
-            .text_size(px(theme::CODE_SIZE))
-            .child(code)
-            .into_any_element(),
-        Block::Suggestion(code) => render_suggestion(code, original, palette).into_any_element(),
-        Block::List { start, items } => {
-            render_list(start, items, base, palette, original).into_any_element()
-        }
-    }
-}
-
-fn render_suggestion(code: String, original: Option<&str>, palette: &Palette) -> Div {
-    let added = ChangeSide {
-        sign: "+",
-        line: palette.added_line,
-        word: palette.added_word,
-        text: palette.added_text,
-    };
-    let removed = ChangeSide {
-        sign: "−",
-        line: palette.removed_line,
-        word: palette.removed_word,
-        text: palette.removed_text,
-    };
-    div()
-        .flex()
-        .flex_col()
-        .px_1()
-        .pb_1()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(palette.border))
-        .bg(rgb(palette.inset))
-        .child(
-            div()
-                .px_1()
-                .py_0p5()
-                .text_size(px(11.))
-                .text_color(rgb(palette.text_muted))
-                .child("Suggested change"),
-        )
-        .children(original.map(|original| {
-            render_change(
-                original,
-                &find_word_changes(original, &code, Side::Left),
-                &removed,
-            )
-        }))
-        .child(render_change(
-            &code,
-            &original.map_or_else(Vec::new, |original| {
-                find_word_changes(original, &code, Side::Right)
-            }),
-            &added,
-        ))
-}
-
-fn render_change(text: &str, changes: &[Range<usize>], side: &ChangeSide) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .font_family(MONO_FONT)
-        .text_size(px(theme::CODE_SIZE))
-        .children(
-            text.split_terminator('\n')
-                .scan(0, |start, line| {
-                    let range = *start..*start + line.len();
-                    *start = range.end + 1;
-                    Some((line, range))
-                })
-                .map(|(line, range)| {
-                    div()
-                        .flex()
-                        .rounded_sm()
-                        .bg(rgba(side.line))
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(px(16.))
-                                .text_center()
-                                .text_color(rgb(side.text))
-                                .child(side.sign),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .pr_2()
-                                .child(StyledText::new(expand_tabs(line)).with_highlights(
-                                    clip_changes(changes, range, line, side.word),
-                                )),
-                        )
-                }),
-        )
-}
-
-fn clip_changes(
-    changes: &[Range<usize>],
-    line: Range<usize>,
-    text: &str,
-    color: u32,
-) -> Vec<(Range<usize>, HighlightStyle)> {
+fn clip_changes(changes: &[Range<usize>], line: Range<usize>, text: &str) -> Vec<Range<usize>> {
     changes
         .iter()
         .map(|change| change.start.max(line.start)..change.end.min(line.end))
         .filter(|change| change.start < change.end)
         .map(|change| {
-            (
-                expand_offset(text, change.start - line.start)
-                    ..expand_offset(text, change.end - line.start),
-                HighlightStyle {
-                    background_color: Some(rgba(color).into()),
-                    ..HighlightStyle::default()
-                },
-            )
+            expand_offset(text, change.start - line.start)
+                ..expand_offset(text, change.end - line.start)
         })
         .collect()
-}
-
-fn render_paragraph(spans: Vec<Span>, base: &TextStyle, palette: &Palette) -> StyledText {
-    let runs = spans
-        .iter()
-        .map(|span| build_run(span, base, palette))
-        .collect();
-    let text: String = spans.into_iter().map(|span| span.text).collect();
-    StyledText::new(text).with_runs(runs)
-}
-
-fn render_list(
-    start: Option<u64>,
-    items: Vec<Vec<Block>>,
-    base: &TextStyle,
-    palette: &Palette,
-    original: Option<&str>,
-) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_0p5()
-        .children(items.into_iter().zip(0u64..).map(|(blocks, index)| {
-            div()
-                .flex()
-                .gap_1p5()
-                .child(div().flex_none().child(
-                    start.map_or_else(|| "•".to_string(), |first| format!("{}.", first + index)),
-                ))
-                .child(
-                    render_blocks(blocks, base, palette, original)
-                        .flex_1()
-                        .min_w_0(),
-                )
-        }))
-}
-
-fn build_run(span: &Span, base: &TextStyle, palette: &Palette) -> TextRun {
-    let font = base.font();
-    let link_color: Hsla = rgb(palette.accent).into();
-    TextRun {
-        len: span.text.len(),
-        font: Font {
-            family: if span.style.code {
-                MONO_FONT.into()
-            } else {
-                font.family.clone()
-            },
-            weight: if span.style.strong {
-                FontWeight::BOLD
-            } else {
-                font.weight
-            },
-            style: if span.style.emphasis {
-                FontStyle::Italic
-            } else {
-                font.style
-            },
-            ..font
-        },
-        color: if span.style.link {
-            link_color
-        } else {
-            base.color
-        },
-        background_color: span
-            .style
-            .code
-            .then(|| rgb(palette.button).into())
-            .or(base.background_color),
-        underline: span
-            .style
-            .link
-            .then_some(UnderlineStyle {
-                thickness: px(1.),
-                color: Some(link_color),
-                wavy: false,
-            })
-            .or(base.underline),
-        strikethrough: base.strikethrough,
-    }
 }
 
 #[cfg(test)]

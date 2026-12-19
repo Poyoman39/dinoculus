@@ -1,9 +1,8 @@
-use gpui::{Entity, Focusable, Window, prelude::*};
-use gpui_component::input::TextareaState;
+use cpui::Ui;
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::diff::{DiffLine, FileDiff, LineKind, LineRef, get_raw_text};
-use crate::review::{ReviewView, Row, create_comment_input, slice_lines};
+use crate::review::{COMMENT_MAX_ROWS, FocusTarget, ReviewView, Row, slice_lines};
 
 pub(super) const SUGGESTION_FENCE: &str = "```suggestion";
 
@@ -16,17 +15,23 @@ pub struct Comment {
 pub struct CommentEditor {
     pub start: LineRef,
     pub anchor: LineRef,
-    pub input: Entity<TextareaState>,
+    pub text: String,
     pub badge: Option<Badge>,
 }
 
+#[derive(Default)]
+pub(super) struct NotesUi {}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CommentInputEvent {
+    Idle,
+    Changed,
+    Saved,
+    Cancelled,
+}
+
 impl ReviewView {
-    pub(super) fn open_comment_editor(
-        &mut self,
-        anchor: LineRef,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn open_comment_editor(&mut self, anchor: LineRef) {
         if self
             .editor
             .as_ref()
@@ -38,41 +43,31 @@ impl ReviewView {
             start: anchor,
             body: String::new(),
         });
-        self.show_comment_editor(existing.start, anchor, &existing.body, window, cx);
+        self.show_comment_editor(existing.start, anchor, &existing.body);
     }
 
-    pub fn show_comment_editor(
-        &mut self,
-        start: LineRef,
-        anchor: LineRef,
-        existing: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn show_comment_editor(&mut self, start: LineRef, anchor: LineRef, existing: &str) {
         let (badge, text) =
             parse_badge(existing).map_or((None, existing), |(badge, rest)| (Some(badge), rest));
-        let input = create_comment_input("Leave a comment", text, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx), cx);
         self.editor = Some(CommentEditor {
             start,
             anchor,
-            input,
+            text: text.to_string(),
             badge,
         });
+        self.focus_request = Some(FocusTarget::CommentEditor);
         self.sync_rows();
         self.pending_reveal = self.rows.iter().position(|row| *row == Row::Editor);
-        self.save_drafts(cx);
-        cx.notify();
+        self.save_drafts();
     }
 
-    pub(super) fn delete_comment(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    pub(super) fn delete_comment(&mut self, anchor: LineRef) {
         self.comments.remove(&anchor);
         self.sync_rows();
-        self.save_drafts(cx);
-        cx.notify();
+        self.save_drafts();
     }
 
-    pub(super) fn toggle_badge_label(&mut self, label: Tag, cx: &mut Context<Self>) {
+    pub(super) fn toggle_badge_label(&mut self, label: Tag) {
         if let Some(editor) = self.editor.as_mut() {
             editor.badge = match editor.badge {
                 Some(badge) if badge.label.name == label.name => None,
@@ -81,20 +76,18 @@ impl ReviewView {
                     decoration: badge.and_then(|badge| badge.decoration),
                 }),
             };
-            self.save_drafts(cx);
-            cx.notify();
+            self.save_drafts();
         }
     }
 
-    pub(super) fn toggle_badge_decoration(&mut self, decoration: Tag, cx: &mut Context<Self>) {
+    pub(super) fn toggle_badge_decoration(&mut self, decoration: Tag) {
         if let Some(editor) = self.editor.as_mut() {
             editor.badge = editor.badge.map(|badge| Badge {
                 decoration: (badge.decoration.map(|tag| tag.name) != Some(decoration.name))
                     .then_some(decoration),
                 ..badge
             });
-            self.save_drafts(cx);
-            cx.notify();
+            self.save_drafts();
         }
     }
 
@@ -118,37 +111,24 @@ impl ReviewView {
             .flatten()
     }
 
-    pub(super) fn insert_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((input, lines)) = self
-            .get_suggestion()
-            .and_then(|lines| Some((self.editor.as_ref()?.input.clone(), lines)))
-        else {
-            return;
-        };
-        input.update(cx, |input, cx| {
-            let prefix = if input.cursor_position().character > 0 {
-                "\n"
-            } else {
-                ""
-            };
-            input.insert(format!("{prefix}{SUGGESTION_FENCE}\n{lines}"), window, cx);
-            let end = input.cursor_position();
-            input.insert("\n```", window, cx);
-            input.set_cursor_position(end, window, cx);
-        });
+    pub(super) fn build_suggestion(
+        &self,
+        caret_at_line_start: bool,
+    ) -> Option<(String, &'static str)> {
+        let lines = self.get_suggestion()?;
+        let prefix = if caret_at_line_start { "" } else { "\n" };
+        Some((format!("{prefix}{SUGGESTION_FENCE}\n{lines}"), "\n```"))
     }
 
-    pub(super) fn close_editor(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_editor(&mut self) {
         self.editor = None;
         self.sync_rows();
-        self.save_drafts(cx);
-        cx.notify();
+        self.save_drafts();
     }
 
-    pub(super) fn save_editor(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_editor(&mut self) {
         if let Some(editor) = self.editor.as_ref() {
-            let value = editor.input.read(cx).value();
-            let text = value.trim();
+            let text = editor.text.trim();
             if text.is_empty() {
                 self.comments.remove(&editor.anchor);
             } else {
@@ -162,7 +142,29 @@ impl ReviewView {
                 );
             }
         }
-        self.close_editor(cx);
+        self.close_editor();
+    }
+}
+
+pub(super) fn show_comment_input(
+    ui: &mut Ui<'_>,
+    text: &mut String,
+    placeholder: &str,
+    focus: bool,
+) -> CommentInputEvent {
+    let input = ui
+        .text_input(text)
+        .placeholder(placeholder)
+        .multiline(1)
+        .max_rows(COMMENT_MAX_ROWS)
+        .response();
+    if focus {
+        ui.focus(&input);
+    }
+    if input.changed() {
+        CommentInputEvent::Changed
+    } else {
+        CommentInputEvent::Idle
     }
 }
 

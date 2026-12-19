@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 mod attention;
 mod badge;
 mod button;
@@ -22,7 +24,6 @@ mod spinner;
 mod stolen_line;
 mod submit;
 mod theme;
-mod trace;
 mod tree;
 mod update;
 mod version;
@@ -36,29 +37,24 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
 
 use clap::{ArgGroup, CommandFactory, Parser, Subcommand, error::ErrorKind};
-use gpui::{
-    App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
-    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
-    actions, point, px, size,
-};
-use gpui_component::Root;
-use gpui_platform::application;
+use cpui::{App, Options, Ui, Waker};
 
 use crate::command::{TIMEOUT, run_shell};
 use crate::load::{
     LoadCheck, LoadStep, Loaded, build_local_changes_load, check_load, check_raw, load_raw,
     load_review,
 };
-use crate::loading::{LoadProgress, LoadingView};
-use crate::review::file_finder::bind_file_finder_keys;
-use crate::review::review_keys::{OpenSettings, bind_review_keys};
-use crate::review::search_bar::bind_search_keys;
+use crate::loading::{LoadProgress, LoadingScreen};
+use crate::review::review_keys::build_keymap;
 use crate::review::{Commands, ReviewView};
 use crate::settings::get_repo_root;
 
-actions!(dinoculus, [Quit]);
+const WINDOW_WIDTH: f32 = 1440.;
+const WINDOW_HEIGHT: f32 = 920.;
 
 const ENVIRONMENT_HELP: &str = "Environment:
   DINOCULUS_EDITOR        Editor command, overrides the config files
@@ -144,6 +140,102 @@ enum Source {
     Stdin(String),
 }
 
+type LoadResult = Result<(Option<String>, Loaded), String>;
+
+struct LoadRequest {
+    source: Source,
+    submit: Option<String>,
+    stdout: bool,
+}
+
+struct PendingLoad {
+    receiver: Receiver<LoadResult>,
+    submit: Option<String>,
+    stdout: bool,
+}
+
+enum Screen {
+    Loading(LoadingScreen),
+    Review(Box<ReviewView>),
+}
+
+struct DinoculusApp {
+    request: Option<LoadRequest>,
+    pending: Option<PendingLoad>,
+    progress: Arc<LoadProgress>,
+    screen: Screen,
+    failed: Rc<Cell<bool>>,
+}
+
+impl App for DinoculusApp {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if let Some(request) = self.request.take() {
+            ui.focus_window();
+            self.start_load(request, ui.waker());
+        }
+        self.finish_load(ui.waker());
+        match &mut self.screen {
+            Screen::Loading(loading) => loading.ui(ui),
+            Screen::Review(view) => view.ui(ui),
+        }
+    }
+}
+
+impl DinoculusApp {
+    fn start_load(&mut self, request: LoadRequest, waker: Waker) {
+        #[cfg(target_os = "macos")]
+        dock_icon::set_dock_icon();
+        let LoadRequest {
+            source,
+            submit,
+            stdout,
+        } = request;
+        let (sender, receiver) = channel();
+        let progress = self.progress.clone();
+        thread::spawn(move || {
+            sender
+                .send(read_source(source, &|step| progress.report(step)))
+                .ok();
+            waker.wake();
+        });
+        self.pending = Some(PendingLoad {
+            receiver,
+            submit,
+            stdout,
+        });
+    }
+
+    fn finish_load(&mut self, waker: Waker) {
+        let Some(result) = self
+            .pending
+            .as_ref()
+            .and_then(|pending| pending.receiver.try_recv().ok())
+        else {
+            return;
+        };
+        let Some(PendingLoad { submit, stdout, .. }) = self.pending.take() else {
+            return;
+        };
+        match result {
+            Ok((load, loaded)) => {
+                let commands = Commands {
+                    load,
+                    submit,
+                    stdout,
+                };
+                self.screen = Screen::Review(Box::new(ReviewView::new(commands, loaded, waker)));
+            }
+            Err(error) => {
+                eprintln!("dinoculus: {error}");
+                self.failed.set(true);
+                if let Screen::Loading(loading) = &mut self.screen {
+                    loading.show_error(error);
+                }
+            }
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::try_parse().unwrap_or_else(|error| {
         if error.kind() == ErrorKind::DisplayVersion && io::stdout().is_terminal() {
@@ -189,14 +281,32 @@ fn open_review(
     }
     update::start_at_launch();
     let failed = Rc::new(Cell::new(false));
-    let failed_flag = failed.clone();
-    application()
-        .with_assets(file_icons::Assets)
-        .run(move |cx| open_review_window(source, submit, stdout, failed_flag, cx));
-    if failed.get() {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+    let progress = Arc::new(LoadProgress::default());
+    let app = DinoculusApp {
+        request: Some(LoadRequest {
+            source,
+            submit,
+            stdout,
+        }),
+        pending: None,
+        screen: Screen::Loading(LoadingScreen::new(progress.clone())),
+        progress,
+        failed: failed.clone(),
+    };
+    let (light, dark) = theme::build_themes();
+    let options = Options::new("dinoculus")
+        .size(WINDOW_WIDTH, WINDOW_HEIGHT)
+        .centered()
+        .integrated_title_bar(true)
+        .themes(light, dark)
+        .keymap(build_keymap());
+    match cpui::run(options, app) {
+        Err(error) => {
+            eprintln!("dinoculus: cannot open window: {error}");
+            ExitCode::FAILURE
+        }
+        Ok(()) if failed.get() => ExitCode::FAILURE,
+        Ok(()) => ExitCode::SUCCESS,
     }
 }
 
@@ -358,111 +468,4 @@ fn print_git_diff_load() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn open_review_window(
-    source: Source,
-    submit: Option<String>,
-    stdout: bool,
-    failed: Rc<Cell<bool>>,
-    cx: &mut App,
-) {
-    #[cfg(target_os = "macos")]
-    dock_icon::set_dock_icon();
-    gpui_component::init(cx);
-    bind_search_keys(cx);
-    bind_file_finder_keys(cx);
-    bind_review_keys(cx);
-    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-    cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.set_menus(vec![Menu {
-        name: "dinoculus".into(),
-        items: vec![
-            MenuItem::action("Settings…", OpenSettings),
-            MenuItem::separator(),
-            MenuItem::action("Quit dinoculus", Quit),
-        ],
-        disabled: false,
-    }]);
-    cx.on_window_closed(|cx, _| cx.quit()).detach();
-    let options = WindowOptions {
-        titlebar: Some(TitlebarOptions {
-            title: Some("dinoculus".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(px(14.), px(12.))),
-        }),
-        window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
-        window_background: if cfg!(target_os = "linux") {
-            WindowBackgroundAppearance::Transparent
-        } else {
-            WindowBackgroundAppearance::Opaque
-        },
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1440.), px(920.)),
-            cx,
-        ))),
-        ..WindowOptions::default()
-    };
-    let progress = Arc::new(LoadProgress::default());
-    let open_progress = progress.clone();
-    let open = cx.open_window(options, move |window, cx| {
-        theme::apply_appearance(window.appearance(), cx);
-        cx.new(|cx| LoadingView::new(open_progress.clone(), window, cx))
-    });
-    cx.spawn(async move |cx| match open.await {
-        Ok(handle) => cx.update(|cx| {
-            cx.activate(true);
-            start_load(source, submit, stdout, failed, progress, handle, cx);
-        }),
-        Err(error) => cx.update(|cx| {
-            eprintln!("dinoculus: cannot open window: {error}");
-            cx.quit();
-        }),
-    })
-    .detach();
-}
-
-fn start_load(
-    source: Source,
-    submit: Option<String>,
-    stdout: bool,
-    failed: Rc<Cell<bool>>,
-    progress: Arc<LoadProgress>,
-    handle: WindowHandle<LoadingView>,
-    cx: &mut App,
-) {
-    cx.spawn(async move |cx| {
-        let result = cx
-            .background_executor()
-            .spawn(async move { read_source(source, &|step| progress.report(step)) })
-            .await;
-        handle
-            .update(cx, |view, window, cx| match result {
-                Ok((load, loaded)) => {
-                    window.replace_root(cx, |window, cx| {
-                        let view = cx.new(|cx| {
-                            ReviewView::new(
-                                Commands {
-                                    load,
-                                    submit,
-                                    stdout,
-                                },
-                                loaded,
-                                window,
-                                cx,
-                            )
-                        });
-                        Root::new(view, window, cx)
-                    });
-                }
-                Err(error) => {
-                    eprintln!("dinoculus: {error}");
-                    failed.set(true);
-                    view.show_error(error.into(), cx);
-                }
-            })
-            .ok();
-    })
-    .detach();
 }

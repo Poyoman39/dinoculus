@@ -2,8 +2,8 @@ use std::ops::Range;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
+use std::thread;
 
-use gpui::{Context, SharedString, Task};
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{
     Color, ScopeSelectors, Style, StyleModifier, Theme, ThemeItem, ThemeSettings,
@@ -12,7 +12,6 @@ use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 use crate::diff::{DiffLine, FileDiff, Hunk, LineKind, expand_tabs};
 use crate::load::Preview;
-use crate::review::ReviewView;
 
 static HIGHLIGHTER: LazyLock<Highlighter> = LazyLock::new(Highlighter::load);
 const MAX_LINES: usize = 5000;
@@ -273,79 +272,67 @@ fn decode_token(color: Color) -> Option<Token> {
 }
 
 pub struct FullSource {
-    pub lines: Vec<SharedString>,
+    pub lines: Vec<Arc<str>>,
     pub spans: Option<Vec<LineSpans>>,
+}
+
+pub struct HighlightedFile {
+    pub file: usize,
+    pub spans: Option<FileSpans>,
+    pub full_source: Option<FullSource>,
 }
 
 pub fn spawn_highlighting(
     files: Arc<[FileDiff]>,
     sources: Arc<[Option<Preview>]>,
-    cx: &mut Context<ReviewView>,
-) -> Task<()> {
-    cx.spawn(async move |view, cx| {
-        let background = cx.background_executor().clone();
-        for file in 0..files.len() {
-            let diffs = files.clone();
-            let sources = sources.clone();
-            let (spans, full_source) = background
-                .spawn(async move {
-                    let diff = &diffs[file];
-                    let source = sources[file].as_ref().filter(|_| !diff.hunks.is_empty());
-                    let old = source.and_then(|source| read_full_source(source.old.as_deref()));
-                    let new = source.and_then(|source| read_full_source(source.new.as_deref()));
-                    let (spans, source_spans) = HIGHLIGHTER
-                        .highlight_file(diff, old.as_deref(), new.as_deref())
-                        .map_or((None, None), |highlighted| {
-                            (Some(highlighted.hunks), highlighted.source)
-                        });
-                    let full_source = new.map(|content| FullSource {
-                        lines: content
-                            .lines()
-                            .map(|line| SharedString::from(line.to_string()))
-                            .collect(),
-                        spans: source_spans,
-                    });
-                    (spans, full_source)
-                })
-                .await;
-            let stored = view.update(cx, |view, cx| {
-                if spans.is_some() {
-                    view.highlights[file] = spans;
-                    cx.notify();
-                }
-                if full_source.is_some() {
-                    view.full_sources[file] = full_source;
-                    view.sync_rows();
-                    cx.notify();
-                }
-            });
-            if stored.is_err() {
-                return;
-            }
-        }
-    })
+    deliver: impl Fn(HighlightedFile) -> bool + Send + 'static,
+) {
+    thread::spawn(move || {
+        (0..files.len())
+            .map(|file| highlight_with_source(&files, &sources, file))
+            .try_for_each(|highlighted| deliver(highlighted).then_some(()))
+    });
+}
+
+fn highlight_with_source(
+    files: &[FileDiff],
+    sources: &[Option<Preview>],
+    file: usize,
+) -> HighlightedFile {
+    let diff = &files[file];
+    let source = sources[file].as_ref().filter(|_| !diff.hunks.is_empty());
+    let old = source.and_then(|source| read_full_source(source.old.as_deref()));
+    let new = source.and_then(|source| read_full_source(source.new.as_deref()));
+    let (spans, source_spans) = HIGHLIGHTER
+        .highlight_file(diff, old.as_deref(), new.as_deref())
+        .map_or((None, None), |highlighted| {
+            (Some(highlighted.hunks), highlighted.source)
+        });
+    let full_source = new.map(|content| FullSource {
+        lines: content.lines().map(Arc::from).collect(),
+        spans: source_spans,
+    });
+    HighlightedFile {
+        file,
+        spans,
+        full_source,
+    }
 }
 
 pub fn spawn_file_highlighting(
     files: Arc<[FileDiff]>,
     file: usize,
-    cx: &mut Context<ReviewView>,
-) -> Task<()> {
-    cx.spawn(async move |view, cx| {
-        let spans = cx
-            .background_executor()
-            .spawn(async move {
-                HIGHLIGHTER
-                    .highlight_file(&files[file], None, None)
-                    .map(|highlighted| highlighted.hunks)
-            })
-            .await;
-        view.update(cx, |view, cx| {
-            view.highlights[file] = spans;
-            cx.notify();
+    deliver: impl FnOnce(HighlightedFile) + Send + 'static,
+) {
+    thread::spawn(move || {
+        deliver(HighlightedFile {
+            file,
+            spans: HIGHLIGHTER
+                .highlight_file(&files[file], None, None)
+                .map(|highlighted| highlighted.hunks),
+            full_source: None,
         })
-        .ok();
-    })
+    });
 }
 
 fn read_full_source(path: Option<&Path>) -> Option<String> {

@@ -1,35 +1,31 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui::{Context, Entity, IntoElement, SharedString, Window};
-use gpui_component::input::TextareaState;
+use cpui::Ui;
 
 use crate::attention::{AttentionScores, build_attention_scores};
-use crate::button::{Segment, render_segmented};
 use crate::diff::{FileDiff, LineRef};
 use crate::drafts::{
     Drafts, drop_changed_viewed, find_viewed_files, locate_comment, remap_comments,
 };
 use crate::load::{Diff, Preview, Refs};
-use crate::review::ReviewView;
 use crate::review::attention_sort::AttentionSort;
 use crate::review::comments::Comment;
-use crate::review::threads::{PlacedThread, ReplyInputs, place_threads};
-use crate::theme::Palette;
-use crate::window_chrome;
+use crate::review::threads::{PlacedThread, place_threads};
+use crate::review::{ReviewView, RowScroll};
 
 pub(super) struct ParkedDiff {
     refs: Refs,
     files: Arc<[FileDiff]>,
     previews: Vec<Option<Preview>>,
     sources: Arc<[Option<Preview>]>,
-    origins: HashMap<(usize, usize), SharedString>,
+    origins: HashMap<(usize, usize), Arc<str>>,
     attention_scores: AttentionScores,
     attention_sort: AttentionSort,
     threads: Vec<PlacedThread>,
     comments: BTreeMap<LineRef, Comment>,
-    viewed_files: HashSet<SharedString>,
-    collapsed_files: HashSet<SharedString>,
+    viewed_files: HashSet<Arc<str>>,
+    collapsed_files: HashSet<Arc<str>>,
 }
 
 #[derive(Clone, Copy)]
@@ -39,7 +35,7 @@ pub struct DiffParts<'a> {
     pub files: &'a [FileDiff],
     pub threads: &'a [PlacedThread],
     pub comments: &'a BTreeMap<LineRef, Comment>,
-    pub viewed_files: &'a HashSet<SharedString>,
+    pub viewed_files: &'a HashSet<Arc<str>>,
 }
 
 impl ReviewView {
@@ -99,30 +95,6 @@ impl ReviewView {
         self.resolves.retain(|id| open.get(id) == Some(&true));
     }
 
-    pub(super) fn replace_reply_input(
-        &mut self,
-        id: &str,
-        inline: bool,
-        input: &Entity<TextareaState>,
-    ) {
-        self.threads
-            .iter_mut()
-            .chain(
-                self.parked_diffs
-                    .iter_mut()
-                    .flatten()
-                    .flat_map(|parked| parked.threads.iter_mut()),
-            )
-            .filter(|placed| placed.thread.id == id)
-            .for_each(|placed| {
-                if inline {
-                    placed.inline_reply = input.clone();
-                } else {
-                    placed.reply = input.clone();
-                }
-            });
-    }
-
     pub(super) fn activate_diff(&mut self, index: usize) {
         let Some(parked) = self.parked_diffs.get_mut(index).and_then(Option::take) else {
             return;
@@ -160,11 +132,11 @@ impl ReviewView {
         self.parked_diffs[self.active_diff] = Some(parked);
     }
 
-    pub(super) fn switch_diff(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn switch_diff(&mut self, index: usize) {
         if !self.parked_diffs.get(index).is_some_and(Option::is_some) {
             return;
         }
-        self.save_editor(cx);
+        self.save_editor();
         self.park_active();
         self.activate_diff(index);
         self.flash = None;
@@ -174,34 +146,15 @@ impl ReviewView {
         self.hovered_word = None;
         self.pending_reveal = None;
         self.attention_hovered = None;
-        self.reset_file_state(cx);
+        self.reset_file_state();
         self.discard_full_list();
-        self.update_search_matches(cx);
+        self.update_search_matches();
         self.replace_rows(self.build_rows());
-        self.list_state.reset(self.rows.len());
-        cx.notify();
+        self.request_scroll(RowScroll::Top(0, 0.));
     }
 
-    pub(super) fn replace_diffs(
-        &mut self,
-        diffs: Vec<Diff>,
-        next_active: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> usize {
+    pub(super) fn replace_diffs(&mut self, diffs: Vec<Diff>, next_active: usize) -> usize {
         self.park_active();
-        let mut reply_inputs: ReplyInputs = self
-            .parked_diffs
-            .iter()
-            .flatten()
-            .flat_map(|parked| parked.threads.iter())
-            .map(|placed| {
-                (
-                    placed.thread.id.clone(),
-                    (placed.reply.clone(), placed.inline_reply.clone()),
-                )
-            })
-            .collect();
         let mut previous: HashMap<Option<String>, ParkedDiff> =
             std::mem::take(&mut self.diff_names)
                 .into_iter()
@@ -213,19 +166,11 @@ impl ReviewView {
             .into_iter()
             .map(|diff| match previous.remove(&diff.name) {
                 Some(mut parked) => {
-                    let dropped =
-                        refresh_parked_diff(&mut parked, diff, &mut reply_inputs, window, cx);
+                    let dropped = refresh_parked_diff(&mut parked, diff);
                     (Some(parked), dropped)
                 }
                 None => {
-                    let (parked, _) = build_parked_diff(
-                        diff,
-                        Drafts::default(),
-                        &mut reply_inputs,
-                        &BTreeMap::new(),
-                        window,
-                        cx,
-                    );
+                    let (parked, _) = build_parked_diff(diff, Drafts::default(), &BTreeMap::new());
                     (Some(parked), 0)
                 }
             })
@@ -235,42 +180,24 @@ impl ReviewView {
         self.retain_thread_drafts();
         dropped.into_iter().sum()
     }
+}
 
-    pub(super) fn render_diff_switch(
-        &self,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let segments = self
-            .diff_names
-            .iter()
-            .enumerate()
-            .map(|(index, name)| Segment {
-                label: name.clone().unwrap_or_default().into(),
-                selected: index == self.active_diff,
-                on_click: Box::new(cx.listener(move |view, _, _, cx| view.switch_diff(index, cx))),
-            })
-            .collect();
-        window_chrome::prevent_titlebar_drag(render_segmented("diff", segments, palette))
-    }
+pub(super) fn show_diff_switch(view: &mut ReviewView, ui: &mut Ui<'_>) {
+    ui.text(view.get_active_name().unwrap_or_default());
 }
 
 pub(super) fn build_parked_diffs(
     diffs: Vec<Diff>,
     active: usize,
     drafts: Vec<Drafts>,
-    reply_inputs: &mut ReplyInputs,
     viewed: &BTreeMap<String, u64>,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
 ) -> (Vec<Option<ParkedDiff>>, Option<(LineRef, Comment)>) {
     let (parked_diffs, editors): (Vec<_>, Vec<_>) = diffs
         .into_iter()
         .zip(drafts)
         .enumerate()
         .map(|(index, (diff, drafts))| {
-            let (mut parked, editor) =
-                build_parked_diff(diff, drafts, reply_inputs, viewed, window, cx);
+            let (mut parked, editor) = build_parked_diff(diff, drafts, viewed);
             if index == active {
                 (Some(parked), editor)
             } else {
@@ -287,12 +214,9 @@ pub(super) fn build_parked_diffs(
 fn build_parked_diff(
     diff: Diff,
     drafts: Drafts,
-    reply_inputs: &mut ReplyInputs,
     viewed: &BTreeMap<String, u64>,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
 ) -> (ParkedDiff, Option<(LineRef, Comment)>) {
-    let threads = place_threads(&diff.files, diff.threads, reply_inputs, window, cx);
+    let threads = place_threads(&diff.files, diff.threads);
     let viewed_files = find_viewed_files(viewed, &diff.files);
     let editor = drafts
         .editor
@@ -318,13 +242,7 @@ fn build_parked_diff(
     (parked, editor)
 }
 
-fn refresh_parked_diff(
-    parked: &mut ParkedDiff,
-    diff: Diff,
-    reply_inputs: &mut ReplyInputs,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
-) -> usize {
+fn refresh_parked_diff(parked: &mut ParkedDiff, diff: Diff) -> usize {
     let same_diff = parked.files == diff.files && parked.previews == diff.previews;
     let drafts = parked.comments.len();
     if !same_diff {
@@ -340,7 +258,7 @@ fn refresh_parked_diff(
             &diff.files,
         );
     }
-    parked.threads = place_threads(&diff.files, diff.threads, reply_inputs, window, cx);
+    parked.threads = place_threads(&diff.files, diff.threads);
     if !same_diff || !diff.attention.is_empty() || !diff.steps.is_empty() {
         parked.attention_scores = build_attention_scores(&diff.files, &diff.attention, &diff.steps);
     }

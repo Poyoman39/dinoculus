@@ -1,6 +1,6 @@
 use std::ops::{Range, RangeInclusive};
 
-use gpui::{ClipboardItem, Window, prelude::*};
+use cpui::Ui;
 
 use crate::diff::LineRef;
 use crate::review::{ReviewView, get_line_anchor};
@@ -32,37 +32,25 @@ impl TextSelection {
 }
 
 impl ReviewView {
-    pub(super) fn start_selection(
-        &mut self,
-        anchor: LineRef,
-        from_plus: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn start_selection(&mut self, anchor: LineRef, from_plus: bool) {
         self.selection = Some(Selection {
             origin: anchor,
             end: anchor,
             from_plus,
         });
         self.text_selection = None;
-        cx.notify();
     }
 
-    pub(super) fn start_text_selection(
-        &mut self,
-        anchor: LineRef,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn start_text_selection(&mut self, anchor: LineRef, index: usize) {
         self.cursor = Some(anchor);
         self.text_selection = Some(TextSelection {
             origin: (anchor, index),
             head: (anchor, index),
             dragging: true,
         });
-        cx.notify();
     }
 
-    pub(super) fn select_word(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn select_word(&mut self, anchor: LineRef, index: usize) {
         let word = find_word_range(&self.get_diff_line(anchor).text, index).unwrap_or(index..index);
         self.cursor = Some(anchor);
         self.text_selection = Some(TextSelection {
@@ -70,19 +58,17 @@ impl ReviewView {
             head: (anchor, word.end),
             dragging: false,
         });
-        cx.notify();
     }
 
-    pub(super) fn drag_over_line(&mut self, anchor: LineRef, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn drag_over_line(&mut self, anchor: LineRef, index: usize) {
         if self.selection.is_some() {
-            self.extend_selection(anchor, cx);
+            self.extend_selection(anchor);
         } else if let Some(selection) = self
             .text_selection
             .as_mut()
             .filter(|selection| selection.dragging && selection.head != (anchor, index))
         {
             selection.head = (anchor, index);
-            cx.notify();
         }
     }
 
@@ -123,31 +109,30 @@ impl ReviewView {
         Some(text).filter(|text| !text.is_empty())
     }
 
-    pub(super) fn copy_selected_text(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy_selected_text(&self, ui: &mut Ui<'_>) {
         if let Some(text) = self.find_selected_text() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            ui.copy_text(text);
         }
     }
 
-    fn extend_selection(&mut self, anchor: LineRef, cx: &mut Context<Self>) {
+    fn extend_selection(&mut self, anchor: LineRef) {
         if let Some(selection) = self.selection.as_mut().filter(|selection| {
             selection.end != anchor
                 && selection.origin.file == anchor.file
                 && selection.origin.hunk == anchor.hunk
         }) {
             selection.end = anchor;
-            cx.notify();
         }
     }
 
-    pub(super) fn finish_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish_selection(&mut self) {
         let Some(selection) = self.selection.take() else {
             return;
         };
         let (start, anchor) = selection.order().into_inner();
         if start == anchor {
             if selection.from_plus {
-                self.comment_line(anchor, window, cx);
+                self.comment_line(anchor);
             }
         } else {
             let existing = self
@@ -156,14 +141,12 @@ impl ReviewView {
                 .map(|comment| comment.body.clone())
                 .unwrap_or_default();
             self.cursor = Some(anchor);
-            self.show_comment_editor(start, anchor, &existing, window, cx);
+            self.show_comment_editor(start, anchor, &existing);
         }
     }
 
-    pub(super) fn cancel_selection(&mut self, cx: &mut Context<Self>) {
-        if self.selection.take().is_some() {
-            cx.notify();
-        }
+    pub(super) fn cancel_selection(&mut self) {
+        self.selection = None;
     }
 
     pub(super) fn find_selected_lines(&self) -> Option<RangeInclusive<LineRef>> {

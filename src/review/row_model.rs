@@ -3,8 +3,6 @@ use std::iter::once;
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui::{Context, Pixels, Window, px};
-
 use crate::diff::LineRef;
 use crate::highlight::spawn_file_highlighting;
 use crate::review::diff_lines::LINE_HEIGHT;
@@ -17,13 +15,12 @@ const NOTE_ROW_HEIGHT: f32 = 80.;
 type RowKey = (usize, Option<(usize, usize)>, u8);
 
 impl ReviewView {
-    pub(super) fn build_row_tops(&self) -> Rc<[Pixels]> {
+    pub(super) fn build_row_tops(&self) -> Rc<[f32]> {
         once(0.)
-            .chain(self.rows.iter().scan(0., |top: &mut f64, row| {
-                *top += f64::from(estimate_row_height(*row));
+            .chain(self.rows.iter().scan(0., |top: &mut f32, row| {
+                *top += estimate_row_height(*row);
                 Some(*top)
             }))
-            .map(|top| px(top as f32))
             .collect()
     }
 
@@ -69,30 +66,29 @@ impl ReviewView {
 
     pub(super) fn get_row_span(&self, row: usize) -> Range<f32> {
         let tops = &self.row_tops;
-        let total = tops.last().copied().unwrap_or(px(1.)).max(px(1.));
+        let total = tops.last().copied().unwrap_or(1.).max(1.);
         tops[row] / total..tops[row + 1] / total
     }
 
     pub(super) fn is_row_in_reach(&self, row: usize) -> bool {
-        let top = self.list_state.logical_scroll_top();
-        let reach = self.list_state.viewport_bounds().size.height + px(LIST_OVERDRAW / 2.);
-        row <= top.item_ix
+        let scroll = &self.diff_scroll;
+        let reach = scroll.viewport + LIST_OVERDRAW / 2.;
+        row <= scroll.top
             || self
                 .row_tops
                 .get(row + 1)
-                .zip(self.row_tops.get(top.item_ix))
-                .is_some_and(|(bottom, scrolled)| *bottom - *scrolled - top.offset_in_item <= reach)
+                .zip(self.row_tops.get(scroll.top))
+                .is_some_and(|(bottom, scrolled)| *bottom - *scrolled - scroll.top_offset <= reach)
     }
 
-    pub(super) fn highlight_visible_files(&mut self, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn highlight_visible_files(&mut self) {
         if !self.review.folder {
             return;
         }
         let tops = &self.row_tops;
-        let top = self.list_state.logical_scroll_top();
-        let start = top.item_ix.min(self.rows.len());
-        let bottom =
-            tops[start] + top.offset_in_item + window.viewport_size().height + px(LIST_OVERDRAW);
+        let scroll = &self.diff_scroll;
+        let start = scroll.top.min(self.rows.len());
+        let bottom = tops[start] + scroll.top_offset + scroll.viewport + LIST_OVERDRAW;
         let end = tops
             .partition_point(|row_top| *row_top < bottom)
             .clamp(start, self.rows.len());
@@ -100,11 +96,14 @@ impl ReviewView {
             .iter()
             .filter_map(get_line_anchor)
             .map(|anchor| anchor.file)
-            .filter(|file| !self.highlight_tasks.contains_key(file))
+            .filter(|file| !self.highlight_requested.contains(file))
             .collect();
         files.into_iter().for_each(|file| {
-            let task = spawn_file_highlighting(self.review.files.clone(), file, cx);
-            self.highlight_tasks.insert(file, task);
+            let deliver = self.tasks.build_highlight_sink();
+            spawn_file_highlighting(self.review.files.clone(), file, move |highlighted| {
+                deliver(highlighted);
+            });
+            self.highlight_requested.insert(file);
         });
     }
 }

@@ -2,17 +2,12 @@ mod scenes;
 
 use std::collections::BTreeSet;
 use std::ops::Range;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui::{
-    Animation, AnimationExt, App, IntoElement, RenderImage, SharedString, div, img, prelude::*, px,
-    rgb, rgba,
-};
+use cpui::{Bitmap, Ui};
 
 use crate::spinner::rasterize_frame;
-use crate::theme::{self, Palette};
-use scenes::SCENES;
 
 const SCENE_COUNT: usize = 20;
 const CYCLE: Duration = Duration::from_secs(10 * SCENE_COUNT as u64);
@@ -32,7 +27,7 @@ const BLANK_ROW: &str = ".................";
 
 const RESTING_CODES: [&str; 3] = ["fn review()", "let eye = open();", "fn diff(a, b)"];
 
-type Frames = LazyLock<Vec<Arc<RenderImage>>>;
+type Frames = LazyLock<Vec<Bitmap>>;
 
 #[derive(Clone, Copy)]
 enum Character {
@@ -243,7 +238,7 @@ fn get_shuffle_key(seed: u64, index: usize) -> u64 {
     mixed ^ (mixed >> 31)
 }
 
-fn build_sprite_frames(poses: [Vec<&str>; 2], color: &str) -> Vec<Arc<RenderImage>> {
+fn build_sprite_frames(poses: [Vec<&str>; 2], color: &str) -> Vec<Bitmap> {
     let raster = (SPRITE_SIDE * RASTER_SCALE) as u32;
     [false, true]
         .iter()
@@ -319,27 +314,6 @@ fn get_eased_lerp(from: f32, to: f32, progress: f32) -> f32 {
     from + (to - from) * get_eased(progress.clamp(0., 1.), 0., 0.)
 }
 
-fn render_sprite(frames: &'static Frames, walk: &Walk, delta: f32) -> impl IntoElement {
-    let left = get_path_position(walk.path, delta);
-    let walking =
-        (get_path_position(walk.path, (delta + 0.001).min(1.)) - left).abs() > f32::EPSILON;
-    let pose = walk.poses.iter().find(|pose| pose.during.contains(&delta));
-    let animated = walking || pose.is_some();
-    let step = animated as usize * ((delta * STEPS_PER_SCENE) as usize % 2);
-    let mirrored = walk.faces_left.contains(&delta);
-    let top = STRIP_HEIGHT - SPRITE_SIDE - get_hop_height(walk.hops, delta);
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .opacity(get_edge_opacity(left, SPRITE_SIDE))
-        .children(
-            pose.map_or(frames, |pose| pose.frames)
-                .get(mirrored as usize * 2 + step)
-                .map(|frame| img(frame.clone()).size(px(SPRITE_SIDE))),
-        )
-}
-
 fn get_chip_origin(chip: &Chip, scene: &Scene, delta: f32) -> (f32, f32) {
     chip.carries
         .iter()
@@ -359,94 +333,6 @@ fn get_chip_origin(chip: &Chip, scene: &Scene, delta: f32) -> (f32, f32) {
         })
 }
 
-fn render_chip(
-    chip: &Chip,
-    scene: &Scene,
-    resting_code: &str,
-    palette: &Palette,
-    delta: f32,
-) -> impl IntoElement {
-    let (left, top) = get_chip_origin(chip, scene, delta);
-    let (background, text, sign) = if chip.stolen.contains(&delta) {
-        (palette.removed_line, palette.removed_text, "\u{2212}")
-    } else {
-        (palette.added_line, palette.added_text, "+")
-    };
-    let content = chip
-        .rewrites
-        .iter()
-        .find(|rewrite| rewrite.during.contains(&delta))
-        .map_or_else(
-            || SharedString::from(format!("{sign} {}", chip.code.unwrap_or(resting_code))),
-            |rewrite| SharedString::from(rewrite.text),
-        );
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .w(px(CHIP_WIDTH))
-        .opacity(get_edge_opacity(left, CHIP_WIDTH))
-        .flex()
-        .justify_center()
-        .rounded_sm()
-        .bg(rgba(background))
-        .text_color(rgb(text))
-        .font_family(theme::MONO_FONT)
-        .text_xs()
-        .child(content)
-}
-
-fn render_label(label: &Label, scene: &Scene, palette: &Palette, delta: f32) -> impl IntoElement {
-    let center = get_path_position(scene.get_walk(label.by).path, delta) + SPRITE_SIDE / 2.;
-    div()
-        .absolute()
-        .left(px(
-            (center - LABEL_WIDTH / 2.).clamp(0., STRIP_WIDTH - LABEL_WIDTH)
-        ))
-        .top(px(label.top))
-        .w(px(LABEL_WIDTH))
-        .flex()
-        .justify_center()
-        .whitespace_nowrap()
-        .text_xs()
-        .text_color(rgb(palette.text_muted))
-        .child(label.text)
-}
-
-pub fn render_stolen_line(line: StolenLine, cx: &App) -> impl IntoElement {
-    let palette = theme::get_palette(cx);
-    div()
-        .relative()
-        .mt_4()
-        .w(px(STRIP_WIDTH))
-        .h(px(STRIP_HEIGHT))
-        .overflow_hidden()
-        .with_animation(
-            "stolen-line",
-            Animation::new(CYCLE).repeat(),
-            move |strip, delta| {
-                let position = delta * SCENE_COUNT as f32;
-                let scene = &SCENES[line.order[position as usize % SCENE_COUNT]];
-                let local = position.fract();
-                strip
-                    .children(
-                        scene
-                            .chips
-                            .iter()
-                            .filter(|chip| chip.shown.contains(&local))
-                            .map(|chip| {
-                                render_chip(chip, scene, line.resting_code, palette, local)
-                            }),
-                    )
-                    .child(render_sprite(&ECLIPS_FRAMES, &scene.eclips, local))
-                    .child(render_sprite(&PISTACHE_FRAMES, &scene.pistache, local))
-                    .children(
-                        scene
-                            .labels
-                            .iter()
-                            .filter(|label| label.shown.contains(&local))
-                            .map(|label| render_label(label, scene, palette, local)),
-                    )
-            },
-        )
+pub fn show_stolen_line(ui: &mut Ui<'_>, line: StolenLine) {
+    ui.text(line.resting_code).mono();
 }

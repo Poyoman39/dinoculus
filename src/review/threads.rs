@@ -1,22 +1,15 @@
-use std::collections::HashMap;
-
-use gpui::{Entity, Focusable, Window, prelude::*};
-use gpui_component::input::{InputEvent, TextareaState};
+use cpui::Ui;
 
 use crate::diff::{FileDiff, LineRef, Side, find_file_index, find_line};
 use crate::load::Thread;
 use crate::review::comments::{SUGGESTION_FENCE, get_original_text};
-use crate::review::{ReviewView, create_comment_input};
-
-pub(super) type ReplyInputs = HashMap<String, (Entity<TextareaState>, Entity<TextareaState>)>;
+use crate::review::{FocusTarget, ReplyBox, ReviewView};
 
 pub struct PlacedThread {
     pub thread: Thread,
     pub(super) file: Option<usize>,
     pub(super) anchor: Option<LineRef>,
     original: Option<String>,
-    pub reply: Entity<TextareaState>,
-    pub inline_reply: Entity<TextareaState>,
 }
 
 impl PlacedThread {
@@ -25,112 +18,92 @@ impl PlacedThread {
             .then(|| self.original.clone())
             .flatten()
     }
+}
 
-    pub(super) fn get_reply(&self, inline: bool) -> &Entity<TextareaState> {
+impl ReplyBox {
+    pub(super) fn get_text(&self, inline: bool) -> &str {
+        if inline { &self.inline } else { &self.panel }
+    }
+
+    pub(super) fn get_text_mut(&mut self, inline: bool) -> &mut String {
         if inline {
-            &self.inline_reply
+            &mut self.inline
         } else {
-            &self.reply
+            &mut self.panel
         }
     }
 }
 
 impl ReviewView {
-    pub(super) fn edit_reply(
+    pub(super) fn get_reply_text_mut(
         &mut self,
         thread: usize,
         inline: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    ) -> Option<&mut String> {
+        let id = self.threads.get(thread)?.thread.id.clone();
+        Some(self.reply_boxes.entry(id).or_default().get_text_mut(inline))
+    }
+
+    pub(super) fn edit_reply(&mut self, thread: usize, inline: bool) {
         let Some(placed) = self.threads.get(thread) else {
             return;
         };
         let id = placed.thread.id.clone();
         let body = self.replies.remove(&id).unwrap_or_default();
-        let input = create_reply_input(&body, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx), cx);
-        self.replace_reply_input(&id, inline, &input);
-        self.save_drafts(cx);
-        cx.notify();
+        *self
+            .reply_boxes
+            .entry(id.clone())
+            .or_default()
+            .get_text_mut(inline) = body;
+        self.focus_request = Some(FocusTarget::Reply { thread: id, inline });
+        self.save_drafts();
     }
 
-    pub(super) fn delete_reply(&mut self, thread: usize, cx: &mut Context<Self>) {
+    pub(super) fn delete_reply(&mut self, thread: usize) {
         let Some(placed) = self.threads.get(thread) else {
             return;
         };
         self.replies.remove(&placed.thread.id);
-        self.save_drafts(cx);
-        cx.notify();
+        self.save_drafts();
     }
 
-    pub(super) fn toggle_resolve(&mut self, thread_id: &str, cx: &mut Context<Self>) {
+    pub(super) fn toggle_resolve(&mut self, thread_id: &str) {
         if !self.resolves.remove(thread_id) {
             self.resolves.insert(thread_id.to_string());
         }
-        self.save_drafts(cx);
-        cx.notify();
+        self.save_drafts();
     }
 
-    pub(super) fn save_reply(
-        &mut self,
-        thread: usize,
-        inline: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn save_reply(&mut self, thread: usize, inline: bool) {
         let Some(placed) = self.threads.get(thread) else {
             return;
         };
-        let input = placed.get_reply(inline).clone();
-        let body = input.read(cx).value().trim().to_string();
+        let id = placed.thread.id.clone();
+        let reply = self.reply_boxes.entry(id.clone()).or_default();
+        let body = reply.get_text(inline).trim().to_string();
         if body.is_empty() {
             return;
         }
-        self.replies.insert(placed.thread.id.clone(), body);
-        input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.save_drafts(cx);
-        cx.notify();
+        reply.get_text_mut(inline).clear();
+        self.replies.insert(id, body);
+        self.save_drafts();
     }
 
-    pub(super) fn cancel_reply(
-        &mut self,
-        thread: usize,
-        inline: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(placed) = self.threads.get(thread) else {
-            return;
-        };
-        let input = placed.get_reply(inline).clone();
-        input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.save_drafts(cx);
-    }
-}
-
-pub(super) fn create_reply_input(
-    content: &str,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
-) -> Entity<TextareaState> {
-    let input = create_comment_input("Reply", content, window, cx);
-    cx.subscribe(&input, |_, _, event, cx| {
-        if matches!(event, InputEvent::Change) {
-            cx.notify();
+    pub(super) fn cancel_reply(&mut self, thread: usize, inline: bool) {
+        if let Some(text) = self.get_reply_text_mut(thread, inline) {
+            text.clear();
         }
-    })
-    .detach();
-    input
+        self.save_drafts();
+    }
 }
 
-pub(super) fn place_threads(
-    files: &[FileDiff],
-    threads: Vec<Thread>,
-    reply_inputs: &mut ReplyInputs,
-    window: &mut Window,
-    cx: &mut Context<ReviewView>,
-) -> Vec<PlacedThread> {
+pub(super) fn show_reply_box(view: &mut ReviewView, ui: &mut Ui<'_>, thread: usize, inline: bool) {
+    if let Some(text) = view.get_reply_text_mut(thread, inline) {
+        ui.text_input(text).placeholder("Reply");
+    }
+}
+
+pub(super) fn place_threads(files: &[FileDiff], threads: Vec<Thread>) -> Vec<PlacedThread> {
     let mut placed: Vec<PlacedThread> = threads
         .into_iter()
         .map(|thread| {
@@ -139,22 +112,11 @@ pub(super) fn place_threads(
                 .zip(thread.line)
                 .and_then(|(file, line)| find_line(files, file, thread.side, line));
             let original = find_original(files, &thread, anchor);
-            let (reply, inline_reply) = reply_inputs
-                .entry(thread.id.clone())
-                .or_insert_with(|| {
-                    (
-                        create_reply_input("", window, cx),
-                        create_reply_input("", window, cx),
-                    )
-                })
-                .clone();
             PlacedThread {
                 thread,
                 file,
                 anchor,
                 original,
-                reply,
-                inline_reply,
             }
         })
         .collect();

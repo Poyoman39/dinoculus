@@ -1,21 +1,14 @@
 use std::iter::once;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
-use gpui::{
-    AnyElement, AnyView, App, Div, FontWeight, Image, ImageFormat, Pixels, SharedString, Stateful,
-    Window, div, img, prelude::*, px, rgb, rgba,
-};
-use gpui_component::tooltip::Tooltip;
-use gpui_component::{TITLE_BAR_HEIGHT, window_paddings};
+use cpui::{Bitmap, Ui};
 
 use crate::review::ReviewView;
-use crate::review::tree_card::render_tree_toggle;
-use crate::theme::{self, Palette};
-use crate::window_chrome;
+use crate::theme;
 
 const MODE_BRANCH_SEPARATOR: &str = " · ";
-const TITLE_FONT_SIZE: Pixels = px(12.);
-const MODE_FONT_SIZE: Pixels = px(11.);
+const TITLE_FONT_SIZE: f32 = 12.;
+const MODE_FONT_SIZE: f32 = 11.;
 const OUTER_GAP: f32 = 8.;
 const INNER_GAP: f32 = 8.;
 const OUTER_RIGHT_PADDING: f32 = theme::GAP + 6.;
@@ -33,293 +26,53 @@ const SEGMENTED_PADDING: f32 = 4.;
 const SEGMENT_SEPARATOR_WIDTH: f32 = 5.;
 const OVERFLOW_MENU_MAX_WIDTH: f32 = 520.;
 
-static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
-    Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        include_bytes!("../../assets/icon-32.png").to_vec(),
-    ))
-});
+static APP_ICON: LazyLock<Option<Bitmap>> =
+    LazyLock::new(|| Bitmap::from_png(include_bytes!("../../assets/icon-32.png")).ok());
+
+#[derive(Default)]
+pub(super) struct ChromeUi {
+    overflow_menu_open: bool,
+}
 
 impl ReviewView {
-    pub(super) fn render_title_strip(
-        &self,
-        palette: &Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if window_chrome::is_client_decorated(window) {
-            let content = self.render_title_strip_content(palette, window, cx);
-            window_chrome::render_title_bar(window, cx, palette, content).into_any_element()
-        } else {
-            self.render_title_strip_content(palette, window, cx)
-                .into_any_element()
-        }
+    fn toggle_overflow_menu(&mut self) {
+        self.chrome_ui.overflow_menu_open = !self.chrome_ui.overflow_menu_open;
     }
 
-    fn render_title_strip_content(
-        &self,
-        palette: &Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let colors = self.review.mode.get_mode_colors(palette);
-        let layout = self.title_strip_layout(window, cx);
-        let mode_label =
-            truncate_mode_label_to_width(&self.review.mode.label, layout.mode_text_width(), window);
-        let client_decorated = window_chrome::is_client_decorated(window);
-        div()
-            .id("title-strip")
-            .when(client_decorated, |strip| strip.flex_1().min_w_0())
-            .when(!client_decorated, |strip| strip.flex_none())
-            .h(title_strip_height(window))
-            .flex()
-            .items_center()
-            .gap_2()
-            .pl(px(layout.leading_inset))
-            .pr(px(OUTER_RIGHT_PADDING))
-            .text_size(TITLE_FONT_SIZE)
-            .text_color(rgb(palette.text_muted))
-            .when(!cfg!(target_os = "linux"), |strip| {
-                strip.on_click(|event, window, _| {
-                    if event.click_count() == 2 {
-                        window.titlebar_double_click();
-                    }
-                })
-            })
-            .when(layout.start_visible, |strip| {
-                strip.child(self.render_title_strip_start(
-                    palette,
-                    cx,
-                    layout.start_width,
-                    layout.show_sort,
-                ))
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(layout.show_icon, |strip| {
-                        strip.child(img(APP_ICON.clone()).size(px(APP_ICON_WIDTH)).flex_none())
-                    })
-                    .when(layout.show_app_name, |strip| {
-                        strip.child(
-                            div()
-                                .flex_none()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(palette.text))
-                                .child("dinoculus"),
-                        )
-                    })
-                    .when(layout.show_mode, |strip| {
-                        strip.child(
-                            div()
-                                .id("mode-pill")
-                                .flex_none()
-                                .max_w(px(layout.mode_width))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .px_2()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(rgba(colors.tint))
-                                .text_color(rgb(colors.accent))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(MODE_FONT_SIZE)
-                                .tooltip(build_text_tooltip(self.review.mode.label.clone()))
-                                .child(mode_label),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .max_w(px(layout.title_width))
-                            .truncate()
-                            .text_color(rgb(palette.text))
-                            .child(self.review.title.clone()),
-                    )
-                    .when(
-                        self.diff_names.len() > 1 && !layout.switch_collapsed,
-                        |strip| strip.child(self.render_diff_switch(palette, cx)),
-                    ),
-            )
-            .when(layout.switch_collapsed, |strip| {
-                strip.child(self.render_overflow_pill(palette, cx))
-            })
-            .child(render_settings_pill(palette, cx))
+    fn close_overflow_menu(&mut self) {
+        self.chrome_ui.overflow_menu_open = false;
     }
+}
 
-    fn render_title_strip_start(
-        &self,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-        start_width: f32,
-        show_sort: bool,
-    ) -> Div {
-        div()
-            .flex_none()
-            .w(px(start_width))
-            .h_full()
-            .flex()
-            .items_center()
-            .pl(px(if cfg!(target_os = "linux") {
-                theme::GAP
-            } else {
-                theme::TRAFFIC_LIGHTS_WIDTH
-            }))
-            .when(show_sort, |start| {
-                start.pr(px(theme::GAP)).justify_between()
-            })
-            .child(render_tree_toggle(self.tree_visible, palette, cx))
-            .when(show_sort, |start| {
-                start.child(self.render_sort_button(palette, cx))
-            })
-    }
+pub(super) fn show(view: &mut ReviewView, ui: &mut Ui<'_>) {
+    ui.row()
+        .w_fill()
+        .h(get_title_strip_height())
+        .drag_window()
+        .children(|ui| {
+            ui.text(view.review.title.as_str()).truncate();
+        });
+}
 
-    fn title_strip_layout(&self, window: &Window, cx: &Context<Self>) -> TitleStripPlan {
-        let metrics = self.measure_title_strip(window, cx);
-        plan_title_strip(&metrics, self.tree_visible)
+pub(super) fn show_overflow_menu(view: &mut ReviewView, ui: &mut Ui<'_>) {
+    if view.chrome_ui.overflow_menu_open {
+        ui.text("⋯");
     }
+}
 
-    fn measure_title_strip(&self, window: &Window, cx: &Context<Self>) -> TitleStripMetrics {
-        let paddings = window_paddings(window);
-        let client_decorated = window_chrome::is_client_decorated(window);
-        let stock_padding = if client_decorated {
-            STOCK_TITLE_BAR_LEFT_PADDING
-                + if window.is_fullscreen() {
-                    FULLSCREEN_TITLE_BAR_INSET
-                } else {
-                    0.
-                }
-        } else {
-            0.
-        };
-        let strip_width = (f32::from(window.viewport_size().width)
-            - f32::from(paddings.left)
-            - f32::from(paddings.right)
-            - window_chrome::window_controls_width(window, cx)
-            - stock_padding)
-            .max(0.);
-        let start_left = if cfg!(target_os = "linux") {
-            theme::GAP
-        } else {
-            theme::TRAFFIC_LIGHTS_WIDTH
-        };
-        let start_min_width = start_left + TREE_TOGGLE_WIDTH;
-        let start_full_width = if self.tree_visible {
-            theme::GAP + self.tree_width
-        } else {
-            start_min_width
-        };
-        let diff_switch_width = if self.diff_names.len() > 1 {
-            let segments = self
-                .diff_names
-                .iter()
-                .map(|name| {
-                    text_width(
-                        name.as_deref().unwrap_or_default(),
-                        TITLE_FONT_SIZE,
-                        FontWeight::MEDIUM,
-                        window,
-                    ) + SEGMENT_HORIZONTAL_PADDING
-                })
-                .sum::<f32>();
-            SEGMENTED_PADDING
-                + segments
-                + (self.diff_names.len() - 1) as f32 * SEGMENT_SEPARATOR_WIDTH
-        } else {
-            0.
-        };
-        TitleStripMetrics {
-            strip_width,
-            diff_count: self.diff_names.len(),
-            diff_switch_width,
-            start_full_width,
-            start_min_width,
-            start_sort_min_width: start_left + theme::GAP + TREE_TOGGLE_WIDTH + SORT_BUTTON_RESERVE,
-            hidden_start_inset: if client_decorated { 0. } else { start_left },
-            settings_width: pill_width("Settings", MODE_FONT_SIZE, FontWeight::NORMAL, window),
-            overflow_width: pill_width("⋯", MODE_FONT_SIZE, FontWeight::NORMAL, window),
-            icon_width: APP_ICON_WIDTH,
-            app_name_width: text_width("dinoculus", TITLE_FONT_SIZE, FontWeight::SEMIBOLD, window),
-            mode_full_width: text_width(
-                &self.review.mode.label,
-                MODE_FONT_SIZE,
-                FontWeight::SEMIBOLD,
-                window,
-            ) + MODE_PILL_PADDING,
-        }
-    }
+pub(super) fn show_pill(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) -> cpui::Response {
+    let (_, response) = ui
+        .row()
+        .px(8)
+        .py(2)
+        .rounded_full()
+        .bordered()
+        .children_with_response(content);
+    response
+}
 
-    fn render_overflow_pill(&self, palette: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        window_chrome::prevent_titlebar_drag(render_pill(palette))
-            .id("overflow-pill")
-            .cursor_pointer()
-            .when(self.overflow_menu_open, |pill| {
-                pill.border_color(rgb(palette.accent))
-            })
-            .hover(|style| style.border_color(rgb(palette.accent)))
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_overflow_menu(cx)))
-            .child("⋯")
-    }
-
-    fn toggle_overflow_menu(&mut self, cx: &mut Context<Self>) {
-        self.overflow_menu_open = !self.overflow_menu_open;
-        cx.notify();
-    }
-
-    fn close_overflow_menu(&mut self, cx: &mut Context<Self>) {
-        self.overflow_menu_open = false;
-        cx.notify();
-    }
-
-    pub(super) fn render_overflow_menu(
-        &self,
-        palette: &Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !self.overflow_menu_open {
-            return None;
-        }
-        let layout = self.title_strip_layout(window, cx);
-        layout.switch_collapsed.then(|| {
-            let menu_width = (layout.strip_width - 2. * OUTER_RIGHT_PADDING).max(0.);
-            div()
-                .id("overflow-menu")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .on_click(cx.listener(|view, _, _, cx| view.close_overflow_menu(cx)))
-                .child(
-                    div()
-                        .id("overflow-menu-card")
-                        .occlude()
-                        .absolute()
-                        .top(title_strip_height(window) - px(4.))
-                        .right(px(OUTER_RIGHT_PADDING))
-                        .w(px(menu_width))
-                        .max_w(px(OVERFLOW_MENU_MAX_WIDTH))
-                        .p_2()
-                        .rounded(px(theme::CARD_RADIUS))
-                        .border_1()
-                        .border_color(rgb(palette.border))
-                        .bg(rgb(palette.card))
-                        .child(
-                            div()
-                                .id("overflow-menu-scroll")
-                                .overflow_x_scroll()
-                                .child(self.render_diff_switch(palette, cx)),
-                        ),
-                )
-                .into_any_element()
-        })
-    }
+pub(super) fn get_title_strip_height() -> f32 {
+    theme::TITLEBAR_HEIGHT
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -452,16 +205,6 @@ fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStr
     plan
 }
 
-pub(super) fn title_strip_height(window: &Window) -> Pixels {
-    if window_chrome::is_client_decorated(window) {
-        window_chrome::CUSTOM_TITLE_BAR_HEIGHT
-    } else if cfg!(target_os = "linux") {
-        TITLE_BAR_HEIGHT
-    } else {
-        px(theme::TITLEBAR_HEIGHT)
-    }
-}
-
 fn desired_start_width(metrics: &TitleStripMetrics, tree_visible: bool) -> f32 {
     if tree_visible {
         metrics.start_full_width.max(metrics.start_sort_min_width)
@@ -548,37 +291,15 @@ fn middle_minimum_width(
     width + (child_count - 1) as f32 * INNER_GAP
 }
 
-fn render_settings_pill(palette: &Palette, cx: &mut Context<ReviewView>) -> Stateful<Div> {
-    window_chrome::prevent_titlebar_drag(render_pill(palette))
-        .id("settings")
-        .cursor_pointer()
-        .hover(|style| style.border_color(rgb(palette.accent)))
-        .on_click(cx.listener(|view, _, window, cx| view.open_settings_modal(window, cx)))
-        .child("Settings")
-}
-
-fn text_width(text: &str, font_size: Pixels, font_weight: FontWeight, window: &Window) -> f32 {
-    let mut style = window.text_style();
-    style.font_size = font_size.into();
-    style.font_weight = font_weight;
-    f32::from(
-        window
-            .text_system()
-            .layout_line(text, font_size, &[style.to_run(text.len())], None)
-            .width
-            .ceil(),
-    )
-}
-
-fn pill_width(text: &str, font_size: Pixels, font_weight: FontWeight, window: &Window) -> f32 {
-    text_width(text, font_size, font_weight, window) + PILL_PADDING_AND_BORDER
-}
-
-fn truncate_mode_label_to_width(label: &str, max_width: f32, window: &Window) -> String {
+fn truncate_mode_label_to_width(
+    label: &str,
+    max_width: f32,
+    measure: impl Fn(&str) -> f32,
+) -> String {
     if max_width <= 0. {
         return String::new();
     }
-    if text_width(label, MODE_FONT_SIZE, FontWeight::SEMIBOLD, window) <= max_width {
+    if measure(label) <= max_width {
         return label.to_string();
     }
     let max_budget = label.rsplit_once(MODE_BRANCH_SEPARATOR).map_or_else(
@@ -591,7 +312,7 @@ fn truncate_mode_label_to_width(label: &str, max_width: f32, window: &Window) ->
     while low <= high {
         let budget = (low + high) / 2;
         let candidate = truncate_mode_label(label, budget);
-        if text_width(&candidate, MODE_FONT_SIZE, FontWeight::SEMIBOLD, window) <= max_width {
+        if measure(&candidate) <= max_width {
             best = candidate;
             low = budget + 1;
         } else {
@@ -627,28 +348,8 @@ fn truncate_mode_label(label: &str, budget: usize) -> String {
     )
 }
 
-fn build_text_tooltip(
-    text: impl Into<SharedString>,
-) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let text = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
-
 pub(super) fn format_window_title(title: &str) -> String {
     format!("dinoculus — {title}")
-}
-
-pub fn render_pill(palette: &Palette) -> gpui::Div {
-    div()
-        .flex_none()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(rgb(palette.surface))
-        .border_1()
-        .border_color(rgb(palette.border))
-        .text_color(rgb(palette.text))
-        .text_size(px(11.))
 }
 
 #[cfg(test)]

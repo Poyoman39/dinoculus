@@ -1,15 +1,14 @@
 use std::collections::{BTreeMap, HashSet};
-
-use gpui::SharedString;
+use std::sync::Arc;
 
 pub enum TreeNode {
     Folder {
-        name: SharedString,
-        path: SharedString,
+        name: Arc<str>,
+        path: Arc<str>,
         children: Vec<TreeNode>,
     },
     File {
-        name: SharedString,
+        name: Arc<str>,
         file: usize,
     },
 }
@@ -21,12 +20,12 @@ pub struct TreeRow {
 
 pub enum TreeEntry {
     Folder {
-        name: SharedString,
-        path: SharedString,
+        name: Arc<str>,
+        path: Arc<str>,
         collapsed: bool,
     },
     File {
-        name: SharedString,
+        name: Arc<str>,
         file: usize,
     },
 }
@@ -77,7 +76,7 @@ fn build_level(prefix: &str, entries: Vec<Entry>) -> Vec<TreeNode> {
         .collect()
 }
 
-fn compact_folder(name: SharedString, path: SharedString, children: Vec<TreeNode>) -> TreeNode {
+fn compact_folder(name: Arc<str>, path: Arc<str>, children: Vec<TreeNode>) -> TreeNode {
     match <[TreeNode; 1]>::try_from(children) {
         Ok(
             [

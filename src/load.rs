@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::SharedString;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
@@ -152,7 +151,7 @@ pub struct Review {
     pub files: Arc<[FileDiff]>,
     pub previews: Vec<Option<Preview>>,
     pub sources: Arc<[Option<Preview>]>,
-    pub origins: HashMap<(usize, usize), SharedString>,
+    pub origins: HashMap<(usize, usize), Arc<str>>,
     pub viewer: Option<String>,
     pub folder: bool,
 }
@@ -164,7 +163,7 @@ pub struct Diff {
     pub files: Arc<[FileDiff]>,
     pub previews: Vec<Option<Preview>>,
     pub sources: Arc<[Option<Preview>]>,
-    pub origins: HashMap<(usize, usize), SharedString>,
+    pub origins: HashMap<(usize, usize), Arc<str>>,
     pub attention: Vec<Attention>,
     pub steps: Vec<ReviewStep>,
     pub threads: Vec<Thread>,
@@ -595,13 +594,13 @@ fn read_diff(name: Option<String>, output: DiffOutput, report: &dyn Fn(LoadStep)
     }
 }
 
-fn build_origins(files: &[FileDiff], origins: &[Origin]) -> HashMap<(usize, usize), SharedString> {
+fn build_origins(files: &[FileDiff], origins: &[Origin]) -> HashMap<(usize, usize), Arc<str>> {
     origins
         .iter()
         .filter_map(|item| {
             let file = find_file_index(files, &item.path)
                 .filter(|&file| item.hunk < files[file].hunks.len())?;
-            Some(((file, item.hunk), SharedString::from(item.origin.clone())))
+            Some(((file, item.hunk), Arc::from(item.origin.clone())))
         })
         .collect()
 }

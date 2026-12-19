@@ -1,6 +1,6 @@
 use std::ops::Range;
+use std::sync::Arc;
 
-use gpui::SharedString;
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 
@@ -23,8 +23,8 @@ pub struct DiffLine {
     pub kind: LineKind,
     pub old: Option<u32>,
     pub new: Option<u32>,
-    pub text: SharedString,
-    pub raw: Option<SharedString>,
+    pub text: Arc<str>,
+    pub raw: Option<Arc<str>>,
     pub changes: Vec<Range<usize>>,
 }
 
@@ -54,7 +54,7 @@ pub fn get_line_position(line: &DiffLine) -> (Side, Option<u32>) {
 
 #[derive(Debug, PartialEq, Hash)]
 pub struct Hunk {
-    pub header: SharedString,
+    pub header: Arc<str>,
     pub old_range: Range<u32>,
     pub new_range: Range<u32>,
     pub lines: Vec<DiffLine>,
@@ -69,7 +69,7 @@ pub enum FileStatus {
 
 #[derive(Debug, PartialEq, Hash)]
 pub struct FileDiff {
-    pub path: SharedString,
+    pub path: Arc<str>,
     pub status: FileStatus,
     pub added: usize,
     pub removed: usize,
@@ -296,13 +296,13 @@ fn parse_range(field: &str, sign: char) -> Range<u32> {
     first..first + count
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LineRef {
     pub file: usize,
     pub hunk: usize,
     pub line: usize,
 }
-pub fn find_file<'a>(files: &'a [FileDiff], path: &SharedString) -> Option<&'a FileDiff> {
+pub fn find_file<'a>(files: &'a [FileDiff], path: &Arc<str>) -> Option<&'a FileDiff> {
     files.iter().find(|file| file.path == *path)
 }
 pub fn find_line(files: &[FileDiff], file: usize, side: Side, target: u32) -> Option<LineRef> {

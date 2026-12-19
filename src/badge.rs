@@ -1,10 +1,6 @@
-use gpui::{
-    Div, FontWeight, IntoElement, ParentElement, Stateful, Styled, div, prelude::*, px, rgb,
-};
+use cpui::{Response, Ui};
 
-use crate::button::{ButtonSize, render_button};
-use crate::markdown::Markdown;
-use crate::theme::Palette;
+use crate::markdown::show_markdown;
 
 pub const BADGE_TEXT: u32 = 0xffffff;
 
@@ -140,44 +136,6 @@ pub fn build_badge_markdown(badge: Badge) -> String {
     }
 }
 
-pub fn render_comment_body(body: &str, original: Option<String>, container: Div) -> Div {
-    match parse_badge(body) {
-        Some((badge, rest)) => container
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(render_badge(badge))
-            .child(Markdown::new(rest, original)),
-        None => container.child(Markdown::new(body, original)),
-    }
-}
-
-fn render_badge(badge: Badge) -> impl IntoElement {
-    div()
-        .flex_none()
-        .flex()
-        .text_size(px(10.))
-        .line_height(px(16.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(BADGE_TEXT))
-        .child(render_badge_segment(badge.label).map(|segment| {
-            if badge.decoration.is_some() {
-                segment.rounded_l_full()
-            } else {
-                segment.rounded_full()
-            }
-        }))
-        .children(
-            badge
-                .decoration
-                .map(|decoration| render_badge_segment(decoration).rounded_r_full()),
-        )
-}
-
-fn render_badge_segment(tag: Tag) -> Div {
-    div().px_1p5().bg(rgb(tag.color)).child(tag.name)
-}
-
 fn find_tag(tags: &[Tag], text: &str) -> Option<Tag> {
     tags.iter().find(|tag| text.starts_with(tag.name)).copied()
 }
@@ -197,19 +155,22 @@ fn escape_shields_text(text: &str) -> String {
     text.replace('-', "--").replace('_', "__")
 }
 
-pub fn render_badge_chip(
-    tag: Tag,
-    selected: bool,
-    enabled: bool,
-    palette: &Palette,
-) -> Stateful<Div> {
-    render_button(tag.name, ButtonSize::Small, enabled, palette)
-        .child(tag.name)
-        .when(selected, |chip| {
-            chip.bg(rgb(tag.color))
-                .text_color(rgb(BADGE_TEXT))
-                .hover(move |style| style.bg(rgb(tag.color)))
-        })
+pub fn show_comment_body(ui: &mut Ui<'_>, body: &str, original: Option<&str>) {
+    match parse_badge(body) {
+        Some((badge, rest)) => {
+            ui.text(badge.label.name);
+            show_markdown(ui, rest, original);
+        }
+        None => show_markdown(ui, body, original),
+    }
+}
+
+pub fn show_badge_chip(ui: &mut Ui<'_>, tag: Tag, selected: bool, enabled: bool) -> Response {
+    ui.button(tag.name)
+        .small()
+        .when(!selected, |chip| chip.ghost())
+        .disabled(!enabled)
+        .response()
 }
 
 #[cfg(test)]

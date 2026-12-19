@@ -1,14 +1,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
+use std::sync::Arc;
 
-use gpui::{
-    Anchor, Context, Div, FontWeight, IntoElement, SharedString, Stateful, anchored, deferred, div,
-    pattern_slash, point, prelude::*, px, rgb, rgba,
-};
 use serde::Deserialize;
 
 use crate::diff::{FileDiff, LineRef, Side, find_file_index, find_line};
-use crate::review::guided::{GuidedSection, build_guided_sections, build_why_tooltip};
+use crate::review::guided::{GuidedSection, build_guided_sections};
 use crate::review::{ReviewView, Row, get_hunk_key};
 use crate::theme::Palette;
 
@@ -46,7 +43,7 @@ pub struct ReviewStep {
 #[derive(Default)]
 pub struct AttentionScores {
     pub hunks: HashMap<(usize, usize), HunkScore>,
-    pub lines: BTreeMap<LineRef, (SharedString, Option<SharedString>)>,
+    pub lines: BTreeMap<LineRef, (Arc<str>, Option<Arc<str>>)>,
     pub sections: Vec<GuidedSection>,
 }
 
@@ -138,8 +135,8 @@ pub fn build_attention_scores(
                         (
                             anchor,
                             (
-                                SharedString::from(flagged.reason.clone()),
-                                flagged.detail.clone().map(SharedString::from),
+                                Arc::from(flagged.reason.clone()),
+                                flagged.detail.clone().map(Arc::from),
                             ),
                         )
                     })
@@ -151,10 +148,10 @@ pub fn build_attention_scores(
 }
 
 pub const ATTENTION_BAR_WIDTH: f32 = 4.;
-const FLAG_BAND_WIDTH: f32 = 6.;
-const FLAG_STRIPE: f32 = 2.;
-const ATTENTION_SEGMENTS: usize = 3;
-const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
+pub const FLAG_BAND_WIDTH: f32 = 6.;
+pub const FLAG_STRIPE: f32 = 2.;
+pub const ATTENTION_SEGMENTS: usize = 3;
+pub const ATTENTION_HINT: &str = "Hunks scored for review attention. Grey band: stronger = look closer. It highlights only; you judge.";
 
 impl ReviewView {
     pub fn build_attention_marks(&self, palette: &Palette) -> Vec<(Range<f32>, u32)> {
@@ -196,54 +193,14 @@ impl ReviewView {
             .collect()
     }
 
-    pub fn hover_attention(&mut self, row: usize, hovered: bool, cx: &mut Context<Self>) {
-        let next = if hovered {
+    pub fn hover_attention(&mut self, row: usize, hovered: bool) {
+        self.attention_hovered = if hovered {
             Some(row)
         } else if self.attention_hovered == Some(row) {
             None
         } else {
             self.attention_hovered
         };
-        if next != self.attention_hovered {
-            self.attention_hovered = next;
-            cx.notify();
-        }
-    }
-
-    pub fn render_attention_bar(
-        &self,
-        row: usize,
-        file: usize,
-        hunk: usize,
-        palette: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let key = (file, hunk);
-        self.attention_scores.hunks.get(&key).map(|&scored| {
-            let hovered = self
-                .attention_hovered
-                .and_then(|hovered_row| self.rows.get(hovered_row).copied())
-                .and_then(get_hunk_key)
-                == Some(key);
-            div()
-                .id(("attention-band", row))
-                .absolute()
-                .left_0()
-                .top_0()
-                .h_full()
-                .w(px(ATTENTION_BAR_WIDTH))
-                .bg(if hovered {
-                    rgb(palette.text_muted)
-                } else {
-                    rgba(scored.level.to_rgba(palette.text_muted))
-                })
-                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
-                    view.hover_attention(row, *hovered, cx)
-                }))
-                .when(self.attention_hovered == Some(row), |band| {
-                    band.child(render_attention_tooltip(scored, palette))
-                })
-        })
     }
 
     pub fn has_flagged_lines(&self, file: usize) -> bool {
@@ -252,94 +209,4 @@ impl ReviewView {
             .keys()
             .any(|anchor| anchor.file == file)
     }
-}
-
-pub fn render_flag_band(palette: &Palette) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .top_0()
-        .h_full()
-        .w(px(FLAG_BAND_WIDTH))
-        .bg(pattern_slash(rgb(palette.flag), FLAG_STRIPE, FLAG_STRIPE))
-}
-
-pub fn render_flag_reason(
-    row: usize,
-    reason: &SharedString,
-    detail: Option<&SharedString>,
-    palette: &Palette,
-) -> Stateful<Div> {
-    div()
-        .id(("flag-reason", row))
-        .absolute()
-        .top(px(2.))
-        .right_2()
-        .h(px(16.))
-        .px_1p5()
-        .rounded_full()
-        .border_1()
-        .border_color(rgb(palette.flag))
-        .bg(rgb(palette.card))
-        .text_color(rgb(palette.flag))
-        .text_size(px(11.))
-        .line_height(px(14.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .invisible()
-        .group_hover("line", Styled::visible)
-        .child(format!("⚠ {reason}"))
-        .when_some(detail.cloned(), |pill, detail| {
-            pill.tooltip(build_why_tooltip(detail))
-        })
-}
-
-fn render_attention_tooltip(scored: HunkScore, palette: &Palette) -> impl IntoElement {
-    let filled = scored.level.count_filled_segments();
-    deferred(
-        anchored()
-            .anchor(Anchor::TopLeft)
-            .offset(point(px(ATTENTION_BAR_WIDTH + 8.), px(0.)))
-            .snap_to_window_with_margin(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .px_2()
-                    .py_1p5()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(rgb(palette.border))
-                    .bg(rgb(palette.card))
-                    .shadow_md()
-                    .text_size(px(12.))
-                    .text_color(rgb(palette.text))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                        "Attention: {} · {}%",
-                        scored.level.get_label(),
-                        scored.get_percent()
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_1()
-                            .children((0..ATTENTION_SEGMENTS).map(|segment| {
-                                div().w(px(16.)).h(px(4.)).rounded_full().bg(rgb(
-                                    if segment < filled {
-                                        palette.text_muted
-                                    } else {
-                                        palette.border
-                                    },
-                                ))
-                            })),
-                    )
-                    .child(
-                        div()
-                            .w(px(240.))
-                            .text_color(rgb(palette.text_muted))
-                            .child(ATTENTION_HINT),
-                    ),
-            ),
-    )
-    .with_priority(1)
 }

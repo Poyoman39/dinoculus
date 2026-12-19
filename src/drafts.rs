@@ -3,8 +3,8 @@ use std::env;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use gpui::{App, Context, SharedString, Window};
 use serde::{Deserialize, Serialize};
 
 use crate::badge::build_badge_markdown;
@@ -118,22 +118,16 @@ pub fn write_viewed(path: &Path, viewed: &BTreeMap<String, u64>) {
 }
 
 impl ReviewView {
-    pub fn restore_drafts(
-        &mut self,
-        editor: Option<(LineRef, Comment)>,
-        message: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn restore_drafts(&mut self, editor: Option<(LineRef, Comment)>, message: Option<String>) {
         if let Some((anchor, comment)) = editor {
-            self.show_comment_editor(comment.start, anchor, &comment.body, window, cx);
+            self.show_comment_editor(comment.start, anchor, &comment.body);
         }
         if let Some(message) = message {
-            self.show_submit_modal(&message, window, cx);
+            self.show_submit_modal(&message);
         }
     }
 
-    pub fn save_drafts(&self, cx: &App) {
+    pub fn save_drafts(&self) {
         let Some(path) = self.drafts_path.as_deref() else {
             return;
         };
@@ -143,26 +137,23 @@ impl ReviewView {
             reply_boxes: self
                 .list_diffs()
                 .flat_map(|parts| parts.threads.iter())
-                .map(|placed| {
-                    let panel = placed.reply.read(cx).text();
-                    let text = if panel.len() == 0 {
-                        placed.inline_reply.read(cx).text()
+                .filter_map(|placed| {
+                    let boxes = self.reply_boxes.get(&placed.thread.id)?;
+                    let text = if boxes.panel.is_empty() {
+                        &boxes.inline
                     } else {
-                        panel
+                        &boxes.panel
                     };
-                    (placed.thread.id.clone(), text.to_string())
+                    Some((placed.thread.id.clone(), text.clone()))
                 })
                 .filter(|(_, text)| !text.is_empty())
                 .collect(),
-            message: self
-                .submit_modal
-                .as_ref()
-                .map(|modal| modal.read(cx).text().to_string()),
+            message: self.submit_modal.clone(),
             ..Drafts::default()
         };
         let mut diffs = self
             .list_diffs()
-            .map(|parts| (parts.name, self.describe_drafts(parts, cx)));
+            .map(|parts| (parts.name, self.describe_drafts(parts)));
         let drafts = match diffs.next() {
             Some((None, single)) => Drafts {
                 comments: single.comments,
@@ -182,7 +173,7 @@ impl ReviewView {
         write_drafts(path, &drafts);
     }
 
-    fn describe_drafts(&self, parts: DiffParts<'_>, cx: &App) -> Drafts {
+    fn describe_drafts(&self, parts: DiffParts<'_>) -> Drafts {
         Drafts {
             comments: parts
                 .comments
@@ -197,12 +188,11 @@ impl ReviewView {
                 .filter(|_| parts.active)
                 .and_then(|editor| {
                     let badge = editor.badge.map(build_badge_markdown).unwrap_or_default();
-                    let text = editor.input.read(cx).text();
                     describe_line(
                         parts.files,
                         editor.start,
                         editor.anchor,
-                        format!("{badge}{text}"),
+                        format!("{badge}{}", editor.text),
                     )
                 }),
             ..Drafts::default()
@@ -227,13 +217,10 @@ impl ReviewView {
     }
 }
 
-pub fn find_viewed_files(
-    viewed: &BTreeMap<String, u64>,
-    files: &[FileDiff],
-) -> HashSet<SharedString> {
+pub fn find_viewed_files(viewed: &BTreeMap<String, u64>, files: &[FileDiff]) -> HashSet<Arc<str>> {
     viewed
         .iter()
-        .map(|(path, fingerprint)| (SharedString::from(path.clone()), fingerprint))
+        .map(|(path, fingerprint)| (Arc::from(path.clone()), fingerprint))
         .filter(|(path, fingerprint)| {
             find_file(files, path).is_some_and(|file| fingerprint_file(file) == **fingerprint)
         })
@@ -242,8 +229,8 @@ pub fn find_viewed_files(
 }
 
 pub fn drop_changed_viewed(
-    viewed: &mut HashSet<SharedString>,
-    collapsed: &mut HashSet<SharedString>,
+    viewed: &mut HashSet<Arc<str>>,
+    collapsed: &mut HashSet<Arc<str>>,
     old_files: &[FileDiff],
     new_files: &[FileDiff],
 ) {
@@ -352,17 +339,14 @@ mod tests {
             ]
             .concat(),
         );
-        let mut viewed = HashSet::from([SharedString::from("a.rs"), SharedString::from("b.rs")]);
-        let mut collapsed = HashSet::from([
-            SharedString::from("0.rs"),
-            SharedString::from("a.rs"),
-            SharedString::from("b.rs"),
-        ]);
+        let mut viewed = HashSet::from([Arc::from("a.rs"), Arc::from("b.rs")]);
+        let mut collapsed =
+            HashSet::from([Arc::from("0.rs"), Arc::from("a.rs"), Arc::from("b.rs")]);
         drop_changed_viewed(&mut viewed, &mut collapsed, &old_files, &new_files);
-        assert_eq!(viewed, HashSet::from([SharedString::from("a.rs")]));
+        assert_eq!(viewed, HashSet::from([Arc::from("a.rs")]));
         assert_eq!(
             collapsed,
-            HashSet::from([SharedString::from("0.rs"), SharedString::from("a.rs")])
+            HashSet::from([Arc::from("0.rs"), Arc::from("a.rs")])
         );
     }
 }

@@ -1,5 +1,4 @@
-use gpui::{App, Global, WindowAppearance, px, rgb, rgba};
-use gpui_component::{Theme, ThemeColor, ThemeMode};
+use cpui::{Color, Theme, Ui};
 
 use crate::highlight::Token;
 use crate::load::Mode;
@@ -164,14 +163,13 @@ pub const GAP: f32 = 8.;
 pub const TITLEBAR_HEIGHT: f32 = 38.;
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 79.;
 
-pub const MONO_FONT: &str = "Menlo";
+pub const BODY_SIZE: f32 = 13.;
 pub const CODE_SIZE: f32 = 12.;
 pub const CHEVRON_SIZE: f32 = 15.;
 pub const VIEWED_OPACITY: f32 = 0.5;
 
-struct ActivePalette(&'static Palette);
-
-impl Global for ActivePalette {}
+const SCRIM: u32 = 0x00000066;
+const WHITE: u32 = 0xffffff;
 
 impl Palette {
     pub fn get_token_color(&self, token: Token) -> u32 {
@@ -187,66 +185,55 @@ impl Palette {
     }
 }
 
-pub fn apply_appearance(appearance: WindowAppearance, cx: &mut App) {
-    let palette = match appearance {
-        WindowAppearance::Light | WindowAppearance::VibrantLight => &LIGHT,
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
-    };
-    cx.set_global(ActivePalette(palette));
-    // Theme::change reloads the stock colors, so the palette is applied after it.
-    Theme::change(ThemeMode::from(appearance), None, cx);
-    apply_component_theme(palette, cx);
+pub fn rgb(color: u32) -> Color {
+    Color::hex(color)
 }
 
-fn apply_component_theme(palette: &Palette, cx: &mut App) {
-    let mode = Theme::global(cx).mode;
-    Theme::update(cx, |theme| {
-        theme.colors = component_theme_colors(palette, mode);
-        theme.shadow = false;
-        theme.window_radius = px(10.);
-    });
+pub fn rgba(color: u32) -> Color {
+    let alpha = color.to_be_bytes()[3];
+    Color::hex(color >> 8).alpha(f32::from(alpha) / 255.)
 }
 
-fn component_theme_colors(palette: &Palette, mode: ThemeMode) -> ThemeColor {
-    let mut colors = match mode {
-        ThemeMode::Dark => *ThemeColor::dark(),
-        ThemeMode::Light => *ThemeColor::light(),
-    };
-    colors.background = rgb(palette.inset).into();
-    colors.foreground = rgb(palette.text).into();
-    colors.border = rgb(palette.border).into();
-    colors.input = rgb(palette.border).into();
-    colors.ring = rgb(palette.accent).into();
-    colors.accent = rgb(palette.hover).into();
-    colors.accent_foreground = rgb(palette.text).into();
-    colors.primary = rgb(palette.accent).into();
-    colors.muted = rgb(palette.surface).into();
-    colors.muted_foreground = rgb(palette.text_muted).into();
-    colors.secondary = rgb(palette.surface).into();
-    colors.secondary_foreground = rgb(palette.text).into();
-    colors.secondary_hover = rgb(palette.button_hover).into();
-    colors.secondary_active = rgb(palette.pill_selected).into();
-    colors.danger = rgb(palette.removed_text).into();
-    colors.danger_hover = rgb(palette.removed_text).into();
-    colors.danger_active = rgb(palette.removed_text).into();
-    colors.danger_foreground = rgb(0xffffff).into();
-    colors.button = rgb(palette.button).into();
-    colors.button_hover = rgb(palette.button_hover).into();
-    colors.button_active = rgb(palette.pill_selected).into();
-    colors.button_foreground = rgb(palette.button_text).into();
-    colors.title_bar = rgb(palette.window).into();
-    colors.title_bar_border = rgb(palette.border_muted).into();
-    colors.window_border = rgb(palette.border_muted).into();
-    colors.overlay = rgba(0x00000066).into();
-    colors.switch = rgb(palette.button_divider).into();
-    colors.switch_thumb = rgb(0xffffff).into();
-    colors.caret = rgb(palette.accent).into();
-    colors.selection = rgba(palette.accent_subtle).into();
-    colors
+pub fn get_palette(ui: &Ui<'_>) -> &'static Palette {
+    select_palette(&ui.theme())
 }
 
-pub fn get_palette(cx: &App) -> &'static Palette {
-    cx.global::<ActivePalette>().0
+fn select_palette(theme: &Theme) -> &'static Palette {
+    if theme.is_dark() { &DARK } else { &LIGHT }
+}
+
+pub fn build_themes() -> (Theme, Theme) {
+    (
+        build_theme(Theme::light(), &LIGHT),
+        build_theme(Theme::dark(), &DARK),
+    )
+}
+
+fn build_theme(base: Theme, palette: &Palette) -> Theme {
+    let accented = base
+        .with_accent(rgb(palette.accent))
+        .with_font_size(BODY_SIZE);
+    Theme {
+        background: rgb(palette.window),
+        foreground: rgb(palette.text),
+        surface: rgb(palette.surface),
+        muted: rgb(palette.hover),
+        muted_foreground: rgb(palette.text_muted),
+        border: rgb(palette.border),
+        border_strong: rgb(palette.pill_border),
+        secondary: rgb(palette.button),
+        secondary_foreground: rgb(palette.button_text),
+        danger: rgb(palette.removed_text),
+        danger_hover: rgb(palette.removed_text),
+        danger_active: rgb(palette.removed_text),
+        danger_foreground: rgb(WHITE),
+        success: rgb(palette.added_text),
+        warning: rgb(palette.flag),
+        switch_thumb_off: rgb(WHITE),
+        scrim: rgba(SCRIM),
+        selection: rgba(palette.accent_subtle),
+        ..accented
+    }
 }
 
 pub struct ModeColors {

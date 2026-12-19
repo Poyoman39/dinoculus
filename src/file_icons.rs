@@ -1,6 +1,6 @@
-use std::borrow::Cow;
+use cpui::{IconName, Ui};
 
-use gpui::{AssetSource, Result, SharedString};
+use crate::theme::rgb;
 
 pub const FOLDER_ICON: &str = "icons/folder.svg";
 pub const FOLDER_OPEN_ICON: &str = "icons/folder-open.svg";
@@ -89,31 +89,16 @@ const EXTENSION_ICONS: &[(&str, &str, u32)] = &[
     ("yml", "icons/settings.svg", 0x8B949E),
 ];
 
-pub struct Assets;
+pub fn find_own_icon(path: &str) -> Option<&'static [u8]> {
+    path.starts_with(OWN_PREFIX)
+        .then(|| OWN_ICONS.iter().find(|(own_path, _)| *own_path == path))
+        .flatten()
+        .map(|(_, bytes)| *bytes)
+}
 
-impl AssetSource for Assets {
-    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if path.starts_with(OWN_PREFIX) {
-            return Ok(OWN_ICONS
-                .iter()
-                .find(|(own_path, _)| *own_path == path)
-                .map(|(_, bytes)| Cow::Borrowed(*bytes)));
-        }
-        gpui_kit_assets::Assets.load(path)
-    }
-
-    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let bundled = gpui_kit_assets::Assets.list(path)?;
-        Ok(bundled
-            .into_iter()
-            .chain(
-                OWN_ICONS
-                    .iter()
-                    .filter(|(own_path, _)| own_path.starts_with(path))
-                    .map(|(own_path, _)| SharedString::from(*own_path)),
-            )
-            .collect())
-    }
+pub fn show_file_icon(ui: &mut Ui<'_>, path: &str) {
+    let (_, color) = get_file_icon(path);
+    ui.icon(IconName::File).text_color(rgb(color));
 }
 
 pub fn get_file_icon(path: &str) -> (&'static str, u32) {

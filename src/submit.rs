@@ -1,22 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Write, stdout};
 
-use gpui::{
-    Context, Corners, Div, Focusable, FontWeight, Pixels, Stateful, Window, div, prelude::*, px,
-    rgb, rgba,
-};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::button::{ButtonSize, Segment, render_button, render_segmented, render_small_button};
 use crate::command::{TIMEOUT, run_shell};
 use crate::diff::{DiffLine, LineRef, Side, get_line_position, get_raw_text};
 use crate::drafts::{Drafts, write_drafts};
 use crate::review::comments::Comment;
-use crate::review::{ReviewView, create_comment_input, slice_lines};
-use crate::spinner::{SpinnerSize, render_spinner};
-use crate::theme::{self, Palette};
-use crate::window_chrome;
+use crate::review::{FocusTarget, ReviewView, TaskResult, slice_lines};
 
 pub struct SentComment<'a> {
     pub diff: Option<&'a str>,
@@ -94,7 +86,15 @@ fn build_comment(comment: SentComment, folder: bool) -> Option<SubmittedComment>
     })
 }
 
-struct OutputChoice {
+pub struct SubmitOutcome {
+    result: Result<String, String>,
+    echoed: Option<String>,
+    sent_comments: Vec<BTreeMap<LineRef, Comment>>,
+    sent_replies: BTreeMap<String, String>,
+    sent_resolves: BTreeSet<String>,
+}
+
+pub struct OutputChoice {
     stdout: bool,
     submit: bool,
 }
@@ -115,17 +115,15 @@ const OUTPUT_CHOICES: [OutputChoice; 3] = [
 ];
 
 impl ReviewView {
-    pub fn choose_event(&mut self, event: usize, cx: &mut Context<Self>) {
+    pub fn choose_event(&mut self, event: usize) {
         self.selected_event = event;
-        cx.notify();
     }
 
-    fn choose_output(&mut self, output: usize, cx: &mut Context<Self>) {
+    pub fn choose_output(&mut self, output: usize) {
         self.selected_output = output;
-        cx.notify();
     }
 
-    fn find_output_choice(&self) -> Option<&OutputChoice> {
+    pub fn find_output_choice(&self) -> Option<&OutputChoice> {
         (self.commands.submit.is_some() && self.commands.stdout)
             .then(|| &OUTPUT_CHOICES[self.selected_output])
     }
@@ -137,40 +135,32 @@ impl ReviewView {
             .filter(|_| self.find_output_choice().is_none_or(|choice| choice.submit))
     }
 
-    pub fn open_submit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_submit_modal("", window, cx);
+    pub fn open_submit_modal(&mut self) {
+        self.show_submit_modal("");
     }
 
-    pub fn show_submit_modal(
-        &mut self,
-        message: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn show_submit_modal(&mut self, message: &str) {
         if !self.can_submit() {
             return;
         }
-        let input = create_comment_input("Leave a comment (optional)", message, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx), cx);
-        self.submit_modal = Some(input);
-        self.save_drafts(cx);
-        cx.notify();
+        self.submit_modal = Some(message.to_string());
+        self.focus_request = Some(FocusTarget::Submit);
+        self.save_drafts();
     }
 
-    pub fn close_submit_modal(&mut self, cx: &mut Context<Self>) {
+    pub fn close_submit_modal(&mut self) {
         self.submit_modal = None;
-        self.save_drafts(cx);
-        cx.notify();
+        self.save_drafts();
     }
 
-    pub fn submit(&mut self, cx: &mut Context<Self>) {
+    pub fn submit(&mut self) {
         if !self.can_submit() {
             return;
         }
         let body = self
             .submit_modal
             .as_ref()
-            .map(|modal| modal.read(cx).value().trim().to_string())
+            .map(|modal| modal.trim().to_string())
             .filter(|body| !body.is_empty());
         let comments = self.list_diffs().flat_map(|parts| {
             parts
@@ -214,7 +204,7 @@ impl ReviewView {
             if let Some(path) = self.drafts_path.as_deref() {
                 write_drafts(path, &Drafts::default());
             }
-            cx.quit();
+            self.quit_requested = true;
             return;
         };
         let echoed = self
@@ -222,38 +212,27 @@ impl ReviewView {
             .filter(|choice| choice.stdout)
             .map(|_| payload.clone());
         self.sending = true;
-        self.save_drafts(cx);
+        self.save_drafts();
         self.error = None;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { run_shell(&command, Some(&payload), Some(TIMEOUT)) })
-                .await;
-            view.update(cx, |view, cx| {
-                view.finish_submit(
-                    result,
-                    echoed,
-                    sent_comments,
-                    sent_replies,
-                    sent_resolves,
-                    cx,
-                )
+        self.tasks.spawn(move || {
+            TaskResult::Submitted(SubmitOutcome {
+                result: run_shell(&command, Some(&payload), Some(TIMEOUT)),
+                echoed,
+                sent_comments,
+                sent_replies,
+                sent_resolves,
             })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+        });
     }
 
-    fn finish_submit(
-        &mut self,
-        result: Result<String, String>,
-        echoed: Option<String>,
-        sent_comments: Vec<BTreeMap<LineRef, Comment>>,
-        sent_replies: BTreeMap<String, String>,
-        sent_resolves: BTreeSet<String>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn finish_submit(&mut self, outcome: SubmitOutcome) {
+        let SubmitOutcome {
+            result,
+            echoed,
+            sent_comments,
+            sent_replies,
+            sent_resolves,
+        } = outcome;
         self.sending = false;
         match result {
             Ok(_) => {
@@ -267,148 +246,17 @@ impl ReviewView {
                 self.resolves
                     .retain(|thread| !sent_resolves.contains(thread));
                 self.submit_modal = None;
-                self.save_drafts(cx);
-                cx.quit();
+                self.save_drafts();
+                self.quit_requested = true;
             }
-            Err(error) => self.error = Some(error.into()),
+            Err(error) => self.error = Some(error),
         }
-        cx.notify();
     }
 
     pub fn get_submit_label(&self) -> String {
         self.find_submit_command().map_or_else(
             || "Print to stdout".to_string(),
             |_| self.review.mode.submit_label.clone(),
-        )
-    }
-
-    pub fn render_submit_modal(
-        &self,
-        palette: &Palette,
-        radii: Corners<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let modal = self.submit_modal.as_ref()?;
-        let segments: Vec<Segment> = self
-            .review
-            .mode
-            .events
-            .iter()
-            .enumerate()
-            .map(|(index, event)| Segment {
-                label: describe_event(event).to_string().into(),
-                selected: index == self.selected_event,
-                on_click: Box::new(cx.listener(move |view, _, _, cx| view.choose_event(index, cx))),
-            })
-            .collect();
-        let outputs = &self.review.mode.outputs;
-        let output_labels = [
-            format!("{} + {}", outputs.stdout, outputs.submit),
-            outputs.stdout.clone(),
-            outputs.submit.clone(),
-        ];
-        let output_segments: Vec<Segment> = self
-            .find_output_choice()
-            .map(|_| {
-                output_labels
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, label)| Segment {
-                        label: label.into(),
-                        selected: index == self.selected_output,
-                        on_click: Box::new(
-                            cx.listener(move |view, _, _, cx| view.choose_output(index, cx)),
-                        ),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Some(
-            window_chrome::apply_radii(div(), radii)
-                .id("submit-modal")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgba(0x00000066))
-                .on_click(cx.listener(|view, _, _, cx| view.close_submit_modal(cx)))
-                .child(
-                    div()
-                        .id("submit-modal-card")
-                        .occlude()
-                        .w(px(420.))
-                        .p_4()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .rounded(px(theme::CARD_RADIUS))
-                        .border_1()
-                        .border_color(rgb(palette.border))
-                        .bg(rgb(palette.card))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.get_submit_label()),
-                        )
-                        .child(
-                            div()
-                                .px_2p5()
-                                .py_2()
-                                .rounded_lg()
-                                .bg(rgb(palette.surface))
-                                .child(self.render_comment_input(
-                                    modal,
-                                    |view, _, cx| view.submit(cx),
-                                    |view, _, cx| view.close_submit_modal(cx),
-                                    cx,
-                                )),
-                        )
-                        .when(!segments.is_empty(), |card| {
-                            card.child(render_segmented("event", segments, palette))
-                        })
-                        .when(!output_segments.is_empty(), |card| {
-                            card.child(render_segmented("output", output_segments, palette))
-                        })
-                        .children(self.error.clone().map(|text| {
-                            div()
-                                .text_size(px(12.))
-                                .text_color(rgb(palette.removed_text))
-                                .child(text)
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap_2()
-                                .child(render_small_button(
-                                    "submit-modal-cancel",
-                                    "Cancel",
-                                    palette,
-                                    cx.listener(|view, _, _, cx| view.close_submit_modal(cx)),
-                                ))
-                                .child(
-                                    render_button(
-                                        "submit-modal-submit",
-                                        ButtonSize::Small,
-                                        !self.sending,
-                                        palette,
-                                    )
-                                    .when(!self.sending, |button| {
-                                        button
-                                            .on_click(cx.listener(|view, _, _, cx| view.submit(cx)))
-                                    })
-                                    .when(self.sending, |button| {
-                                        button.child(render_spinner(
-                                            "submit-modal-spinner",
-                                            SpinnerSize::Small,
-                                        ))
-                                    })
-                                    .child(if self.sending { "Sending…" } else { "Submit" }),
-                                ),
-                        ),
-                ),
         )
     }
 }
