@@ -66,11 +66,7 @@ impl LoadingScreen {
     }
 
     pub fn ui(&mut self, ui: &mut Ui<'_>) {
-        window_chrome::show_title_bar(ui, |ui| {
-            if cfg!(target_os = "linux") {
-                ui.text("dinoculus");
-            }
-        });
+        window_chrome::show_title_bar(ui, |_| {});
         ui.column()
             .fill()
             .center()
