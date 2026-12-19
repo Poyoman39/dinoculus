@@ -3,11 +3,15 @@ use std::collections::HashSet;
 use std::iter::once;
 use std::sync::Arc;
 
-use cpui::Ui;
+use cpui::{CursorIcon, Response, Ui};
 
 use crate::attention::ReviewStep;
+use crate::button::ButtonSize;
 use crate::diff::{FileDiff, find_file_index};
-use crate::review::{ReviewView, Row, RowScroll};
+use crate::review::rows::{show_collapse_chevron, show_viewed_button};
+use crate::review::{ReviewView, Row, RowScroll, dim, tree_card};
+use crate::scrollbar::SCROLLBAR_GUTTER;
+use crate::theme::{self, rgb};
 
 pub struct GuidedSection {
     label: Arc<str>,
@@ -51,7 +55,7 @@ const STEP_KINDS: [(&str, &str); 12] = [
 ];
 
 const DIMMED_GROUP_OPACITY: f32 = 0.45;
-const TOOLTIP_WIDTH: f32 = 320.;
+const HOVERED: &str = "hovered";
 
 fn get_step_rank(step: &str) -> usize {
     STEP_KINDS
@@ -147,15 +151,6 @@ const COMPACT_BUTTON_HEIGHT: f32 = 18.;
 const STEP_WHY_HEIGHT: f32 = 18.;
 
 impl ReviewView {
-    fn hover_section_header(&mut self, prefix: &'static str, section: usize, hovered: bool) {
-        self.guided_hovered_header = if hovered {
-            Some((prefix, section))
-        } else {
-            self.guided_hovered_header
-                .filter(|current| *current != (prefix, section))
-        };
-    }
-
     pub(super) fn follow_guided_top_file(&mut self) {
         let top = self.get_top_file();
         if !self.is_guided() || top == self.guided_followed_file {
@@ -370,17 +365,226 @@ impl ReviewView {
     }
 }
 
-pub(super) fn show_step_row(view: &mut ReviewView, ui: &mut Ui<'_>, file: usize) {
-    if let Some(section) = view.find_section_starting_at(file) {
-        ui.text(view.attention_scores.sections[section].label.as_ref());
+pub(super) fn set_hover_cursor(ui: &mut Ui<'_>, response: &Response) {
+    if response.hovered() {
+        ui.set_cursor(CursorIcon::Pointer);
     }
 }
 
+fn show_section_header<R>(
+    ui: &mut Ui<'_>,
+    label: &str,
+    chevron: Option<bool>,
+    size: f32,
+    indent: f32,
+    trailing: impl FnOnce(&mut Ui<'_>) -> R,
+) -> (R, Response) {
+    let palette = theme::get_palette(ui);
+    let hovered = ui.local(HOVERED, || false);
+    let (title_color, chevron_color) = if hovered {
+        (palette.text, palette.text)
+    } else {
+        (palette.text_muted, palette.text_faint)
+    };
+    let (result, header) = ui
+        .row()
+        .w_fill()
+        .gap(8)
+        .pl(indent)
+        .pr(6)
+        .text_size(size)
+        .line_height(size + 4.)
+        .font_semibold()
+        .text_color(rgb(title_color))
+        .children_with_response(|ui| {
+            ui.row().gap(4).children(|ui| {
+                if let Some(collapsed) = chevron {
+                    ui.row()
+                        .size(GROUP_CHEVRON_BOX, GROUP_CHEVRON_BOX)
+                        .center()
+                        .text_color(rgb(chevron_color))
+                        .children(|ui| show_collapse_chevron(ui, collapsed));
+                }
+                ui.text(label);
+            });
+            ui.row().w_fill().h(1).bg(rgb(palette.border));
+            trailing(ui)
+        });
+    ui.local_mut(HOVERED, || false, |hovered| *hovered = header.hovered());
+    set_hover_cursor(ui, &header);
+    (result, header)
+}
+
+fn show_guided_file_row(
+    view: &mut ReviewView,
+    ui: &mut Ui<'_>,
+    file: usize,
+    name: &str,
+    current: Option<usize>,
+) {
+    if tree_card::show_file_row(view, ui, name, file, current).clicked() {
+        view.reveal_guided_file(file);
+    }
+}
+
+pub(super) fn show_step_row(view: &mut ReviewView, ui: &mut Ui<'_>, file: usize) {
+    let Some(section) = view.find_section_starting_at(file) else {
+        return;
+    };
+    let palette = theme::get_palette(ui);
+    let files = view.build_section_files().swap_remove(section);
+    let viewed_count = view.count_viewed(&files);
+    let all_viewed = viewed_count == files.len();
+    let comment_count = view.count_comments(&files);
+    let collapsed = !view.is_section_expanded(section);
+    let label = view.attention_scores.sections[section].label.clone();
+    let why = view.get_section_why(section);
+    let viewed_label = format!("{viewed_count}/{} viewed", files.len());
+    ui.column()
+        .w_fill()
+        .pt(BUTTON_INSET)
+        .pl(GROUP_ROW_INSET)
+        .pr(SCROLLBAR_GUTTER)
+        .when(view.is_section_dimmed(section), |step| {
+            step.opacity(DIMMED_GROUP_OPACITY)
+        })
+        .children(|ui| {
+            let (viewed_clicked, header) =
+                show_section_header(ui, &label, Some(collapsed), DIFF_HEADER_SIZE, 0., |ui| {
+                    if comment_count > 0 {
+                        ui.text(match comment_count {
+                            1 => "1 comment".to_string(),
+                            count => format!("{count} comments"),
+                        })
+                        .text_size(11.)
+                        .line_height(COMPACT_BUTTON_HEIGHT)
+                        .font_medium();
+                    }
+                    if collapsed {
+                        ui.text(&viewed_label)
+                            .text_size(11.)
+                            .line_height(COMPACT_BUTTON_HEIGHT)
+                            .font_medium()
+                            .when(all_viewed, |counter| {
+                                counter.text_color(rgb(palette.added_text))
+                            });
+                        false
+                    } else {
+                        show_viewed_button(ui, ButtonSize::Compact, all_viewed, &viewed_label)
+                            .clicked()
+                    }
+                });
+            if viewed_clicked {
+                view.toggle_section_viewed(section);
+            } else if header.clicked() {
+                view.toggle_section(section);
+            }
+            if let Some(why) = why {
+                let (_, why_line) = ui
+                    .row()
+                    .w_fill()
+                    .pl(GROUP_CHEVRON_BOX + 4.)
+                    .children_with_response(|ui| {
+                        ui.text(why)
+                            .text_size(11.)
+                            .line_height(STEP_WHY_HEIGHT)
+                            .text_color(rgb(palette.text_faint))
+                            .truncate()
+                            .w_fill();
+                    });
+                set_hover_cursor(ui, &why_line);
+                if why_line.clicked() {
+                    view.toggle_section(section);
+                }
+            }
+            if collapsed {
+                ui.column()
+                    .w_fill()
+                    .pl(GROUP_CHEVRON_BOX)
+                    .pb(4)
+                    .children(|ui| {
+                        for file in &files {
+                            let path = view.review.files[*file].path.clone();
+                            ui.key(file, |ui| {
+                                show_guided_file_row(view, ui, *file, &path, None)
+                            });
+                        }
+                    });
+            }
+        });
+}
+
+fn show_panel_section(
+    view: &mut ReviewView,
+    ui: &mut Ui<'_>,
+    section: usize,
+    files: &[usize],
+    current: Option<usize>,
+) -> Response {
+    let palette = theme::get_palette(ui);
+    let label = view.attention_scores.sections[section].label.clone();
+    let why = view.get_section_why(section);
+    let viewed = view.is_section_viewed(files);
+    let counter = format!("{}/{}", view.count_viewed(files), files.len());
+    let (_, group) = ui
+        .column()
+        .w_fill()
+        .when(view.is_section_dimmed(section), |group| {
+            group
+                .opacity(DIMMED_GROUP_OPACITY)
+                .hover(|style| style.opacity(1.))
+        })
+        .children_with_response(|ui| {
+            let (_, header) = ui
+                .column()
+                .w_fill()
+                .pt(if section == 0 { 4 } else { 12 })
+                .pb(2)
+                .children(|ui| {
+                    show_section_header(ui, &label, None, PANEL_HEADER_SIZE, 6., |ui| {
+                        ui.text(&counter).font_normal().when(viewed, |counter| {
+                            counter.text_color(rgb(palette.added_text))
+                        });
+                    })
+                });
+            if let Some(why) = why {
+                ui.tooltip(&header, why);
+            }
+            if header.clicked() {
+                view.activate_section(section);
+            }
+            for file in files {
+                let path = view.review.files[*file].path.clone();
+                ui.key(file, |ui| {
+                    show_guided_file_row(view, ui, *file, get_name(&path), current)
+                });
+            }
+        });
+    group
+}
+
 pub(super) fn show_panel(view: &mut ReviewView, ui: &mut Ui<'_>) {
-    ui.text(format_args!(
-        "{} steps",
-        view.attention_scores.sections.len()
-    ));
+    let section_files = view.build_section_files();
+    let current = view.get_top_file();
+    let reveal = view.guided_ui.reveal_section.take();
+    ui.column().fill().children(|ui| {
+        ui.scroll()
+            .w_fill()
+            .h_fill()
+            .pr(theme::GAP)
+            .pb(8)
+            .children(|ui| {
+                for (section, files) in section_files.iter().enumerate() {
+                    let group = ui.key(section, |ui| {
+                        show_panel_section(view, ui, section, files, current)
+                    });
+                    if reveal == Some(section) {
+                        ui.scroll_into_view(&group);
+                    }
+                }
+            });
+        dim::show_dim_switch(view, ui);
+    });
 }
 
 #[cfg(test)]
