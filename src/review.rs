@@ -12,6 +12,7 @@ use gpui::{
     ParentElement, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, Styled,
     Subscription, Task, TouchPhase, Window, canvas, div, list, prelude::*, px, rgb,
 };
+use gpui_component::Sizable;
 use gpui_component::input::{
     Enter, Escape, Input, InputEvent, InputState, Textarea, TextareaState,
 };
@@ -1003,9 +1004,9 @@ impl ReviewView {
             .on_action(cx.listener(move |view, _: &Escape, window, cx| cancel(view, window, cx)))
             .child(
                 Textarea::new(input)
+                    .small()
                     .h_auto()
-                    .px_2()
-                    .py_1p5()
+                    .py_1()
                     .text_size(px(13.))
                     .line_height(px(20.)),
             )
