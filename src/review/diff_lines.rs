@@ -319,7 +319,7 @@ impl ReviewView {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, event: &MouseDownEvent, window, cx| {
-                            window.focus(&view.focus_handle);
+                            window.focus(&view.focus_handle, cx);
                             let index = find_text_index(&press_text_layout, event.position);
                             if event.modifiers.platform {
                                 let text = &view.get_diff_line(anchor).text;

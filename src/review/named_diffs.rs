@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{Context, Entity, IntoElement, SharedString, Window};
-use gpui_component::input::InputState;
+use gpui_component::input::TextareaState;
 
 use crate::attention::{AttentionScores, build_attention_scores};
 use crate::button::{Segment, render_segmented};
@@ -16,6 +16,7 @@ use crate::review::attention_sort::AttentionSort;
 use crate::review::comments::Comment;
 use crate::review::threads::{PlacedThread, ReplyInputs, place_threads};
 use crate::theme::Palette;
+use crate::window_chrome;
 
 pub(super) struct ParkedDiff {
     refs: Refs,
@@ -102,7 +103,7 @@ impl ReviewView {
         &mut self,
         id: &str,
         inline: bool,
-        input: &Entity<InputState>,
+        input: &Entity<TextareaState>,
     ) {
         self.threads
             .iter_mut()
@@ -250,7 +251,7 @@ impl ReviewView {
                 on_click: Box::new(cx.listener(move |view, _, _, cx| view.switch_diff(index, cx))),
             })
             .collect();
-        render_segmented("diff", segments, palette)
+        window_chrome::prevent_titlebar_drag(render_segmented("diff", segments, palette))
     }
 }
 

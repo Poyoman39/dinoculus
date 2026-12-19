@@ -99,11 +99,11 @@ impl AssetSource for Assets {
                 .find(|(own_path, _)| *own_path == path)
                 .map(|(_, bytes)| Cow::Borrowed(*bytes)));
         }
-        gpui_component_assets::Assets.load(path)
+        gpui_kit_assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let bundled = gpui_component_assets::Assets.list(path)?;
+        let bundled = gpui_kit_assets::Assets.list(path)?;
         Ok(bundled
             .into_iter()
             .chain(

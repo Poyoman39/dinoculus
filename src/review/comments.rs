@@ -1,5 +1,5 @@
 use gpui::{Entity, Focusable, Window, prelude::*};
-use gpui_component::input::InputState;
+use gpui_component::input::TextareaState;
 
 use crate::badge::{Badge, Tag, build_badge_markdown, parse_badge};
 use crate::diff::{DiffLine, FileDiff, LineKind, LineRef, get_raw_text};
@@ -16,7 +16,7 @@ pub struct Comment {
 pub struct CommentEditor {
     pub start: LineRef,
     pub anchor: LineRef,
-    pub input: Entity<InputState>,
+    pub input: Entity<TextareaState>,
     pub badge: Option<Badge>,
 }
 
@@ -52,7 +52,7 @@ impl ReviewView {
         let (badge, text) =
             parse_badge(existing).map_or((None, existing), |(badge, rest)| (Some(badge), rest));
         let input = create_comment_input("Leave a comment", text, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx));
+        window.focus(&input.read(cx).focus_handle(cx), cx);
         self.editor = Some(CommentEditor {
             start,
             anchor,

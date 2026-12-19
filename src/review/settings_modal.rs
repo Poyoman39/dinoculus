@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Context, Entity, Focusable, FontWeight, IntoElement, ParentElement, SharedString,
-    Styled, Window, div, prelude::*, px, rgb, rgba,
+    AnyElement, Context, Corners, Entity, Focusable, FontWeight, IntoElement, ParentElement,
+    Pixels, SharedString, Styled, Window, div, prelude::*, px, rgb, rgba,
 };
 #[cfg(not(target_os = "macos"))]
 use gpui_component::Sizable;
@@ -22,6 +22,7 @@ use crate::settings::{
     write_user_settings,
 };
 use crate::theme::{self, Palette};
+use crate::window_chrome;
 
 pub(super) struct SettingsModal {
     editor: Entity<InputState>,
@@ -33,7 +34,7 @@ impl ReviewView {
     pub(super) fn open_settings_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = get_settings();
         let editor = create_settings_input(DEFAULT_EDITOR, &settings.editor, window, cx);
-        window.focus(&editor.read(cx).focus_handle(cx));
+        window.focus(&editor.read(cx).focus_handle(cx), cx);
         self.settings_modal = Some(SettingsModal {
             editor,
             default_sort: settings.default_sort,
@@ -76,12 +77,13 @@ impl ReviewView {
     pub(super) fn render_settings_modal(
         &self,
         palette: &'static Palette,
+        radii: Corners<Pixels>,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let modal = self.settings_modal.as_ref()?;
         let default_sort_row = render_default_sort_row(modal.default_sort, palette, cx);
         Some(
-            div()
+            window_chrome::apply_radii(div(), radii)
                 .id("settings-modal")
                 .absolute()
                 .inset_0()

@@ -26,6 +26,7 @@ mod trace;
 mod tree;
 mod update;
 mod version;
+mod window_chrome;
 
 use std::cell::Cell;
 use std::env;
@@ -38,10 +39,12 @@ use std::sync::Arc;
 
 use clap::{ArgGroup, CommandFactory, Parser, Subcommand, error::ErrorKind};
 use gpui::{
-    App, AppContext, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
-    WindowBounds, WindowHandle, WindowOptions, actions, point, px, size,
+    App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions,
+    WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
+    actions, point, px, size,
 };
 use gpui_component::Root;
+use gpui_platform::application;
 
 use crate::command::{TIMEOUT, run_shell};
 use crate::load::{
@@ -187,7 +190,7 @@ fn open_review(
     update::start_at_launch();
     let failed = Rc::new(Cell::new(false));
     let failed_flag = failed.clone();
-    Application::new()
+    application()
         .with_assets(file_icons::Assets)
         .run(move |cx| open_review_window(source, submit, stdout, failed_flag, cx));
     if failed.get() {
@@ -379,14 +382,21 @@ fn open_review_window(
             MenuItem::separator(),
             MenuItem::action("Quit dinoculus", Quit),
         ],
+        disabled: false,
     }]);
-    cx.on_window_closed(|cx| cx.quit()).detach();
+    cx.on_window_closed(|cx, _| cx.quit()).detach();
     let options = WindowOptions {
         titlebar: Some(TitlebarOptions {
             title: Some("dinoculus".into()),
             appears_transparent: true,
             traffic_light_position: Some(point(px(14.), px(12.))),
         }),
+        window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
+        window_background: if cfg!(target_os = "linux") {
+            WindowBackgroundAppearance::Transparent
+        } else {
+            WindowBackgroundAppearance::Opaque
+        },
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
             size(px(1440.), px(920.)),
@@ -395,19 +405,22 @@ fn open_review_window(
         ..WindowOptions::default()
     };
     let progress = Arc::new(LoadProgress::default());
-    match cx.open_window(options, |window, cx| {
+    let open_progress = progress.clone();
+    let open = cx.open_window(options, move |window, cx| {
         theme::apply_appearance(window.appearance(), cx);
-        cx.new(|cx| LoadingView::new(progress.clone(), window, cx))
-    }) {
-        Ok(handle) => {
+        cx.new(|cx| LoadingView::new(open_progress.clone(), window, cx))
+    });
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => cx.update(|cx| {
             cx.activate(true);
             start_load(source, submit, stdout, failed, progress, handle, cx);
-        }
-        Err(error) => {
+        }),
+        Err(error) => cx.update(|cx| {
             eprintln!("dinoculus: cannot open window: {error}");
             cx.quit();
-        }
-    }
+        }),
+    })
+    .detach();
 }
 
 fn start_load(

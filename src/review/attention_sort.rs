@@ -22,6 +22,7 @@ use crate::review::path_label::{Ellipsis, render_path_label};
 use crate::settings::{SortMode, get_settings};
 use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow};
+use crate::window_chrome;
 
 pub(super) type Choice = (&'static str, bool, bool);
 
@@ -207,20 +208,22 @@ impl ReviewView {
         palette: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .id("sort-button")
-            .flex_none()
-            .mr(px(3.))
-            .p_1()
-            .rounded_md()
-            .cursor_pointer()
-            .text_color(rgb(palette.text_muted))
-            .hover(|style| style.bg(rgb(palette.hover)))
-            .on_click(cx.listener(|view, _, window, cx| {
-                open_choice_menu(view.list_sort_choices(), pick_sort_choice, window, cx)
-            }))
-            .child(Icon::empty().path(SORT_ICON).size(px(14.)))
-            .into_any_element()
+        window_chrome::prevent_titlebar_drag(
+            div()
+                .id("sort-button")
+                .flex_none()
+                .mr(px(3.))
+                .p_1()
+                .rounded_md()
+                .cursor_pointer()
+                .text_color(rgb(palette.text_muted))
+                .hover(|style| style.bg(rgb(palette.hover)))
+                .on_click(cx.listener(|view, _, window, cx| {
+                    open_choice_menu(view.list_sort_choices(), pick_sort_choice, window, cx)
+                }))
+                .child(Icon::empty().path(SORT_ICON).size(px(14.))),
+        )
+        .into_any_element()
     }
 }
 
@@ -228,10 +231,13 @@ impl ReviewView {
 impl ReviewView {
     pub(super) fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity();
-        Button::new("sort-button")
-            .ghost()
-            .small()
-            .icon(Icon::empty().path(SORT_ICON))
+        let button = window_chrome::prevent_titlebar_drag(
+            Button::new("sort-button")
+                .ghost()
+                .small()
+                .icon(Icon::empty().path(SORT_ICON)),
+        );
+        button
             .dropdown_menu(move |menu, _, cx| {
                 let choices = view.read(cx).list_sort_choices();
                 build_choice_menu(menu, &view, choices, pick_sort_choice)

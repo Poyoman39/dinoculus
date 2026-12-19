@@ -15,6 +15,7 @@ use crate::review::{ResizedCard, ReviewView, Row, render_resize_handle};
 use crate::scrollbar::{ScrollSource, render_scrollbar_for};
 use crate::theme::{self, Palette, VIEWED_OPACITY};
 use crate::tree::{TreeEntry, TreeNode, TreeRow, build_tree, flatten_tree};
+use crate::window_chrome;
 
 const FOLDER_ROW_HEIGHT: f32 = 24.;
 const FILE_ROW_HEIGHT: f32 = 28.;
@@ -314,35 +315,37 @@ pub(super) fn render_tree_toggle(
     } else {
         palette.text_faint
     };
-    div()
-        .id("sidebar-toggle")
-        .flex_none()
-        .p_1()
-        .mr_1()
-        .rounded_md()
-        .cursor_pointer()
-        .hover(|style| style.bg(rgb(palette.hover)))
-        .on_click(cx.listener(|view, _, _, cx| {
-            cx.stop_propagation();
-            view.toggle_tree(cx);
-        }))
-        .child(
-            div()
-                .w(px(16.))
-                .h(px(12.))
-                .flex()
-                .rounded(px(3.))
-                .border_1()
-                .border_color(rgb(color))
-                .child(
-                    div()
-                        .w(px(5.))
-                        .h_full()
-                        .border_r_1()
-                        .border_color(rgb(color))
-                        .when(visible, |bar| bar.bg(rgba(palette.scroll_thumb))),
-                ),
-        )
+    window_chrome::prevent_titlebar_drag(
+        div()
+            .id("sidebar-toggle")
+            .flex_none()
+            .p_1()
+            .mr_1()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(palette.hover)))
+            .on_click(cx.listener(|view, _, _, cx| {
+                cx.stop_propagation();
+                view.toggle_tree(cx);
+            }))
+            .child(
+                div()
+                    .w(px(16.))
+                    .h(px(12.))
+                    .flex()
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(rgb(color))
+                    .child(
+                        div()
+                            .w(px(5.))
+                            .h_full()
+                            .border_r_1()
+                            .border_color(rgb(color))
+                            .when(visible, |bar| bar.bg(rgba(palette.scroll_thumb))),
+                    ),
+            ),
+    )
 }
 
 fn render_indent_guide(palette: &Palette) -> impl IntoElement {

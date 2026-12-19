@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Write, stdout};
 
-use gpui::{Context, Div, Focusable, FontWeight, Stateful, Window, div, prelude::*, px, rgb, rgba};
+use gpui::{
+    Context, Corners, Div, Focusable, FontWeight, Pixels, Stateful, Window, div, prelude::*, px,
+    rgb, rgba,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -13,6 +16,7 @@ use crate::review::comments::Comment;
 use crate::review::{ReviewView, create_comment_input, slice_lines};
 use crate::spinner::{SpinnerSize, render_spinner};
 use crate::theme::{self, Palette};
+use crate::window_chrome;
 
 pub struct SentComment<'a> {
     pub diff: Option<&'a str>,
@@ -147,7 +151,7 @@ impl ReviewView {
             return;
         }
         let input = create_comment_input("Leave a comment (optional)", message, window, cx);
-        window.focus(&input.read(cx).focus_handle(cx));
+        window.focus(&input.read(cx).focus_handle(cx), cx);
         self.submit_modal = Some(input);
         self.save_drafts(cx);
         cx.notify();
@@ -281,6 +285,7 @@ impl ReviewView {
     pub fn render_submit_modal(
         &self,
         palette: &Palette,
+        radii: Corners<Pixels>,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let modal = self.submit_modal.as_ref()?;
@@ -319,7 +324,7 @@ impl ReviewView {
             })
             .unwrap_or_default();
         Some(
-            div()
+            window_chrome::apply_radii(div(), radii)
                 .id("submit-modal")
                 .absolute()
                 .inset_0()

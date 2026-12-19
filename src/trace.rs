@@ -224,14 +224,6 @@ struct TimedSection {
     child: AnyElement,
 }
 
-impl IntoElement for TimedSection {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for TimedSection {
     type RequestLayoutState = ();
     type PrepaintState = ();

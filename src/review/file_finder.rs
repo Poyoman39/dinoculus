@@ -5,8 +5,8 @@ use gpui::{
     App, Context, Div, Entity, Focusable, HighlightStyle, IntoElement, KeyBinding, ParentElement,
     ScrollHandle, Styled, StyledText, Subscription, Window, actions, div, prelude::*, px, rgb,
 };
-use gpui_component::Icon;
 use gpui_component::input::{Escape, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::{Icon, TITLE_BAR_HEIGHT};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
@@ -14,6 +14,7 @@ use crate::diff::FileDiff;
 use crate::file_icons::get_file_icon;
 use crate::review::{ReviewView, render_input};
 use crate::theme::{self, Palette};
+use crate::window_chrome;
 
 actions!(file_finder, [ToggleFileFinder]);
 
@@ -51,7 +52,10 @@ impl FileFinder {
             window,
             |view: &mut ReviewView, _, event, window, cx| match event {
                 InputEvent::Change => view.refresh_file_matches(cx),
-                InputEvent::PressEnter { secondary: false } => view.open_selected_file(window, cx),
+                InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false,
+                } => view.open_selected_file(window, cx),
                 _ => {}
             },
         );
@@ -76,13 +80,13 @@ impl ReviewView {
         self.file_finder
             .input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        window.focus(&self.file_finder.input.read(cx).focus_handle(cx));
+        window.focus(&self.file_finder.input.read(cx).focus_handle(cx), cx);
         self.refresh_file_matches(cx);
     }
 
     fn close_file_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.file_finder.visible = false;
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
@@ -128,12 +132,20 @@ impl ReviewView {
 
     pub(super) fn render_file_finder(
         &self,
+        window: &Window,
         palette: &'static Palette,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         if !self.file_finder.visible {
             return None;
         }
+        let card_top = if window_chrome::is_client_decorated(window) {
+            f32::from(window_chrome::CUSTOM_TITLE_BAR_HEIGHT) + 4.
+        } else if cfg!(target_os = "linux") {
+            f32::from(TITLE_BAR_HEIGHT) + 4.
+        } else {
+            CARD_TOP
+        };
         let no_matches = self.file_finder.matches.is_empty();
         let rows: Vec<_> = self
             .file_finder
@@ -190,7 +202,7 @@ impl ReviewView {
                 .flex()
                 .flex_col()
                 .items_center()
-                .pt(px(CARD_TOP))
+                .pt(px(card_top))
                 .on_click(cx.listener(|view, _, window, cx| view.close_file_finder(window, cx)))
                 .child(
                     div()

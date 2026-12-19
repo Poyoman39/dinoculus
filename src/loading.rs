@@ -10,6 +10,8 @@ use crate::load::LoadStep;
 use crate::spinner::{SpinnerSize, render_spinner};
 use crate::stolen_line::{StolenLine, render_stolen_line};
 use crate::theme;
+use crate::window_chrome;
+use gpui_component::{TitleBar, window_border};
 
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -84,8 +86,10 @@ impl LoadingView {
 }
 
 impl Render for LoadingView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::get_palette(cx);
+        let radii = window_chrome::update_window(window, cx);
+        let client_decorated = window_chrome::is_client_decorated(window);
         let content = match &self.error {
             None => div()
                 .flex()
@@ -118,12 +122,49 @@ impl Render for LoadingView {
                         .child(error.clone()),
                 ),
         };
-        div()
+        let titlebar = client_decorated.then(|| {
+            let left = window_chrome::render_window_controls(
+                window,
+                cx,
+                palette,
+                window_chrome::WindowControlSide::Left,
+            );
+            let right = window_chrome::render_window_controls(
+                window,
+                cx,
+                palette,
+                window_chrome::WindowControlSide::Right,
+            );
+            TitleBar::new()
+                .window_controls(false)
+                .h(window_chrome::CUSTOM_TITLE_BAR_HEIGHT)
+                .children(left)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .child("dinoculus"),
+                )
+                .children(right)
+        });
+        let body = div()
             .size_full()
             .flex()
-            .items_center()
-            .justify_center()
+            .flex_col()
             .bg(rgb(palette.window))
-            .child(content)
+            .children(titlebar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(content),
+            );
+        window_border().child(window_chrome::apply_radii(body, radii))
     }
 }

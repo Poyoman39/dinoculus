@@ -53,7 +53,10 @@ pub fn bind_review_keys(cx: &mut App) {
         KeyBinding::new("cmd-g", SuggestChange, Some("CommentEditor > Input")),
         KeyBinding::new(
             "shift-enter",
-            Enter { secondary: false },
+            Enter {
+                secondary: false,
+                shift: false,
+            },
             Some("CommentInput > Input"),
         ),
     ]);

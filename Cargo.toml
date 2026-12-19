@@ -12,9 +12,10 @@ repository = "https://github.com/Poyoman39/dinoculus"
 [dependencies]
 axoupdater = { version = "0.10.3", default-features = false, features = ["github_releases"] }
 clap = { version = "4.6.10", features = ["derive"] }
-gpui = { version = "0.2.2", features = ["runtime_shaders"] }
-gpui-component = "0.5.1"
-gpui-component-assets = "0.5.1"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11"] }
+gpui-component = "=1.0.0"
+gpui-kit-assets = "=1.0.0"
 image = { version = "0.25.10", default-features = false }
 libc = "0.2.189"
 nucleo-matcher = "0.3"

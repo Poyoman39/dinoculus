@@ -73,7 +73,10 @@ impl SearchBar {
         let subscription =
             cx.subscribe(&input, |view: &mut ReviewView, _, event, cx| match event {
                 InputEvent::Change => view.schedule_refresh(cx),
-                InputEvent::PressEnter { secondary: false } => view.select_next_match(cx),
+                InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false,
+                } => view.select_next_match(cx),
                 _ => {}
             });
         Self {
@@ -105,7 +108,7 @@ impl ReviewView {
                 .input
                 .update(cx, |input, cx| input.set_value(query, window, cx));
         }
-        window.focus(&self.search.input.read(cx).focus_handle(cx));
+        window.focus(&self.search.input.read(cx).focus_handle(cx), cx);
         self.refresh_search(cx);
     }
 

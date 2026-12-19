@@ -81,7 +81,7 @@ impl ScrollSource {
             }
             Self::Element(handle) => ScrollMetrics {
                 offset: -handle.offset().y,
-                max: handle.max_offset().height,
+                max: handle.max_offset().y,
                 viewport: handle.bounds().size.height,
             },
         }
