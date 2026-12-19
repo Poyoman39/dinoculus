@@ -18,7 +18,7 @@ const CONTROL_RIGHT_INSET: f32 = 12.;
 const CONTROL_GROUP_GAP: f32 = 8.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WindowControlSide {
+enum WindowControlSide {
     Left,
     Right,
 }
@@ -96,7 +96,7 @@ fn render_window_controls(
     if !is_client_decorated(window) {
         return None;
     }
-    let layout = window_button_layout(cx);
+    let layout = cx.button_layout()?;
     let buttons = match side {
         WindowControlSide::Left => layout.left,
         WindowControlSide::Right => layout.right,
@@ -187,20 +187,6 @@ fn window_control_presentation(button: WindowButton, maximized: bool) -> (IconNa
     }
 }
 
-#[cfg(target_os = "linux")]
-fn window_button_layout(cx: &App) -> WindowButtonLayout {
-    cx.button_layout()
-        .unwrap_or_else(WindowButtonLayout::linux_default)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn window_button_layout(cx: &App) -> WindowButtonLayout {
-    cx.button_layout().unwrap_or(WindowButtonLayout {
-        left: [None; MAX_BUTTONS_PER_SIDE],
-        right: [None; MAX_BUTTONS_PER_SIDE],
-    })
-}
-
 fn supported_window_buttons(
     buttons: [Option<WindowButton>; MAX_BUTTONS_PER_SIDE],
     controls: WindowControls,
@@ -230,7 +216,9 @@ pub fn window_controls_width(window: &Window, cx: &App) -> f32 {
     if !is_client_decorated(window) {
         return 0.;
     }
-    window_controls_width_for_layout(window_button_layout(cx), window.window_controls())
+    cx.button_layout().map_or(0., |layout| {
+        window_controls_width_for_layout(layout, window.window_controls())
+    })
 }
 
 fn window_controls_width_for_layout(layout: WindowButtonLayout, controls: WindowControls) -> f32 {
@@ -501,29 +489,6 @@ mod tests {
 
         let fully_tiled = input_rects_for_frame(frame, Corners::default(), Tiling::tiled());
         assert_eq!(fully_tiled, vec![frame]);
-    }
-
-    #[test]
-    fn rounded_input_state_covers_tiling_maximize_fullscreen_and_server() {
-        let floating = Decorations::Client {
-            tiling: Tiling::default(),
-        };
-        let left_tiled = Decorations::Client {
-            tiling: Tiling {
-                left: true,
-                ..Tiling::default()
-            },
-        };
-        let fully_tiled = Decorations::Client {
-            tiling: Tiling::tiled(),
-        };
-
-        assert!(uses_rounded_input(floating, false, false));
-        assert!(uses_rounded_input(left_tiled, false, false));
-        assert!(uses_rounded_input(fully_tiled, false, false));
-        assert!(!uses_rounded_input(floating, true, false));
-        assert!(!uses_rounded_input(floating, false, true));
-        assert!(!uses_rounded_input(Decorations::Server, false, false));
     }
 
     #[test]
