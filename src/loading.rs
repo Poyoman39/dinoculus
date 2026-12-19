@@ -11,7 +11,7 @@ use crate::spinner::{SpinnerSize, render_spinner};
 use crate::stolen_line::{StolenLine, render_stolen_line};
 use crate::theme;
 use crate::window_chrome;
-use gpui_component::{TitleBar, window_border};
+use gpui_component::window_border;
 
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -123,32 +123,18 @@ impl Render for LoadingView {
                 ),
         };
         let titlebar = client_decorated.then(|| {
-            let left = window_chrome::render_window_controls(
+            window_chrome::render_title_bar(
                 window,
                 cx,
                 palette,
-                window_chrome::WindowControlSide::Left,
-            );
-            let right = window_chrome::render_window_controls(
-                window,
-                cx,
-                palette,
-                window_chrome::WindowControlSide::Right,
-            );
-            TitleBar::new()
-                .window_controls(false)
-                .h(window_chrome::CUSTOM_TITLE_BAR_HEIGHT)
-                .children(left)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .child("dinoculus"),
-                )
-                .children(right)
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .child("dinoculus"),
+            )
         });
         let body = div()
             .size_full()

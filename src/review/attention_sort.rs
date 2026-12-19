@@ -22,6 +22,7 @@ use crate::review::path_label::{Ellipsis, render_path_label};
 use crate::settings::{SortMode, get_settings};
 use crate::theme::Palette;
 use crate::tree::{TreeEntry, TreeRow};
+#[cfg(target_os = "macos")]
 use crate::window_chrome;
 
 pub(super) type Choice = (&'static str, bool, bool);
@@ -231,13 +232,10 @@ impl ReviewView {
 impl ReviewView {
     pub(super) fn render_sort_button(&self, _: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity();
-        let button = window_chrome::prevent_titlebar_drag(
-            Button::new("sort-button")
-                .ghost()
-                .small()
-                .icon(Icon::empty().path(SORT_ICON)),
-        );
-        button
+        Button::new("sort-button")
+            .ghost()
+            .small()
+            .icon(Icon::empty().path(SORT_ICON))
             .dropdown_menu(move |menu, _, cx| {
                 let choices = view.read(cx).list_sort_choices();
                 build_choice_menu(menu, &view, choices, pick_sort_choice)

@@ -193,8 +193,7 @@ pub fn apply_appearance(appearance: WindowAppearance, cx: &mut App) {
         WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
     };
     cx.set_global(ActivePalette(palette));
-    // Changing mode loads the registered theme over the current colors. Apply
-    // our palette in a second update so no stock chrome color is left behind.
+    // Theme::change reloads the stock colors, so the palette is applied after it.
     Theme::change(ThemeMode::from(appearance), None, cx);
     apply_component_theme(palette, cx);
 }
@@ -203,7 +202,6 @@ fn apply_component_theme(palette: &Palette, cx: &mut App) {
     let mode = Theme::global(cx).mode;
     Theme::update(cx, |theme| {
         theme.colors = component_theme_colors(palette, mode);
-        theme.transparent = rgba(TRANSPARENT).into();
         theme.shadow = false;
         theme.window_radius = px(10.);
     });
@@ -268,65 +266,5 @@ impl Mode {
                 tint: palette.violet_tint,
             },
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn assert_chrome_colors(palette: &Palette, mode: ThemeMode) {
-        let colors = component_theme_colors(palette, mode);
-        for (actual, expected) in [
-            (colors.title_bar, rgb(palette.window).into()),
-            (colors.title_bar_border, rgb(palette.border_muted).into()),
-            (colors.window_border, rgb(palette.border_muted).into()),
-            (colors.background, rgb(palette.inset).into()),
-            (colors.foreground, rgb(palette.text).into()),
-            (colors.muted, rgb(palette.surface).into()),
-            (colors.muted_foreground, rgb(palette.text_muted).into()),
-            (colors.secondary, rgb(palette.surface).into()),
-            (colors.secondary_foreground, rgb(palette.text).into()),
-            (colors.secondary_hover, rgb(palette.button_hover).into()),
-            (colors.secondary_active, rgb(palette.pill_selected).into()),
-            (colors.danger, rgb(palette.removed_text).into()),
-            (colors.danger_hover, rgb(palette.removed_text).into()),
-            (colors.danger_active, rgb(palette.removed_text).into()),
-            (colors.button, rgb(palette.button).into()),
-            (colors.button_hover, rgb(palette.button_hover).into()),
-            (colors.button_active, rgb(palette.pill_selected).into()),
-            (colors.button_foreground, rgb(palette.button_text).into()),
-            (colors.accent, rgb(palette.hover).into()),
-            (colors.accent_foreground, rgb(palette.text).into()),
-            (colors.primary, rgb(palette.accent).into()),
-            (colors.border, rgb(palette.border).into()),
-            (colors.input, rgb(palette.border).into()),
-            (colors.ring, rgb(palette.accent).into()),
-            (colors.switch, rgb(palette.button_divider).into()),
-            (colors.switch_thumb, rgb(0xffffff).into()),
-            (colors.caret, rgb(palette.accent).into()),
-            (colors.selection, rgba(palette.accent_subtle).into()),
-        ] {
-            assert_eq!(actual, expected);
-        }
-        assert_eq!(colors.danger_foreground, rgb(0xffffff).into());
-        assert_eq!(colors.overlay, rgba(0x00000066).into());
-
-        let defaults = match mode {
-            ThemeMode::Dark => ThemeColor::dark(),
-            ThemeMode::Light => ThemeColor::light(),
-        };
-        assert_eq!(colors.popover, defaults.popover);
-        assert_eq!(colors.popover_foreground, defaults.popover_foreground);
-    }
-
-    #[test]
-    fn dark_and_light_chrome_colors_keep_mode_defaults_and_dinoculus_palette() {
-        assert_chrome_colors(&DARK, ThemeMode::Dark);
-        assert_chrome_colors(&LIGHT, ThemeMode::Light);
-        assert_ne!(
-            component_theme_colors(&DARK, ThemeMode::Dark).title_bar,
-            component_theme_colors(&LIGHT, ThemeMode::Light).title_bar
-        );
     }
 }

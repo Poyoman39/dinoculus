@@ -6,7 +6,7 @@ use gpui::{
     Window, div, img, prelude::*, px, rgb, rgba,
 };
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{TITLE_BAR_HEIGHT, TitleBar, window_paddings};
+use gpui_component::{TITLE_BAR_HEIGHT, window_paddings};
 
 use crate::review::ReviewView;
 use crate::review::tree_card::render_tree_toggle;
@@ -48,25 +48,8 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if window_chrome::is_client_decorated(window) {
-            let left = window_chrome::render_window_controls(
-                window,
-                cx,
-                palette,
-                window_chrome::WindowControlSide::Left,
-            );
-            let right = window_chrome::render_window_controls(
-                window,
-                cx,
-                palette,
-                window_chrome::WindowControlSide::Right,
-            );
-            TitleBar::new()
-                .window_controls(false)
-                .h(window_chrome::CUSTOM_TITLE_BAR_HEIGHT)
-                .children(left)
-                .child(self.render_title_strip_content(palette, window, cx))
-                .children(right)
-                .into_any_element()
+            let content = self.render_title_strip_content(palette, window, cx);
+            window_chrome::render_title_bar(window, cx, palette, content).into_any_element()
         } else {
             self.render_title_strip_content(palette, window, cx)
                 .into_any_element()
@@ -88,13 +71,7 @@ impl ReviewView {
             .id("title-strip")
             .when(client_decorated, |strip| strip.flex_1().min_w_0())
             .when(!client_decorated, |strip| strip.flex_none())
-            .h(if client_decorated {
-                window_chrome::CUSTOM_TITLE_BAR_HEIGHT
-            } else if cfg!(target_os = "linux") {
-                TITLE_BAR_HEIGHT
-            } else {
-                px(theme::TITLEBAR_HEIGHT)
-            })
+            .h(title_strip_height(window))
             .flex()
             .items_center()
             .gap_2()
@@ -323,11 +300,7 @@ impl ReviewView {
                         .id("overflow-menu-card")
                         .occlude()
                         .absolute()
-                        .top(px(if window_chrome::is_client_decorated(window) {
-                            f32::from(window_chrome::CUSTOM_TITLE_BAR_HEIGHT) - 4.
-                        } else {
-                            theme::TITLEBAR_HEIGHT - 4.
-                        }))
+                        .top(title_strip_height(window) - px(4.))
                         .right(px(OUTER_RIGHT_PADDING))
                         .w(px(menu_width))
                         .max_w(px(OVERFLOW_MENU_MAX_WIDTH))
@@ -389,11 +362,8 @@ impl TitleStripPlan {
     }
 }
 
+/// Fits optional controls around a stable title share, hiding them by priority.
 fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStripPlan {
-    // Reserve a stable title share before placing any optional control. The
-    // share covers the more demanding of the expanded and collapsed layouts,
-    // so appearing controls and changing diff representation cannot take width
-    // back from the title.
     let title_target = title_target_width(metrics, tree_visible);
     let mut plan = TitleStripPlan {
         strip_width: metrics.strip_width,
@@ -409,9 +379,6 @@ fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStr
         && middle_minimum_width(metrics, &plan, true, true, true, title_target)
             > available_middle_width(metrics, &plan);
 
-    // Reconsider the start only after the overflow representation is known.
-    // The toggle comes first; sort and then the full tree-width alignment may
-    // consume surplus, but never the reserved title share.
     plan.start_width = metrics.start_min_width;
     plan.show_sort = false;
     if available_middle_width(metrics, &plan) < title_target {
@@ -430,8 +397,6 @@ fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStr
         }
     }
 
-    // Hide lower-priority secondary content progressively, still reserving
-    // the same title share at every step.
     loop {
         if middle_minimum_width(
             metrics,
@@ -484,6 +449,16 @@ fn plan_title_strip(metrics: &TitleStripMetrics, tree_visible: bool) -> TitleStr
     }
     plan.title_width = (remaining - plan.mode_width).max(0.).min(title_target);
     plan
+}
+
+fn title_strip_height(window: &Window) -> Pixels {
+    if window_chrome::is_client_decorated(window) {
+        window_chrome::CUSTOM_TITLE_BAR_HEIGHT
+    } else if cfg!(target_os = "linux") {
+        TITLE_BAR_HEIGHT
+    } else {
+        px(theme::TITLEBAR_HEIGHT)
+    }
 }
 
 fn desired_start_width(metrics: &TitleStripMetrics, tree_visible: bool) -> f32 {

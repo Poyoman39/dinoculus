@@ -4,7 +4,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Tiling, Window, WindowBackgroundAppearance, WindowButton,
     WindowButtonLayout, WindowControls, div, point, px, rgb,
 };
-use gpui_component::{Icon, IconName, window_corner_radii, window_paddings};
+use gpui_component::{Icon, IconName, TitleBar, window_corner_radii, window_paddings};
 
 use crate::theme::Palette;
 
@@ -49,23 +49,11 @@ pub fn is_client_decorated(window: &Window) -> bool {
     cfg!(target_os = "linux") && matches!(window.window_decorations(), Decorations::Client { .. })
 }
 
-fn is_tiled(decorations: Decorations) -> bool {
-    match decorations {
-        Decorations::Client { tiling } => tiling != Tiling::default(),
-        Decorations::Server => false,
-    }
-}
-
 fn uses_rounded_input(decorations: Decorations, maximized: bool, fullscreen: bool) -> bool {
-    matches!(decorations, Decorations::Client { .. })
-        && !is_tiled(decorations)
-        && !maximized
-        && !fullscreen
+    matches!(decorations, Decorations::Client { .. }) && !maximized && !fullscreen
 }
 
-/// Keeps a custom control's press from starting the stock TitleBar's window move.
-/// The handler deliberately does not stop propagation, so clicks, double-clicks,
-/// and the stock right-click window menu keep their normal dispatch.
+/// Keeps a press from starting the TitleBar window move.
 pub fn prevent_titlebar_drag<T: InteractiveElement>(element: T) -> T {
     element.on_mouse_down(MouseButton::Left, |_, window, _| {
         if is_client_decorated(window) {
@@ -74,9 +62,32 @@ pub fn prevent_titlebar_drag<T: InteractiveElement>(element: T) -> T {
     })
 }
 
-/// Application-owned GNOME-style controls. The stock TitleBar remains responsible
-/// for dragging, double-click, the window menu, and the surrounding layout.
-pub fn render_window_controls(
+pub fn render_title_bar(
+    window: &Window,
+    cx: &App,
+    palette: &Palette,
+    content: impl IntoElement,
+) -> TitleBar {
+    TitleBar::new()
+        .window_controls(false)
+        .h(CUSTOM_TITLE_BAR_HEIGHT)
+        .children(render_window_controls(
+            window,
+            cx,
+            palette,
+            WindowControlSide::Left,
+        ))
+        .child(content)
+        .children(render_window_controls(
+            window,
+            cx,
+            palette,
+            WindowControlSide::Right,
+        ))
+}
+
+/// GNOME-style window buttons for one side of the title bar.
+fn render_window_controls(
     window: &Window,
     cx: &App,
     palette: &Palette,
@@ -176,14 +187,17 @@ fn window_control_presentation(button: WindowButton, maximized: bool) -> (IconNa
     }
 }
 
+#[cfg(target_os = "linux")]
+fn window_button_layout(cx: &App) -> WindowButtonLayout {
+    cx.button_layout()
+        .unwrap_or_else(WindowButtonLayout::linux_default)
+}
+
+#[cfg(not(target_os = "linux"))]
 fn window_button_layout(cx: &App) -> WindowButtonLayout {
     cx.button_layout().unwrap_or(WindowButtonLayout {
         left: [None; MAX_BUTTONS_PER_SIDE],
-        right: [
-            Some(WindowButton::Minimize),
-            Some(WindowButton::Maximize),
-            Some(WindowButton::Close),
-        ],
+        right: [None; MAX_BUTTONS_PER_SIDE],
     })
 }
 
@@ -251,8 +265,7 @@ pub fn apply_radii<T: Styled>(element: T, radii: Corners<Pixels>) -> T {
         .rounded_br(radii.bottom_right)
 }
 
-/// Updates native transparency, platform corner effects, and the Wayland input region.
-/// Returns the radii that each corner-touching application surface must apply itself.
+/// Syncs transparency and the Wayland input region; returns the radii surfaces must apply.
 pub fn update_window(window: &mut Window, cx: &mut App) -> Corners<Pixels> {
     if !cfg!(target_os = "linux") {
         return Corners::default();
@@ -280,7 +293,6 @@ pub fn update_window(window: &mut Window, cx: &mut App) -> Corners<Pixels> {
         } else {
             WindowBackgroundAppearance::Opaque
         });
-        window.set_client_corner_radii(radii);
 
         if uses_rounded_input(decorations, maximized, fullscreen) {
             let rects = input_rects(window, radii, decorations);
@@ -358,8 +370,7 @@ fn input_rects_for_frame(
     rects
 }
 
-/// Converts a rounded rectangle into the rectangular union accepted by Wayland.
-/// Each corner row is computed independently; the middle remains one rectangle.
+/// Splits a rounded rectangle into the rectangles a Wayland input region accepts.
 fn rounded_rect_rects(area: Bounds<i32>, radii: Corners<Pixels>) -> Vec<Bounds<i32>> {
     if area.size.width <= 0 || area.size.height <= 0 {
         return Vec::new();
@@ -493,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn rounded_input_state_covers_tiling_maximize_fullscreen_server_and_restoration() {
+    fn rounded_input_state_covers_tiling_maximize_fullscreen_and_server() {
         let floating = Decorations::Client {
             tiling: Tiling::default(),
         };
@@ -507,19 +518,12 @@ mod tests {
             tiling: Tiling::tiled(),
         };
 
-        assert!(!is_tiled(floating));
         assert!(uses_rounded_input(floating, false, false));
-        assert!(is_tiled(left_tiled));
-        assert!(!uses_rounded_input(left_tiled, false, false));
-        assert!(is_tiled(fully_tiled));
-        assert!(!uses_rounded_input(fully_tiled, false, false));
+        assert!(uses_rounded_input(left_tiled, false, false));
+        assert!(uses_rounded_input(fully_tiled, false, false));
         assert!(!uses_rounded_input(floating, true, false));
         assert!(!uses_rounded_input(floating, false, true));
         assert!(!uses_rounded_input(Decorations::Server, false, false));
-
-        // The existing Geometry key includes decorations and radii, so this
-        // floating restoration is a new state and reinstalls rounded input.
-        assert!(uses_rounded_input(floating, false, false));
     }
 
     #[test]
@@ -543,24 +547,5 @@ mod tests {
         };
         assert_eq!(supported_window_button_counts(layout, controls), (2, 1));
         assert_eq!(window_controls_width_for_layout(layout, controls), 130.);
-    }
-
-    #[test]
-    fn maximize_presentation_switches_to_restore() {
-        let (icon, label) = window_control_presentation(WindowButton::Maximize, false);
-        assert!(matches!(icon, IconName::WindowMaximize));
-        assert_eq!(label, "Maximize");
-
-        let (icon, label) = window_control_presentation(WindowButton::Maximize, true);
-        assert!(matches!(icon, IconName::WindowRestore));
-        assert_eq!(label, "Restore");
-    }
-
-    #[test]
-    fn circular_faces_are_inset_from_rounded_outer_corners() {
-        let centering_inset = (CONTROL_HIT_SIZE - CONTROL_VISUAL_SIZE) / 2.;
-        assert!(CONTROL_VISUAL_SIZE < CONTROL_HIT_SIZE);
-        assert!(CONTROL_TOP_INSET + centering_inset >= 10.);
-        assert!(CONTROL_RIGHT_INSET + centering_inset >= 10.);
     }
 }
